@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Odysseus</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="Sections">
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E3B25A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3 2 6 2 9 0s6-2 9 0"/><path d="M12 3v11"/><path d="M12 4l6 8h-6"/></svg>
+      <span>Odysseus</span>
+    </div>
+    <button class="nav active" data-page="overview">Overview</button>
+    <button class="nav" id="nav-chat">Chat</button>
+    <button class="nav" data-page="phone">Phone</button>
+    <button class="nav" data-page="updates">Updates <span class="badge" id="upd-badge" hidden></span></button>
+    <button class="nav" data-page="settings">Settings</button>
+    <div class="side-status">
+      <span class="dot" id="side-dot"></span>
+      <span id="side-text">Checking…</span>
+    </div>
+  </nav>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section class="page" id="page-overview">
+      <header class="page-head">
+        <div>
+          <h1>Overview</h1>
+          <p class="muted">Odysseus runs in the background. Closing this window keeps it in the tray.</p>
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-startstop">Start Odysseus</button>
+          <button class="btn" id="btn-restart">Restart</button>
+          <button class="btn primary" id="btn-chat">Open chat</button>
+        </div>
+      </header>
+      <div class="grid4">
+        <div class="card stat"><span class="label">Server</span><strong id="ov-server">…</strong><span class="sub" id="ov-server-sub"></span></div>
+        <div class="card stat"><span class="label">Version</span><strong id="ov-version">…</strong><span class="sub" id="ov-version-sub"></span></div>
+        <div class="card stat"><span class="label">Phone access</span><strong id="ov-phone">…</strong><span class="sub" id="ov-phone-sub"></span></div>
+        <div class="card stat"><span class="label">Updates</span><strong id="ov-updates">…</strong><span class="sub" id="ov-updates-sub"></span></div>
+      </div>
+      <div class="card">
+        <h2>Problems and logs</h2>
+        <p class="muted" id="ov-error">No problems reported.</p>
+        <div class="row">
+          <button class="btn" data-log="server">Server log</button>
+          <button class="btn" data-log="updates">Update log</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PHONE -->
+    <section class="page" id="page-phone" hidden>
+      <header class="page-head"><div><h1>Phone</h1>
+        <p class="muted">Connect the Odie app on your Android phone, at home or on cellular through Tailscale.</p></div></header>
+      <div class="card">
+        <h2>1 · Turn on phone access</h2>
+        <p class="muted">Install Tailscale on this PC and on your phone and sign in to the same account on both. Then find this PC's Tailscale address and turn phone access on.</p>
+        <div class="row">
+          <label class="field grow">Tailscale address of this PC
+            <input id="ph-ip" placeholder="100.x.y.z"></label>
+          <button class="btn" id="ph-detect">Find it</button>
+        </div>
+        <label class="check"><input type="checkbox" id="ph-on"> Let my phone reach Odysseus (restarts the server)</label>
+        <p class="muted small">Odysseus then listens on every network address of this PC, and its login stays on. To allow only Tailscale devices through Windows Firewall, add the rule below (Windows asks for permission).</p>
+        <div class="row">
+          <button class="btn primary" id="ph-save">Save phone settings</button>
+          <button class="btn" id="ph-firewall">Allow only Tailscale devices</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>2 · Pair the phone</h2>
+        <p class="muted">Opens Odysseus's pairing page. Sign in as the admin, create a pairing code, and scan the QR code from the Odie app's welcome screen. Each code works once.</p>
+        <button class="btn primary" id="ph-pair">Show pairing code</button>
+      </div>
+    </section>
+
+    <!-- UPDATES -->
+    <section class="page" id="page-updates" hidden>
+      <header class="page-head">
+        <div><h1>Updates</h1>
+          <p class="muted">New versions run in a separate test copy first. Your working Odysseus keeps running until you approve.</p></div>
+        <button class="btn" id="up-check">Check GitHub now</button>
+      </header>
+      <div class="card" id="up-card">
+        <div class="row between">
+          <div><h2>Odysseus core</h2><p class="muted small" id="up-sub"></p></div>
+          <span class="pill" id="up-pill"></span>
+        </div>
+        <ol class="steps" id="up-steps"></ol>
+        <ul class="checks" id="up-checks"></ul>
+        <p id="up-message"></p>
+        <details id="up-changes-wrap" hidden><summary>What's new</summary><ul id="up-changes"></ul></details>
+        <div class="row">
+          <button class="btn primary" id="up-test">Test this update</button>
+          <button class="btn primary" id="up-apply" hidden>Apply update</button>
+          <button class="btn" id="up-skip">Skip this version</button>
+          <button class="btn danger" id="up-force" hidden>Apply anyway</button>
+          <button class="btn" data-log="updates">View test log</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Update rules</h2>
+        <label class="check spread">Test new versions automatically each night (3 AM)<input type="checkbox" id="up-nightly"></label>
+        <label class="check spread">Apply updates that pass without asking me<input type="checkbox" id="up-auto"></label>
+        <div class="row between top-line">
+          <span class="muted" id="up-rollback-text">The version before each update is kept for rollback.</span>
+          <button class="btn" id="up-rollback">Roll back</button>
+        </div>
+      </div>
+      <div class="card muted-card">
+        <h2>Round screen and phone app</h2>
+        <p class="muted">Test-before-push for the round screen firmware and the phone app will appear here once those projects build on GitHub.</p>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="page" id="page-settings" hidden>
+      <header class="page-head"><div><h1>Settings</h1></div></header>
+      <div class="card form">
+        <label class="field">Odysseus folder
+          <div class="row"><input id="st-dir" class="grow"><button class="btn" id="st-browse">Browse</button></div></label>
+        <label class="field">Port <input id="st-port" type="number" min="1" max="65535"></label>
+        <label class="check"><input type="checkbox" id="st-startserver"> Start Odysseus when this app opens</label>
+        <label class="check"><input type="checkbox" id="st-autostart"> Open this app when I sign in to Windows</label>
+        <label class="field">Test port for updates <input id="st-testport" type="number" min="1" max="65535"></label>
+        <label class="field">Test copy folder (blank = next to the Odysseus folder) <input id="st-staging"></label>
+        <button class="btn primary" id="st-save">Save settings</button>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

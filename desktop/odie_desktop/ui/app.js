@@ -1,0 +1,226 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+let api = null;
+let last = null;
+let formsFilled = false;
+
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove("show"), 4000);
+}
+window.toast = toast;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// ---- navigation -----------------------------------------------------------
+document.querySelectorAll(".nav[data-page]").forEach((b) =>
+  b.addEventListener("click", () => {
+    document.querySelectorAll(".nav").forEach((n) => n.classList.remove("active"));
+    b.classList.add("active");
+    document.querySelectorAll(".page").forEach((p) => (p.hidden = true));
+    $("page-" + b.dataset.page).hidden = false;
+  })
+);
+
+async function call(name, ...args) {
+  if (!api) return null;
+  const r = await api[name](...args);
+  if (r && r.ok === false && r.error) toast(r.error);
+  setTimeout(refresh, 300);
+  return r;
+}
+
+// ---- rendering ----------------------------------------------------------------
+function render(s) {
+  last = s;
+  const sv = s.server;
+  const busy = s.busy;
+  const running = sv.running;
+
+  $("side-dot").className = "dot " + (running ? "ok" : busy ? "warn" : "bad");
+  $("side-text").textContent = busy ? busy + "…" : running ? "Server running" : "Server stopped";
+
+  $("ov-server").textContent = running ? "Running" : busy ? "Working…" : "Stopped";
+  $("ov-server-sub").textContent = running
+    ? `127.0.0.1:${sv.port}` + (sv.started_by_app ? " · started by this app" : " · started elsewhere")
+    : "Not answering on port " + sv.port;
+  $("btn-startstop").textContent = running ? "Stop Odysseus" : "Start Odysseus";
+  ["btn-startstop", "btn-restart"].forEach((id) => ($(id).disabled = !!busy));
+
+  const v = s.version || {};
+  $("ov-version").textContent = v.git ? v.short : "Unknown";
+  $("ov-version-sub").textContent = v.git ? `${v.branch} · ${v.date}` : (v.error || "Not a git install");
+
+  const st = s.settings;
+  $("ov-phone").textContent = st.phone_access ? "On" : "Off";
+  $("ov-phone-sub").textContent = st.phone_access ? "Tailscale " + (st.tailscale_ip || "(no address)") : "Home PC only";
+
+  const u = s.updates || {};
+  const avail = u.available || null;
+  const behind = avail ? avail.behind : 0;
+  $("ov-updates").textContent = behind ? `${behind} new change${behind > 1 ? "s" : ""}` : "Up to date";
+  $("ov-updates-sub").textContent = avail ? "Checked " + avail.checked_at : "Not checked yet";
+  $("upd-badge").hidden = !behind;
+  $("upd-badge").textContent = behind;
+
+  $("ov-error").textContent = sv.error || u.message || "No problems reported.";
+  renderUpdates(s);
+  if (!formsFilled) fillForms(s);
+}
+
+function renderUpdates(s) {
+  const u = s.updates || {};
+  const avail = u.available;
+  const result = u.result;
+  const card = $("up-card");
+  card.classList.toggle("failed", result === "failed");
+  card.classList.toggle("passed", result === "passed");
+
+  const pill = $("up-pill");
+  let text = "Up to date", cls = "ok";
+  if (u.busy) { text = (u.kind === "test" ? "Testing" : u.kind === "apply" ? "Applying" : "Working") + "…"; cls = "warn"; }
+  else if (result === "failed") { text = "Held back: test failed"; cls = "bad"; }
+  else if (result === "passed") { text = "Test passed"; cls = "ok"; }
+  else if (avail && avail.behind) { text = "Update available"; cls = "warn"; }
+  pill.textContent = text;
+  pill.className = "pill " + cls;
+
+  $("up-sub").textContent = avail
+    ? `${avail.behind} new change(s) on GitHub · checked ${avail.checked_at}` +
+      (u.finished_at ? ` · tested ${u.finished_at}` : "")
+    : "Press “Check GitHub now” to look for a new version.";
+
+  const steps = $("up-steps");
+  steps.replaceChildren();
+  (u.steps || []).forEach((step) => {
+    const li = el("li", step.status === "failed" ? "failed" : "");
+    const label = { pending: "Waiting", running: "Running", passed: "✓ Passed", failed: "✕ Failed" }[step.status] || step.status;
+    li.append(el("span", "st " + step.status, label), el("span", "", step.name));
+    if (step.detail) li.append(el("span", "muted small", step.detail));
+    steps.append(li);
+  });
+
+  const checks = $("up-checks");
+  checks.replaceChildren();
+  (u.checks || []).forEach((c) =>
+    checks.append(el("li", c.ok ? "" : "no", `${c.ok ? "✓" : "✕"} ${c.name} (${c.detail})`))
+  );
+
+  $("up-message").textContent = u.message || "";
+  const changes = $("up-changes");
+  changes.replaceChildren();
+  ((avail && avail.changes) || []).forEach((c) => changes.append(el("li", "", c)));
+  $("up-changes-wrap").hidden = !(avail && avail.changes && avail.changes.length);
+
+  const hasTarget = !!(u.target || (avail && avail.behind));
+  const busy = !!s.busy || !!u.busy;
+  $("up-test").disabled = busy || !hasTarget;
+  $("up-apply").hidden = result !== "passed";
+  $("up-force").hidden = result !== "failed";
+  $("up-skip").disabled = busy || !hasTarget;
+  ["up-apply", "up-force", "up-check", "up-rollback"].forEach((id) => ($(id).disabled = busy));
+  $("up-rollback").disabled = busy || !s.settings.last_good_commit;
+  $("up-rollback-text").textContent = s.settings.last_good_commit
+    ? "Roll back to " + s.settings.last_good_commit.slice(0, 10) + ", the version before the last update."
+    : "The version before each update is kept for rollback.";
+}
+
+function fillForms(s) {
+  const st = s.settings;
+  $("st-dir").value = st.odysseus_dir;
+  $("st-port").value = st.port;
+  $("st-startserver").checked = st.start_server_on_launch;
+  $("st-autostart").checked = s.autostart;
+  $("st-testport").value = st.test_port;
+  $("st-staging").value = st.staging_dir;
+  $("ph-ip").value = st.tailscale_ip;
+  $("ph-on").checked = st.phone_access;
+  $("up-nightly").checked = st.nightly_test;
+  $("up-auto").checked = st.auto_apply_passing;
+  formsFilled = true;
+}
+
+async function refresh() {
+  if (!api) return;
+  try { render(await api.status()); } catch (e) { console.log(e); }
+}
+
+async function saveSettings(values) {
+  const r = await api.save_settings(values);
+  formsFilled = false;
+  if (r && r.restart_needed && last && last.server.running) {
+    toast("Saved. Restarting Odysseus to use the new settings…");
+    await call("restart");
+  } else {
+    toast("Saved.");
+  }
+  refresh();
+}
+
+// ---- buttons ----------------------------------------------------------------------
+function wire() {
+  $("btn-startstop").onclick = () => call(last && last.server.running ? "stop" : "start");
+  $("btn-restart").onclick = () => call("restart");
+  $("btn-chat").onclick = $("nav-chat").onclick = () => call("open_chat");
+  document.querySelectorAll("[data-log]").forEach((b) => (b.onclick = () => api.open_log(b.dataset.log)));
+
+  $("ph-detect").onclick = async () => {
+    const ip = await api.detect_tailscale();
+    if (ip) { $("ph-ip").value = ip; toast("Found " + ip); }
+    else toast("Tailscale isn't running on this PC. Install it and sign in, then try again.");
+  };
+  $("ph-save").onclick = () => {
+    const ip = $("ph-ip").value.trim();
+    if ($("ph-on").checked && !/^100\.\d+\.\d+\.\d+$/.test(ip)) {
+      toast("Enter this PC's Tailscale address (it starts with 100.) first.");
+      return;
+    }
+    saveSettings({ tailscale_ip: ip, phone_access: $("ph-on").checked });
+  };
+  $("ph-firewall").onclick = async () =>
+    toast((await api.add_firewall_rule()) ? "Firewall rule added." : "The firewall rule wasn't added.");
+  $("ph-pair").onclick = () => call("open_pairing");
+
+  $("up-check").onclick = () => call("check_updates");
+  $("up-test").onclick = () => call("test_update");
+  $("up-apply").onclick = () => call("apply_update", false);
+  $("up-force").onclick = () => {
+    if (confirm("This version failed its test. Apply it anyway? If the server then fails its checks, the previous version is put back automatically."))
+      call("apply_update", true);
+  };
+  $("up-skip").onclick = () => call("skip_update");
+  $("up-rollback").onclick = () => {
+    if (confirm("Go back to the version before the last update?")) call("rollback");
+  };
+  $("up-nightly").onchange = () => saveSettings({ nightly_test: $("up-nightly").checked });
+  $("up-auto").onchange = () => saveSettings({ auto_apply_passing: $("up-auto").checked });
+
+  $("st-browse").onclick = async () => {
+    const d = await api.choose_folder();
+    if (d) $("st-dir").value = d;
+  };
+  $("st-save").onclick = () =>
+    saveSettings({
+      odysseus_dir: $("st-dir").value.trim(),
+      port: parseInt($("st-port").value, 10) || 7000,
+      start_server_on_launch: $("st-startserver").checked,
+      autostart_at_signin: $("st-autostart").checked,
+      test_port: parseInt($("st-testport").value, 10) || 7100,
+      staging_dir: $("st-staging").value.trim(),
+    });
+}
+
+window.addEventListener("pywebviewready", () => {
+  api = window.pywebview.api;
+  wire();
+  refresh();
+  setInterval(refresh, 2000);
+});

@@ -1,0 +1,144 @@
+import 'package:flutter/material.dart';
+
+import '../app_state.dart';
+import '../main.dart';
+import '../odysseus_api.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  Future<void> _pickModel(BuildContext context) async {
+    List<ModelChoice> models;
+    try {
+      models = await appState.models();
+    } on OdysseusException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    final picked = await showModalBottomSheet<ModelChoice>(
+      context: context,
+      backgroundColor: panel,
+      builder: (context) => SafeArea(
+        child: models.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('No chat models are set up in Odysseus for your account.'))
+            : ListView(shrinkWrap: true, children: [
+                for (final m in models)
+                  ListTile(title: Text(m.model), subtitle: Text(m.endpointName),
+                      onTap: () => Navigator.pop(context, m)),
+              ]),
+      ),
+    );
+    if (picked != null) await appState.chooseModel(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: appState,
+      builder: (context, _) {
+        final p = appState.api?.pairing;
+        final connected = appState.link == Link.online;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+          children: [
+            const Text('Settings', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 12),
+            _section('Connection', [
+              ListTile(
+                leading: Icon(connected ? Icons.check_circle : Icons.error_outline,
+                    color: connected ? const Color(0xFF5FD39A) : const Color(0xFFE07070)),
+                title: Text(connected ? 'Connected to Odysseus' : 'Not connected'),
+                subtitle: Text([
+                  if (p != null) '${p.host}:${p.port}',
+                  if (appState.serverVersion?.isNotEmpty == true) 'version ${appState.serverVersion}',
+                  if (!connected && appState.linkDetail.isNotEmpty) appState.linkDetail,
+                ].join(' · ')),
+                trailing: IconButton(
+                    tooltip: 'Check again', onPressed: appState.refreshLink, icon: const Icon(Icons.refresh)),
+              ),
+              ListTile(
+                title: const Text('Chat model'),
+                subtitle: Text(appState.modelLabel ?? 'First available model'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _pickModel(context),
+              ),
+            ]),
+            _section('Voice', [
+              SwitchListTile(
+                title: const Text('Read replies aloud'),
+                value: appState.speakReplies,
+                onChanged: appState.setSpeakReplies,
+              ),
+              ListTile(
+                title: const Text('Speaking speed'),
+                subtitle: Slider(
+                  value: appState.speechRate,
+                  min: 0.2,
+                  max: 0.9,
+                  divisions: 7,
+                  label: appState.speechRate.toStringAsFixed(1),
+                  onChanged: appState.setSpeechRate,
+                ),
+              ),
+            ]),
+            _section('Personality', [
+              ListTile(
+                title: const Text('Chattiness'),
+                subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Slider(value: appState.pet.chattiness, onChanged: appState.setChattiness),
+                  const Text('Low keeps spoken answers to a sentence or two.',
+                      style: TextStyle(fontSize: 12, color: muted)),
+                ]),
+              ),
+            ]),
+            _section('Round screen', [
+              const ListTile(
+                leading: Icon(Icons.radio_button_unchecked),
+                title: Text('Round screen settings'),
+                subtitle: Text('Bluetooth controls for the round screen will appear here once its firmware is ready.'),
+              ),
+            ]),
+            _section('This phone', [
+              ListTile(
+                leading: const Icon(Icons.link_off, color: Color(0xFFF2A3A3)),
+                title: const Text('Unpair this phone'),
+                subtitle: const Text('Also revoke its token in Odysseus under Settings → API tokens.'),
+                onTap: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: const Text('Unpair this phone?'),
+                      content: const Text('You will need a new pairing code to connect again.'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                        TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Unpair')),
+                      ],
+                    ),
+                  );
+                  if (ok == true) await appState.unpair();
+                },
+              ),
+            ]),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _section(String title, List<Widget> children) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+            child: Text(title.toUpperCase(),
+                style: const TextStyle(fontSize: 11, letterSpacing: 1, color: muted, fontWeight: FontWeight.w600)),
+          ),
+          Card(child: Column(children: children)),
+        ]),
+      );
+}

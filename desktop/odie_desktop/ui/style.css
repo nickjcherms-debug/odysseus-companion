@@ -1,0 +1,41 @@
+:root{--bg:#0B1320;--panel:#0E1726;--card:#111C2E;--line:#1F2B3E;--line2:#2A3A55;--text:#E8ECF2;--muted:#9AA6B8;--accent:#E3B25A;--ok:#5FD39A;--bad:#F2A3A3;--info:#5FB8D3}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI",Inter,Verdana,sans-serif}
+.shell{display:flex;min-height:100vh}
+.side{width:220px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:4px}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px;font-weight:600;font-size:16px}
+.nav{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:#C3CCDA;font:inherit;text-align:left;cursor:pointer}
+.nav:hover{background:#15233A}.nav.active{background:#1A2A44;color:var(--text);font-weight:600}
+.badge{min-width:20px;height:20px;border-radius:10px;background:var(--accent);color:#1A1206;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.side-status{margin-top:auto;padding:12px;border-radius:10px;background:var(--card);display:flex;align-items:center;gap:8px;font-size:13px;color:#B8C4D6}
+.dot{width:9px;height:9px;border-radius:50%;background:#8C98AB;flex:none}.dot.ok{background:var(--ok)}.dot.warn{background:var(--accent)}.dot.bad{background:#E07070}
+main{flex:1;min-width:0;padding:28px 32px;overflow:auto}
+.page{display:flex;flex-direction:column;gap:20px;max-width:1100px}
+.page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+h1{margin:0;font-size:28px;font-weight:600}h2{margin:0 0 6px;font-size:17px;font-weight:600}
+.muted{color:var(--muted);margin:4px 0}.small{font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.between{justify-content:space-between}.grow{flex:1;min-width:180px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px}
+.card.failed{border-color:#7A3A3A}.card.passed{border-color:#2D6A4B}.muted-card{opacity:.8}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.stat strong{font-size:18px}.stat .label,.stat .sub{font-size:13px;color:var(--muted)}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--line2);border-radius:10px;background:transparent;color:var(--text);font:500 14px inherit;font-family:inherit;cursor:pointer}
+.btn:hover{background:#15233A}.btn:disabled{opacity:.45;cursor:default}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#1A1206;font-weight:600}.btn.primary:hover{background:#F2CB82}
+.btn.danger{border-color:#7A3A3A;color:var(--bad)}
+.pill{padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;background:#1A2A44;color:#C3CCDA}
+.pill.ok{background:#173A2B;color:#7FE3B0}.pill.bad{background:#3A1F22;color:var(--bad)}.pill.warn{background:#3A3020;color:#F2CB82}
+.steps{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.steps li{padding:12px;border-radius:10px;background:var(--panel);display:flex;flex-direction:column;gap:4px}
+.steps .st{font-size:12px;font-weight:600;color:var(--muted)}.steps .passed{color:var(--ok)}.steps .failed{color:var(--bad)}.steps .running{color:var(--accent)}
+.steps li.failed{border:1px solid #7A3A3A}
+.checks{margin:0;padding-left:18px;color:#C3CCDA}.checks .no{color:var(--bad)}
+.field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#C3CCDA}
+input:not([type=checkbox]){min-height:40px;padding:0 10px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--text);font:inherit}
+.check{display:flex;align-items:center;gap:10px;font-size:14px;color:#C3CCDA}.check.spread{justify-content:space-between}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+.top-line{padding-top:12px;border-top:1px solid var(--line)}
+.form{max-width:640px}
+details summary{cursor:pointer;color:#C3CCDA}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1A2A44;border:1px solid var(--line2);padding:10px 16px;border-radius:10px;display:none}
+#toast.show{display:block}
