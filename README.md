@@ -59,7 +59,7 @@ Odie (phone) ──wss──▶  Odie relay (your Cloudflare account)  ◀──
 - The app refuses to connect if Odysseus's `.env` has `LOCALHOST_BYPASS=true` or `AUTH_ENABLED=false`, because relay traffic reaches Odysseus from the PC itself.
 - Only a PC holding your **registration key** can claim a room on your relay, so other people can't use it.
 
-**Deploy the relay once** (needs Node.js; uses Cloudflare's free plan, which supports this kind of Worker):
+**Deploy the relay once** (needs Node.js 22 or newer; uses Cloudflare's free plan, which supports this kind of Worker):
 
 ```powershell
 cd relay

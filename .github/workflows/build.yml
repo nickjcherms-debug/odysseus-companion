@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -89,7 +89,8 @@ jobs:
           cd relay
           echo 'REGISTRATION_KEY="test-register-key"' > .dev.vars
           npx wrangler dev --port 8787 --ip 127.0.0.1 > /tmp/wrangler.log 2>&1 &
-          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/health && break; sleep 1; done
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:8787/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8787/health || { cat /tmp/wrangler.log; exit 1; }
           cd ..
           ODIE_TEST_RELAY=http://127.0.0.1:8787 python -m pytest -q desktop/tests/test_relay.py
       - name: Deploy to Cloudflare (only if you've added the Cloudflare secrets)
