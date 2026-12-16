@@ -11,12 +11,12 @@ Both talk to Odysseus through its own companion API (`/api/companion/*`, `/api/s
 
 ## Download
 
-Every push to `main` builds both apps on GitHub. Open **Actions → latest "Build" run → Artifacts** and download:
+Get both files from the **[Latest build release](https://github.com/nickjcherms-debug/odysseus-companion/releases/latest)**:
 
-- `OdysseusDesktop-exe` → `OdysseusDesktop.exe`
-- `Odie-apk` → `app-release.apk`
+- `OdysseusDesktop.exe`: the Windows app
+- `app-release.apk`: Odie for Android
 
-Pushing a tag such as `v0.1.0` also attaches both files to a GitHub Release.
+Every push to `main` builds and tests both apps on GitHub and updates that release.
 
 ## Set up the desktop app
 

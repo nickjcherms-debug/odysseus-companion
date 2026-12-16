@@ -69,13 +69,23 @@ jobs:
 
   release:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Every successful build on main updates the "Latest build" release;
+    # pushing a v* tag also makes a numbered release.
+    if: github.event_name == 'push'
     needs: [desktop, phone]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'Latest build' }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          body: |
+            Built from ${{ github.sha }}.
+            - **OdysseusDesktop.exe**: Windows app (run it; no install needed)
+            - **app-release.apk**: Odie for Android (uninstall the previous Odie first)
           files: |
             OdysseusDesktop-exe/OdysseusDesktop.exe
             Odie-apk/app-release.apk
