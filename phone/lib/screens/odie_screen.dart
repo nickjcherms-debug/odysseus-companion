@@ -48,7 +48,7 @@ class _OdieScreenState extends State<OdieScreen> {
         final last = appState.messages.where((m) => !m.fromUser).lastOrNull;
         final lastYou = appState.messages.where((m) => m.fromUser).lastOrNull;
         final status = switch (appState.link) {
-          Link.online => ('Home PC via Tailscale', const Color(0xFF5FD39A)),
+          Link.online => (appState.api?.pairing.where ?? 'Connected', const Color(0xFF5FD39A)),
           Link.offline => ('Can\'t reach your PC', const Color(0xFFE07070)),
           Link.unpaired => ('Not paired', const Color(0xFFE07070)),
           Link.unknown => ('Connecting…', accent),

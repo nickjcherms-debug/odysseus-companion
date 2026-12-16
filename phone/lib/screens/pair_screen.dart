@@ -84,8 +84,8 @@ class _PairScreenState extends State<PairScreen> {
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             const Text(
-              'On your PC, open the Odysseus desktop app, go to Phone, and press “Show pairing code”. '
-              'Then scan the QR code here. Turn on Tailscale on this phone to use Odie away from home.',
+              'On your PC, open the Odysseus desktop app, go to Phone, and press “Pair a phone”. '
+              'Then scan the code here. Odie then works anywhere, on Wi-Fi or cellular.',
               textAlign: TextAlign.center,
               style: TextStyle(color: muted, height: 1.5),
             ),

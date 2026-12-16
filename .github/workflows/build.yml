@@ -67,6 +67,44 @@ jobs:
           name: Odie-apk
           path: phone/build/app/outputs/flutter-apk/app-release.apk
 
+  relay:
+    name: Relay (Cloudflare Worker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          cd relay && npm ci
+          python -m pip install -r ../desktop/requirements.txt pytest uvicorn starlette python-multipart
+        env:
+          PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      - name: End-to-end test (local relay, desktop connector, simulated phone)
+        run: |
+          cd relay
+          echo 'REGISTRATION_KEY="test-register-key"' > .dev.vars
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > /tmp/wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/health && break; sleep 1; done
+          cd ..
+          ODIE_TEST_RELAY=http://127.0.0.1:8787 python -m pytest -q desktop/tests/test_relay.py
+      - name: Deploy to Cloudflare (only if you've added the Cloudflare secrets)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "No CLOUDFLARE_API_TOKEN secret, so the relay isn't deployed from here."
+            exit 0
+          fi
+          npx wrangler deploy
+
   release:
     name: Publish release
     # Every successful build on main updates the "Latest build" release;

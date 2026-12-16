@@ -13,6 +13,7 @@ import webview
 
 from . import config as config_mod
 from . import system
+from .relay import RelayConnector
 from .server import ServerManager
 from .updater import UpdateError, Updater
 
@@ -33,7 +34,9 @@ class Api:
         a = self._app
         return {"server": a.server.status(), "version": a.updater.current(),
                 "updates": a.updater.state, "settings": asdict(a.cfg),
-                "autostart": system.autostart_enabled(), "busy": a.busy}
+                "autostart": system.autostart_enabled(), "busy": a.busy,
+                "relay": a.relay.status(),
+                "relay_has_register_key": bool(a.relay.book.data.get("register_key"))}
 
     def start(self):
         return self._app.background("Starting Odysseus", self._app.server.start)
@@ -86,6 +89,29 @@ class Api:
     def add_firewall_rule(self):
         return system.add_firewall_rule(self._app.cfg.port)
 
+    # relay
+    def save_relay(self, url: str, register_key: str, enabled: bool):
+        a = self._app
+        url = (url or "").strip().rstrip("/")
+        if enabled and not url.startswith("https://"):
+            return {"ok": False, "error": "The relay address should start with https://"}
+        a.cfg.relay_url = url
+        a.cfg.relay_enabled = bool(enabled)
+        config_mod.save(a.cfg)
+        if register_key:
+            a.relay.book.data["register_key"] = register_key.strip()
+            a.relay.book.save()
+        a.relay.stop()
+        if a.cfg.relay_enabled:
+            a.relay.start()
+        return {"ok": True}
+
+    def pair_relay_phone(self, name: str):
+        return self._app.pair_relay_phone((name or "").strip()[:40] or "Phone")
+
+    def remove_relay_phone(self, dev: str):
+        return self._app.remove_relay_phone(dev)
+
     # updates
     def check_updates(self):
         return self._app.background("Checking GitHub", self._app.updater.check)
@@ -113,7 +139,9 @@ class DesktopApp:
         self.start_hidden = background
         self.busy = ""
         self.last_error = ""
+        self.relay = RelayConnector(self.cfg)
         self.window = None
+        self.ody_window = None
         self.tray = None
         self.quitting = False
 
@@ -136,9 +164,83 @@ class DesktopApp:
     def open_web(self, title, path):
         if not self.server.status()["running"]:
             self.window.evaluate_js("toast('Odysseus isn\\'t running yet. Start it first.')")
-            return
-        webview.create_window(title, self.cfg.base_url + path, width=1200, height=820,
-                              min_size=(480, 600))
+            return None
+        w = webview.create_window(title, self.cfg.base_url + path, width=1200, height=820,
+                                  min_size=(480, 600))
+        return w
+
+    # --- phone pairing through the relay ---------------------------------------
+    def odysseus_js(self, script: str, wait: float = 20):
+        """Run a fetch inside the signed-in Odysseus window and return its result."""
+        if self.ody_window is None:
+            self.ody_window = self.open_web("Odysseus", "/")
+            if self.ody_window is None:
+                return None
+
+            def closed():
+                self.ody_window = None
+            self.ody_window.events.closed += closed
+            time.sleep(3)
+        w = self.ody_window
+        try:
+            w.evaluate_js("window.__odie = null; (function(){" + script + "})(); 1")
+        except Exception:  # noqa: BLE001 - page still loading
+            time.sleep(2)
+            w.evaluate_js("window.__odie = null; (function(){" + script + "})(); 1")
+        end = time.time() + wait
+        while time.time() < end:
+            result = w.evaluate_js("window.__odie")
+            if result:
+                return result
+            time.sleep(0.3)
+        return None
+
+    def mint_odysseus_token(self):
+        return self.odysseus_js(
+            "fetch('/api/companion/pair?format=json',{method:'POST',credentials:'same-origin',"
+            "headers:{'Accept':'application/json'}}).then(async r=>{window.__odie={status:r.status,"
+            "body:r.ok?await r.json():null}}).catch(()=>{window.__odie={status:0}})")
+
+    def pair_relay_phone(self, name: str):
+        import base64
+        import io
+        import json
+
+        import qrcode
+
+        if not self.cfg.relay_enabled or self.relay.state != "connected":
+            return {"ok": False, "error": "Connect to your relay first (the status above should say Connected)."}
+        result = self.mint_odysseus_token()
+        if not result or result.get("status") in (0, None):
+            return {"ok": False, "error": "Couldn't reach Odysseus in its window. Try again in a moment."}
+        if result["status"] in (401, 403):
+            return {"ok": False, "need_login": True,
+                    "error": "Sign in to Odysseus as the admin in the window that just opened, then press Pair again."}
+        if result["status"] != 200 or not result.get("body"):
+            return {"ok": False, "error": f"Odysseus couldn't make a pairing token (HTTP {result['status']})."}
+        body = result["body"]
+        new = self.relay.book.add(name, body.get("token_id", ""))
+        self.relay.resync()
+        payload = self.relay.pairing_payload(new, body["token"])
+        img = qrcode.make(json.dumps(payload, separators=(",", ":")), box_size=8, border=3)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return {"ok": True, "name": name,
+                "qr": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}
+
+    def remove_relay_phone(self, dev: str):
+        d = self.relay.book.remove(dev)
+        self.relay.resync()
+        revoked = False
+        token_id = (d or {}).get("odysseus_token_id")
+        if token_id and not token_id.replace("-", "").isalnum():
+            token_id = ""
+        if token_id and self.ody_window is not None:
+            r = self.odysseus_js(
+                f"fetch('/api/tokens/{token_id}',{{method:'DELETE',credentials:'same-origin'}})"
+                ".then(r=>{window.__odie={status:r.status}}).catch(()=>{window.__odie={status:0}})", wait=8)
+            revoked = bool(r and r.get("status") == 200)
+        return {"ok": True, "token_revoked": revoked}
 
     # --- window and tray --------------------------------------------------------
     def show(self):
@@ -154,6 +256,7 @@ class DesktopApp:
 
     def quit(self, stop_server: bool):
         self.quitting = True
+        self.relay.stop()
         if stop_server:
             self.server.stop()
         if self.tray:
@@ -234,6 +337,8 @@ class DesktopApp:
             threading.Thread(target=self.nightly_loop, daemon=True).start()
             if self.cfg.start_server_on_launch:
                 self.background("Starting Odysseus", self.server.start)
+            if self.cfg.relay_enabled:
+                self.relay.start()
 
         storage = str(config_mod.app_dir() / "webview")
         webview.start(after_start, private_mode=False, storage_path=storage)

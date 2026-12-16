@@ -32,6 +32,9 @@ class Config:
     # and tells paired phones to use this machine's Tailscale address.
     phone_access: bool = False
     tailscale_ip: str = ""
+    # Custom relay (Cloudflare Worker) for phone access from anywhere.
+    relay_enabled: bool = False
+    relay_url: str = ""            # e.g. https://odie-relay.<you>.workers.dev
     # Updates
     test_port: int = 7100
     staging_dir: str = ""          # empty = "<odysseus_dir>-update-test"

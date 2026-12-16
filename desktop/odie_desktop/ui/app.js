@@ -73,6 +73,7 @@ function render(s) {
 
   $("ov-error").textContent = sv.error || u.message || "No problems reported.";
   renderUpdates(s);
+  renderRelay(s);
   if (!formsFilled) fillForms(s);
 }
 
@@ -133,7 +134,39 @@ function renderUpdates(s) {
     : "The version before each update is kept for rollback.";
 }
 
+function renderRelay(s) {
+  const r = s.relay;
+  const pill = $("rl-pill");
+  const label = { off: "Off", connecting: "Connecting…", connected: "Connected", error: "Problem" }[r.state] || r.state;
+  pill.textContent = label;
+  pill.className = "pill " + ({ connected: "ok", connecting: "warn", error: "bad" }[r.state] || "");
+  $("rl-detail").textContent = r.detail || "";
+  const list = $("rl-devices");
+  list.replaceChildren();
+  if (!r.devices.length) list.append(el("li", "muted", "No phones paired through the relay yet."));
+  r.devices.forEach((d) => {
+    const li = el("li");
+    const left = el("div");
+    left.append(el("div", "", d.name), el("div", "muted small", "Paired " + d.added));
+    if (r.online_phones.includes(d.dev)) left.append(el("span", "online", "● Connected now"));
+    const btn = el("button", "btn danger", "Remove");
+    btn.onclick = async () => {
+      if (!confirm(`Remove ${d.name}? It will be disconnected right away and need a new pairing code.`)) return;
+      const res = await api.remove_relay_phone(d.dev);
+      toast(res.token_revoked ? "Removed, and its Odysseus token was revoked."
+        : "Removed. Also revoke its token in Odysseus under Settings → API tokens.");
+      refresh();
+    };
+    li.append(left, btn);
+    list.append(li);
+  });
+  $("rl-pair").disabled = r.state !== "connected" || !!s.busy;
+}
+
 function fillForms(s) {
+  $("rl-url").value = s.settings.relay_url;
+  $("rl-on").checked = s.settings.relay_enabled;
+  $("rl-key").placeholder = s.relay_has_register_key ? "Saved" : "The key you set with wrangler secret put REGISTRATION_KEY";
   const st = s.settings;
   $("st-dir").value = st.odysseus_dir;
   $("st-port").value = st.port;
@@ -188,6 +221,30 @@ function wire() {
   $("ph-firewall").onclick = async () =>
     toast((await api.add_firewall_rule()) ? "Firewall rule added." : "The firewall rule wasn't added.");
   $("ph-pair").onclick = () => call("open_pairing");
+
+  $("rl-save").onclick = async () => {
+    const r = await api.save_relay($("rl-url").value.trim(), $("rl-key").value, $("rl-on").checked);
+    if (r && r.ok === false) return toast(r.error);
+    $("rl-key").value = "";
+    formsFilled = false;
+    toast("Relay settings saved.");
+    refresh();
+  };
+  $("rl-pair").onclick = async () => {
+    $("rl-pair").disabled = true;
+    toast("Getting a pairing code from Odysseus…");
+    const r = await api.pair_relay_phone($("rl-name").value);
+    $("rl-pair").disabled = false;
+    if (!r || !r.ok) return toast((r && r.error) || "Pairing failed.");
+    $("qr-name").textContent = r.name;
+    $("qr-img").src = r.qr;
+    $("qr-dialog").showModal();
+    refresh();
+  };
+  $("qr-done").onclick = () => {
+    $("qr-img").removeAttribute("src");
+    $("qr-dialog").close();
+  };
 
   $("up-check").onclick = () => call("check_updates");
   $("up-test").onclick = () => call("test_update");

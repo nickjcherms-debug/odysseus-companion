@@ -56,28 +56,55 @@
     <!-- PHONE -->
     <section class="page" id="page-phone" hidden>
       <header class="page-head"><div><h1>Phone</h1>
-        <p class="muted">Connect the Odie app on your Android phone, at home or on cellular through Tailscale.</p></div></header>
+        <p class="muted">Connect the Odie app on your Android phone, at home or on cellular.</p></div></header>
+
       <div class="card">
-        <h2>1 · Turn on phone access</h2>
-        <p class="muted">Install Tailscale on this PC and on your phone and sign in to the same account on both. Then find this PC's Tailscale address and turn phone access on.</p>
+        <div class="row between">
+          <h2>Your own relay (works anywhere)</h2>
+          <span class="pill" id="rl-pill">Off</span>
+        </div>
+        <p class="muted small">Your PC and phone both connect out to your Odie relay on Cloudflare, so nothing on your router is opened. Messages are encrypted end to end with a key from the pairing code. The relay can't read them.</p>
+        <label class="field">Relay address
+          <input id="rl-url" placeholder="https://odie-relay.your-name.workers.dev"></label>
+        <label class="field">Registration key (only needed the first time this PC connects)
+          <input id="rl-key" type="password" autocomplete="off" placeholder="The key you set with wrangler secret put REGISTRATION_KEY"></label>
+        <label class="check"><input type="checkbox" id="rl-on"> Keep this PC connected to the relay</label>
+        <p class="muted small" id="rl-detail"></p>
+        <button class="btn primary" id="rl-save">Save relay settings</button>
+        <div class="top-line">
+          <h2>Paired phones</h2>
+          <ul class="devices" id="rl-devices"></ul>
+          <div class="row">
+            <input id="rl-name" class="grow" placeholder="Phone name, e.g. Pixel 8" maxlength="40">
+            <button class="btn primary" id="rl-pair">Pair a phone</button>
+          </div>
+          <p class="muted small">Pairing opens Odysseus in a window. Sign in there as the admin if asked, then press Pair again.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Tailscale (alternative)</h2>
+        <p class="muted">If you prefer Tailscale: install it on this PC and your phone, sign in to the same account, find this PC's address, turn phone access on, and pair with Odysseus's own code.</p>
         <div class="row">
           <label class="field grow">Tailscale address of this PC
             <input id="ph-ip" placeholder="100.x.y.z"></label>
           <button class="btn" id="ph-detect">Find it</button>
         </div>
-        <label class="check"><input type="checkbox" id="ph-on"> Let my phone reach Odysseus (restarts the server)</label>
-        <p class="muted small">Odysseus then listens on every network address of this PC, and its login stays on. To allow only Tailscale devices through Windows Firewall, add the rule below (Windows asks for permission).</p>
+        <label class="check"><input type="checkbox" id="ph-on"> Let my phone reach Odysseus over Tailscale (restarts the server)</label>
         <div class="row">
-          <button class="btn primary" id="ph-save">Save phone settings</button>
+          <button class="btn" id="ph-save">Save Tailscale settings</button>
           <button class="btn" id="ph-firewall">Allow only Tailscale devices</button>
+          <button class="btn" id="ph-pair">Show Odysseus pairing code</button>
         </div>
       </div>
-      <div class="card">
-        <h2>2 · Pair the phone</h2>
-        <p class="muted">Opens Odysseus's pairing page. Sign in as the admin, create a pairing code, and scan the QR code from the Odie app's welcome screen. Each code works once.</p>
-        <button class="btn primary" id="ph-pair">Show pairing code</button>
-      </div>
     </section>
+
+    <dialog id="qr-dialog">
+      <h2>Scan with Odie</h2>
+      <p class="muted small">Open Odie on <strong id="qr-name"></strong> and tap “Scan pairing code”. This code holds the phone's keys, so close this as soon as it's scanned and don't share a picture of it.</p>
+      <img id="qr-img" alt="Pairing code for the Odie app" width="320" height="320">
+      <div class="row"><button class="btn primary" id="qr-done">Done</button></div>
+    </dialog>
 
     <!-- UPDATES -->
     <section class="page" id="page-updates" hidden>

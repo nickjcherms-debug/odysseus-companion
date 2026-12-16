@@ -3,19 +3,48 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
-/// What the pairing QR code holds: {"v":1,"host":"…","port":7000,"token":"ody_…"}.
+/// What a pairing QR code holds.
+///  v1 (Odysseus's own code, home network or Tailscale): {"v":1,"host","port","token"}
+///  v2 (your Odie relay): {"v":2,"relay","room","dev","rt","k","token"}
 class Pairing {
-  Pairing({required this.host, required this.port, required this.token, this.https = false});
+  Pairing({required this.host, required this.port, required this.token, this.https = false})
+      : relay = null,
+        room = null,
+        dev = null,
+        relayToken = null,
+        key = null;
+
+  Pairing.relay(
+      {required String this.relay,
+      required String this.room,
+      required String this.dev,
+      required String this.relayToken,
+      required String this.key,
+      required this.token})
+      : host = 'odysseus.relay',
+        port = 80,
+        https = false;
 
   final String host;
   final int port;
   final String token;
   final bool https;
+  final String? relay;
+  final String? room;
+  final String? dev;
+  final String? relayToken;
+  final String? key;
 
+  bool get isRelay => relay != null;
+
+  /// For relay pairings only the path matters; the RelayClient carries the request.
   Uri get base => Uri(scheme: https ? 'https' : 'http', host: host, port: port);
 
-  Map<String, dynamic> toJson() =>
-      {'v': 1, 'host': host, 'port': port, 'token': token, 'https': https};
+  String get where => isRelay ? 'Home PC via relay' : 'Home PC · $host';
+
+  Map<String, dynamic> toJson() => isRelay
+      ? {'v': 2, 'relay': relay, 'room': room, 'dev': dev, 'rt': relayToken, 'k': key, 'token': token}
+      : {'v': 1, 'host': host, 'port': port, 'token': token, 'https': https};
 
   /// Parses the QR payload. Throws [FormatException] with a readable message.
   static Pairing parse(String raw) {
@@ -25,6 +54,7 @@ class Pairing {
     } on FormatException {
       throw const FormatException('That code is not an Odysseus pairing code.');
     }
+    if (data is Map && data['v'] == 2) return _parseRelay(data);
     if (data is! Map || data['v'] != 1) {
       throw const FormatException('That code is not an Odysseus pairing code.');
     }
@@ -33,6 +63,37 @@ class Pairing {
     final token = '${data['token'] ?? ''}'.trim();
     final https = data['https'] == true;
     return Pairing.checked(host: host, port: port, token: token, https: https);
+  }
+
+  static Pairing _parseRelay(Map data) {
+    final relay = '${data['relay'] ?? ''}'.trim();
+    final room = '${data['room'] ?? ''}';
+    final dev = '${data['dev'] ?? ''}';
+    final rt = '${data['rt'] ?? ''}';
+    final k = '${data['k'] ?? ''}';
+    final token = '${data['token'] ?? ''}';
+    final uri = Uri.tryParse(relay);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      throw const FormatException('The relay address in that code should start with https://');
+    }
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(room) ||
+        !RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(dev) ||
+        rt.length < 16) {
+      throw const FormatException('That pairing code is incomplete. Make a new one on your PC.');
+    }
+    List<int> keyBytes;
+    try {
+      keyBytes = base64Decode(k);
+    } on FormatException {
+      keyBytes = const [];
+    }
+    if (keyBytes.length != 32) {
+      throw const FormatException('That pairing code is incomplete. Make a new one on your PC.');
+    }
+    if (!token.startsWith('ody_') || token.length < 12) {
+      throw const FormatException('The pairing token should start with ody_.');
+    }
+    return Pairing.relay(relay: relay, room: room, dev: dev, relayToken: rt, key: k, token: token);
   }
 
   static Pairing checked(
@@ -96,9 +157,11 @@ class OdysseusApi {
     try {
       r = await req.timeout(timeout);
     } on SocketException {
-      throw OdysseusException("Can't reach your PC. Check that Tailscale is on and Odysseus is running.");
-    } on http.ClientException {
-      throw OdysseusException("Can't reach your PC. Check that Tailscale is on and Odysseus is running.");
+      throw OdysseusException("Can't reach your PC. Check your connection and that Odysseus is running.");
+    } on http.ClientException catch (e) {
+      throw OdysseusException(e.message.isNotEmpty
+          ? e.message
+          : "Can't reach your PC. Check your connection and that Odysseus is running.");
     } on Exception {
       throw OdysseusException('Your PC took too long to answer.');
     }

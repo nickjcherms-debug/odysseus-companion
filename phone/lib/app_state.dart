@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'odysseus_api.dart';
 import 'pet.dart';
+import 'relay_client.dart';
 import 'voice.dart';
 
 class ChatMessage {
@@ -44,13 +45,15 @@ class AppState extends ChangeNotifier {
 
   bool get paired => api != null;
 
+  static OdysseusApi _apiFor(Pairing p) =>
+      p.isRelay ? OdysseusApi(p, client: RelayClient(p)) : OdysseusApi(p);
+
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     final raw = await _secure.read(key: 'pairing');
     if (raw != null) {
       try {
-        final p = Pairing.parse(raw);
-        api = OdysseusApi(p);
+        api = _apiFor(Pairing.parse(raw));
       } on FormatException {
         await _secure.delete(key: 'pairing');
       }
@@ -73,7 +76,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> pair(Pairing p) async {
-    final candidate = OdysseusApi(p);
+    final candidate = _apiFor(p);
     final info = await candidate.ping(); // throws with a readable message
     await _secure.write(key: 'pairing', value: jsonEncode(p.toJson()));
     api = candidate;

@@ -5,7 +5,8 @@ Two apps for a self-hosted [Odysseus](https://github.com/odysseus-dev/odysseus) 
 | | What it is |
 |---|---|
 | **`desktop/`** – OdysseusDesktop.exe | A Windows window and tray icon in place of the PowerShell launcher. Starts and stops Odysseus in the background, opens the chat, pairs your phone, turns on phone access over Tailscale, and **tests each Odysseus update in a separate copy before it touches your real install**. |
-| **`phone/`** – Odie (Android .apk) | The Odie companion: hold to talk, read-aloud replies, a chat tab and settings. Connects to your home PC through Tailscale, so it also works on cellular. |
+| **`phone/`** – Odie (Android .apk) | The Odie companion: hold to talk, read-aloud replies, a chat tab and settings. Reaches your home PC from anywhere through your own relay (or Tailscale). |
+| **`relay/`** – Odie relay (Cloudflare Worker) | Your own relay. The PC and phone both connect *out* to it, so no router ports are opened. Everything between them is encrypted end to end, and the relay can't read it. |
 
 Both talk to Odysseus through its own companion API (`/api/companion/*`, `/api/session`, `/api/chat`) with a pairing token, and Odysseus's login stays on.
 
@@ -43,18 +44,56 @@ Optional: test new versions every night at 3 AM, and apply versions that pass wi
 
 Your own edits inside the Odysseus folder are protected. Apply uses `git merge --ff-only` and rollback uses `git reset --keep`, and both stop rather than overwrite local changes. The data copy can be large if your data folder holds big files. If Odysseus is set up with an outside ChromaDB server (`CHROMADB_HOST`), the test copy connects to that same server, but the checks only read from it.
 
-## Set up the phone
+## Phone from anywhere: your own relay
+
+```
+Odie (phone) ──wss──▶  Odie relay (your Cloudflare account)  ◀──wss── Odysseus desktop app ──▶ Odysseus (127.0.0.1)
+             └──────────── end-to-end encrypted: the relay only passes sealed messages ────────────┘
+```
+
+**How it stays private**
+- Pairing shows a QR code on your PC with a fresh 32-byte key for that phone. The key never goes through the relay.
+- Every connection makes new keys (HKDF-SHA256), and every message is sealed with ChaCha20-Poly1305 and numbered, so the relay can't read, change or replay anything.
+- The relay admits a phone only if your PC has registered it. Removing a phone in the desktop app disconnects it at once, and the app also tries to revoke its Odysseus token.
+- The desktop app forwards only the calls Odie uses (ping, models, start a chat, send a message), and only with the phone's own Odysseus token. Odysseus's login still applies.
+- The app refuses to connect if Odysseus's `.env` has `LOCALHOST_BYPASS=true` or `AUTH_ENABLED=false`, because relay traffic reaches Odysseus from the PC itself.
+- Only a PC holding your **registration key** can claim a room on your relay, so other people can't use it.
+
+**Deploy the relay once** (needs Node.js; uses Cloudflare's free plan, which supports this kind of Worker):
+
+```powershell
+cd relay
+npm install
+npx wrangler login                        # opens Cloudflare in your browser
+npx wrangler deploy                       # prints your relay address, e.g. https://odie-relay.<you>.workers.dev
+npx wrangler secret put REGISTRATION_KEY  # type a long random phrase and keep it somewhere safe
+```
+
+To have GitHub redeploy it on every push instead, add the repository secrets `CLOUDFLARE_API_TOKEN` (a token with the "Edit Cloudflare Workers" template) and `CLOUDFLARE_ACCOUNT_ID`.
+
+**Connect the PC and pair a phone**
+1. Desktop app → **Phone** → paste the relay address and the registration key, tick **Keep this PC connected**, and save. The status should change to **Connected**.
+2. Type a name for the phone and press **Pair a phone**. Odysseus opens in a window. If it asks, sign in as the admin and press **Pair a phone** again.
+3. In Odie, tap **Scan pairing code**. Close the code on the PC once it's scanned.
+
+## Phone over Tailscale (alternative)
 
 1. Install **Tailscale** on the PC and on the phone, and sign in to the same account on both.
 2. In the desktop app, go to **Phone**, press **Find it** to fill in the PC's Tailscale address (100.x.y.z), tick **Let my phone reach Odysseus** and save. Odysseus restarts and listens on all of the PC's network addresses, with its login still on. Press **Allow only Tailscale devices** to add a Windows Firewall rule for the port (Windows asks for permission).
 3. Install the APK on the phone (allow installs from your browser or file manager when asked).
-4. In the desktop app press **Show pairing code**, sign in as the Odysseus admin, create a code, and scan it in Odie. Each code works once. To revoke one, go to Odysseus **Settings → API tokens**.
+4. In the desktop app press **Show Odysseus pairing code**, sign in as the Odysseus admin, create a code, and scan it in Odie. Each code works once. To revoke one, go to Odysseus **Settings → API tokens**.
 
-Odie does speech recognition and read-aloud on the phone. It sends only text to Odysseus.
+Either way, Odie does speech recognition and read-aloud on the phone, and sends only text to Odysseus.
 
 > The APK is signed with a temporary key that changes on each build, so to install a newer build you'll first need to uninstall the old one. If you want updates to install over the old app, add a permanent signing key as a GitHub secret.
 
 ## Develop
+
+```bash
+# relay: run locally and test the whole path (relay + desktop connector + simulated phone)
+cd relay && npm install && echo 'REGISTRATION_KEY="test-register-key"' > .dev.vars && npx wrangler dev --port 8787
+ODIE_TEST_RELAY=http://127.0.0.1:8787 python -m pytest -q desktop/tests/test_relay.py
+```
 
 ```powershell
 # desktop
@@ -78,5 +117,6 @@ flutter test && flutter build apk --release
 
 - The custom chat design (the Chat tab opens Odysseus's own chat for now)
 - Desktop quick launcher and desktop companion window
+- Pushing Odysseus notifications to the phone through the relay
 - Round-screen settings in the phone app, and test-before-push for the round-screen firmware and the APK
 
