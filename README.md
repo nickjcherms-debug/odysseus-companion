@@ -6,6 +6,7 @@ Two apps for a self-hosted [Odysseus](https://github.com/odysseus-dev/odysseus) 
 |---|---|
 | **`desktop/`** – OdysseusDesktop.exe | A Windows window and tray icon in place of the PowerShell launcher. Starts and stops Odysseus in the background, opens the chat, connects your phone through your relay, and **tests each Odysseus update in a separate copy before it touches your real install**. |
 | **`phone/`** – Odie (Android .apk) | The Odie companion: hold to talk, read-aloud replies, a chat tab and settings. Reaches your home PC from anywhere through your own relay. |
+| **`odysseus-kit/`** – Odysseus kit | Runs Odysseus on Claude with a Claude-style persona and skills, plus a GitHub connector that changes your repos only through pull requests. See [odysseus-kit/README.md](odysseus-kit/README.md). |
 | **`relay/`** – Odie relay (Cloudflare Worker) | Your own relay. The PC and phone both connect *out* to it, so no router ports are opened. Everything between them is encrypted end to end, and the relay can't read it. |
 
 Both talk to Odysseus through its own companion API (`/api/companion/*`, `/api/session`, `/api/chat`) with a pairing token, and Odysseus's login stays on.

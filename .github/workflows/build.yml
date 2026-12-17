@@ -118,12 +118,36 @@ jobs:
           fi
           npx wrangler deploy
 
+  github-connector:
+    name: GitHub connector for Odysseus (.exe)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: odysseus-kit/github_mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -r requirements.txt pyinstaller pytest
+      - name: Test (branch rules, allow list, clone/push/pull request flow)
+        run: python -m pytest -q
+      - name: Build exe
+        run: python -m PyInstaller --noconfirm --clean --onefile --console --name odysseus-github-mcp --collect-submodules mcp odysseus_github_mcp.py
+      - name: Check the built program talks MCP and enforces the allow list
+        run: python check_built_program.py dist\odysseus-github-mcp.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: odysseus-github-mcp-exe
+          path: odysseus-kit/github_mcp/dist/odysseus-github-mcp.exe
+
   release:
     name: Publish release
     # Every successful build on main updates the "Latest build" release;
     # pushing a v* tag also makes a numbered release.
     if: github.event_name == 'push'
-    needs: [desktop, phone]
+    needs: [desktop, phone, github-connector]
     runs-on: ubuntu-latest
     steps:
       # A re-run of an older build must never replace newer downloads.
@@ -148,6 +172,8 @@ jobs:
             Built from ${{ github.sha }}.
             - **OdysseusDesktop.exe**: Windows app (run it; no install needed)
             - **app-release.apk**: Odie for Android (uninstall the previous Odie first)
+            - **odysseus-github-mcp.exe**: GitHub connector for Odysseus (see odysseus-kit/README.md)
           files: |
             OdysseusDesktop-exe/OdysseusDesktop.exe
             Odie-apk/app-release.apk
+            odysseus-github-mcp-exe/odysseus-github-mcp.exe
