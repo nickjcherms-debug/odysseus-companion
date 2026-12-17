@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../main.dart';
@@ -118,25 +121,123 @@ class _Scanner extends StatefulWidget {
 }
 
 class _ScannerState extends State<_Scanner> {
+  final controller = MobileScannerController(formats: const [BarcodeFormat.qrCode]);
   bool done = false;
+  bool busy = false;
+  String? note;
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  /// Returns true if [capture] held a pairing code (and closes the scanner).
+  bool _accept(BarcodeCapture? capture) {
+    if (done || capture == null) return false;
+    for (final b in capture.barcodes) {
+      final v = b.rawValue;
+      if (v != null && v.contains('"token"')) {
+        done = true;
+        Navigator.pop(context, v);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Fallback that doesn't use the live scanner: a photo from the camera app
+  /// (or a picture already on the phone), read for a QR code, then deleted.
+  Future<void> _fromPicture(ImageSource source) async {
+    setState(() {
+      busy = true;
+      note = null;
+    });
+    XFile? shot;
+    try {
+      shot = await ImagePicker().pickImage(source: source, maxWidth: 2000, requestFullMetadata: false);
+      if (shot == null) return;
+      final capture = await controller.analyzeImage(shot.path);
+      if (!_accept(capture) && mounted) {
+        setState(() => note = "Couldn't find a pairing code in that picture. "
+            'Fill the frame with the code and keep it sharp, then try again.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => note = 'That didn\'t work: $e');
+    } finally {
+      if (shot != null && source == ImageSource.camera) {
+        try {
+          await File(shot.path).delete(); // the photo holds the phone's keys
+        } catch (_) {}
+      }
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget _error(BuildContext context, MobileScannerException error, Widget? child) {
+    final details = error.errorDetails?.message;
+    return Container(
+      color: ground,
+      padding: const EdgeInsets.all(24),
+      alignment: Alignment.center,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.no_photography_outlined, size: 48, color: muted),
+        const SizedBox(height: 12),
+        Text(
+          error.errorCode == MobileScannerErrorCode.permissionDenied
+              ? 'Odie needs the camera to scan. Allow it in Android Settings → Apps → Odie → Permissions.'
+              : "The live scanner couldn't start. Use one of the buttons below instead.",
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 8),
+        SelectableText('Error: ${error.errorCode.name}${details == null ? '' : ' · $details'}',
+            textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: muted)),
+        const SizedBox(height: 12),
+        OutlinedButton(
+          onPressed: () async {
+            try {
+              await controller.stop();
+              await controller.start();
+            } catch (_) {}
+          },
+          child: const Text('Try the live scanner again'),
+        ),
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Scan pairing code')),
-      body: MobileScanner(
-        onDetect: (capture) {
-          if (done) return;
-          for (final b in capture.barcodes) {
-            final v = b.rawValue;
-            if (v != null && v.contains('"token"')) {
-              done = true;
-              Navigator.pop(context, v);
-              return;
-            }
-          }
-        },
-      ),
+      body: Column(children: [
+        Expanded(
+          child: MobileScanner(
+            controller: controller,
+            onDetect: _accept,
+            errorBuilder: _error,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (note != null) ...[
+              Text(note!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFF2A3A3))),
+              const SizedBox(height: 8),
+            ],
+            FilledButton.icon(
+              onPressed: busy ? null : () => _fromPicture(ImageSource.camera),
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: const Text('Take a photo of the code instead'),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            ),
+            TextButton(
+              onPressed: busy ? null : () => _fromPicture(ImageSource.gallery),
+              child: const Text('Choose a picture of the code'),
+            ),
+          ]),
+        ),
+      ]),
     );
   }
 }

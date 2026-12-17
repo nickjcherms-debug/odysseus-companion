@@ -16,6 +16,7 @@ dependencies:
   speech_to_text: ^7.0.0
   flutter_tts: ^4.0.0
   cryptography: ^2.7.0
+  image_picker: ^1.1.0
 
 dev_dependencies:
   flutter_test:
