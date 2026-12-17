@@ -28,10 +28,6 @@ class Config:
     # Start Odysseus when this app opens, and open this app at Windows sign-in.
     start_server_on_launch: bool = True
     autostart_at_signin: bool = False
-    # Phone access over Tailscale. When on, Odysseus listens on all addresses
-    # and tells paired phones to use this machine's Tailscale address.
-    phone_access: bool = False
-    tailscale_ip: str = ""
     # Custom relay (Cloudflare Worker) for phone access from anywhere.
     relay_enabled: bool = False
     relay_url: str = ""            # e.g. https://odie-relay.<you>.workers.dev
@@ -53,7 +49,8 @@ class Config:
 
     @property
     def bind_host(self) -> str:
-        return "0.0.0.0" if self.phone_access else "127.0.0.1"
+        # Only this PC talks to Odysseus; phones reach it through the relay.
+        return "127.0.0.1"
 
     @property
     def base_url(self) -> str:

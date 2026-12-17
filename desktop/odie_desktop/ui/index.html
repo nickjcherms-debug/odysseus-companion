@@ -40,7 +40,7 @@
       <div class="grid4">
         <div class="card stat"><span class="label">Server</span><strong id="ov-server">…</strong><span class="sub" id="ov-server-sub"></span></div>
         <div class="card stat"><span class="label">Version</span><strong id="ov-version">…</strong><span class="sub" id="ov-version-sub"></span></div>
-        <div class="card stat"><span class="label">Phone access</span><strong id="ov-phone">…</strong><span class="sub" id="ov-phone-sub"></span></div>
+        <div class="card stat"><span class="label">Phone relay</span><strong id="ov-phone">…</strong><span class="sub" id="ov-phone-sub"></span></div>
         <div class="card stat"><span class="label">Updates</span><strong id="ov-updates">…</strong><span class="sub" id="ov-updates-sub"></span></div>
       </div>
       <div class="card">
@@ -82,21 +82,6 @@
         </div>
       </div>
 
-      <div class="card">
-        <h2>Tailscale (alternative)</h2>
-        <p class="muted">If you prefer Tailscale: install it on this PC and your phone, sign in to the same account, find this PC's address, turn phone access on, and pair with Odysseus's own code.</p>
-        <div class="row">
-          <label class="field grow">Tailscale address of this PC
-            <input id="ph-ip" placeholder="100.x.y.z"></label>
-          <button class="btn" id="ph-detect">Find it</button>
-        </div>
-        <label class="check"><input type="checkbox" id="ph-on"> Let my phone reach Odysseus over Tailscale (restarts the server)</label>
-        <div class="row">
-          <button class="btn" id="ph-save">Save Tailscale settings</button>
-          <button class="btn" id="ph-firewall">Allow only Tailscale devices</button>
-          <button class="btn" id="ph-pair">Show Odysseus pairing code</button>
-        </div>
-      </div>
     </section>
 
     <dialog id="qr-dialog">

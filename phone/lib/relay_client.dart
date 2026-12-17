@@ -21,7 +21,7 @@ class RelayClient extends http.BaseClient {
   final Map<int, Completer<Map<String, dynamic>>> _pending = {};
 
   Uri get _wsUri {
-    final base = Uri.parse(pairing.relay!);
+    final base = Uri.parse(pairing.relay);
     return base.replace(
       scheme: base.scheme == 'http' ? 'ws' : 'wss',
       path: '/phone/${pairing.room}',
@@ -94,7 +94,7 @@ class RelayClient extends http.BaseClient {
       case 'hello':
         try {
           _channel = await E2EChannel.create(
-              base64Decode(pairing.key!), pairing.dev!, _myNonce!, base64Decode('${f['n']}'));
+              base64Decode(pairing.key), pairing.dev, _myNonce!, base64Decode('${f['n']}'));
           final ready = _ready;
           if (ready != null && !ready.isCompleted) ready.complete();
         } catch (_) {

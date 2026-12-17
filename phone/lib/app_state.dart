@@ -45,8 +45,7 @@ class AppState extends ChangeNotifier {
 
   bool get paired => api != null;
 
-  static OdysseusApi _apiFor(Pairing p) =>
-      p.isRelay ? OdysseusApi(p, client: RelayClient(p)) : OdysseusApi(p);
+  static OdysseusApi _apiFor(Pairing p) => OdysseusApi(p, client: RelayClient(p));
 
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();

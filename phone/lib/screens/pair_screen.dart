@@ -42,37 +42,6 @@ class _PairScreenState extends State<PairScreen> {
     }
   }
 
-  Future<void> _manual() async {
-    final host = TextEditingController();
-    final port = TextEditingController(text: '7000');
-    final token = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Enter pairing details'),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: host, decoration: const InputDecoration(labelText: 'PC address (100.x.y.z)')),
-            TextField(controller: port, decoration: const InputDecoration(labelText: 'Port'),
-                keyboardType: TextInputType.number),
-            TextField(controller: token, decoration: const InputDecoration(labelText: 'Token (ody_…)')),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Pair')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await _pair(Pairing.checked(
-          host: host.text.trim(), port: int.tryParse(port.text.trim()) ?? 0, token: token.text.trim()));
-    } on FormatException catch (e) {
-      setState(() => error = e.message);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -105,8 +74,6 @@ class _PairScreenState extends State<PairScreen> {
               label: Text(busy ? 'Connecting…' : 'Scan pairing code'),
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
             ),
-            const SizedBox(height: 8),
-            TextButton(onPressed: busy ? null : _manual, child: const Text('Type the details instead')),
           ]),
         ),
       ),

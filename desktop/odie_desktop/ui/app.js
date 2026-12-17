@@ -60,8 +60,9 @@ function render(s) {
   $("ov-version-sub").textContent = v.git ? `${v.branch} · ${v.date}` : (v.error || "Not a git install");
 
   const st = s.settings;
-  $("ov-phone").textContent = st.phone_access ? "On" : "Off";
-  $("ov-phone-sub").textContent = st.phone_access ? "Tailscale " + (st.tailscale_ip || "(no address)") : "Home PC only";
+  const rl = s.relay;
+  $("ov-phone").textContent = { off: "Off", connecting: "Connecting…", connected: "Connected", error: "Problem" }[rl.state] || rl.state;
+  $("ov-phone-sub").textContent = `${rl.devices.length} phone(s) paired` + (rl.online_phones.length ? ` · ${rl.online_phones.length} online` : "");
 
   const u = s.updates || {};
   const avail = u.available || null;
@@ -174,8 +175,6 @@ function fillForms(s) {
   $("st-autostart").checked = s.autostart;
   $("st-testport").value = st.test_port;
   $("st-staging").value = st.staging_dir;
-  $("ph-ip").value = st.tailscale_ip;
-  $("ph-on").checked = st.phone_access;
   $("up-nightly").checked = st.nightly_test;
   $("up-auto").checked = st.auto_apply_passing;
   formsFilled = true;
@@ -205,22 +204,7 @@ function wire() {
   $("btn-chat").onclick = $("nav-chat").onclick = () => call("open_chat");
   document.querySelectorAll("[data-log]").forEach((b) => (b.onclick = () => api.open_log(b.dataset.log)));
 
-  $("ph-detect").onclick = async () => {
-    const ip = await api.detect_tailscale();
-    if (ip) { $("ph-ip").value = ip; toast("Found " + ip); }
-    else toast("Tailscale isn't running on this PC. Install it and sign in, then try again.");
-  };
-  $("ph-save").onclick = () => {
-    const ip = $("ph-ip").value.trim();
-    if ($("ph-on").checked && !/^100\.\d+\.\d+\.\d+$/.test(ip)) {
-      toast("Enter this PC's Tailscale address (it starts with 100.) first.");
-      return;
-    }
-    saveSettings({ tailscale_ip: ip, phone_access: $("ph-on").checked });
-  };
-  $("ph-firewall").onclick = async () =>
-    toast((await api.add_firewall_rule()) ? "Firewall rule added." : "The firewall rule wasn't added.");
-  $("ph-pair").onclick = () => call("open_pairing");
+
 
   $("rl-save").onclick = async () => {
     const r = await api.save_relay($("rl-url").value.trim(), $("rl-key").value, $("rl-on").checked);

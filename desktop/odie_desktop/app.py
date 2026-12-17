@@ -50,9 +50,6 @@ class Api:
     def open_chat(self):
         self._app.open_web("Odysseus", "/")
 
-    def open_pairing(self):
-        self._app.open_web("Pair your phone", "/api/companion/pair")
-
     def open_log(self, which="server"):
         logs = config_mod.log_dir()
         name = {"server": "odysseus-server.log", "updates": "updates.log",
@@ -70,11 +67,11 @@ class Api:
     def save_settings(self, values: dict):
         cfg = self._app.cfg
         restart_needed = False
-        for key in ("odysseus_dir", "port", "start_server_on_launch", "phone_access",
-                    "tailscale_ip", "test_port", "staging_dir", "nightly_test",
+        for key in ("odysseus_dir", "port", "start_server_on_launch",
+                    "test_port", "staging_dir", "nightly_test",
                     "auto_apply_passing"):
             if key in values and getattr(cfg, key) != values[key]:
-                if key in ("odysseus_dir", "port", "phone_access", "tailscale_ip"):
+                if key in ("odysseus_dir", "port"):
                     restart_needed = True
                 setattr(cfg, key, values[key])
         if "autostart_at_signin" in values:
@@ -82,12 +79,6 @@ class Api:
             system.set_autostart(cfg.autostart_at_signin)
         config_mod.save(cfg)
         return {"restart_needed": restart_needed}
-
-    def detect_tailscale(self):
-        return system.tailscale_ip()
-
-    def add_firewall_rule(self):
-        return system.add_firewall_rule(self._app.cfg.port)
 
     # relay
     def save_relay(self, url: str, register_key: str, enabled: bool):

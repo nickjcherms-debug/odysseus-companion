@@ -3,48 +3,32 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
-/// What a pairing QR code holds.
-///  v1 (Odysseus's own code, home network or Tailscale): {"v":1,"host","port","token"}
-///  v2 (your Odie relay): {"v":2,"relay","room","dev","rt","k","token"}
+/// What the desktop app's pairing QR code holds:
+///   {"v":2,"relay","room","dev","rt","k","token"}
+/// Odie always reaches the PC through your relay.
 class Pairing {
-  Pairing({required this.host, required this.port, required this.token, this.https = false})
-      : relay = null,
-        room = null,
-        dev = null,
-        relayToken = null,
-        key = null;
-
   Pairing.relay(
-      {required String this.relay,
-      required String this.room,
-      required String this.dev,
-      required String this.relayToken,
-      required String this.key,
-      required this.token})
-      : host = 'odysseus.relay',
-        port = 80,
-        https = false;
+      {required this.relay,
+      required this.room,
+      required this.dev,
+      required this.relayToken,
+      required this.key,
+      required this.token});
 
-  final String host;
-  final int port;
+  final String relay;
+  final String room;
+  final String dev;
+  final String relayToken;
+  final String key;
   final String token;
-  final bool https;
-  final String? relay;
-  final String? room;
-  final String? dev;
-  final String? relayToken;
-  final String? key;
 
-  bool get isRelay => relay != null;
+  /// Only the path matters; the RelayClient carries each request to the PC.
+  Uri get base => Uri(scheme: 'http', host: 'odysseus.relay');
 
-  /// For relay pairings only the path matters; the RelayClient carries the request.
-  Uri get base => Uri(scheme: https ? 'https' : 'http', host: host, port: port);
+  String get where => 'Home PC via relay';
 
-  String get where => isRelay ? 'Home PC via relay' : 'Home PC · $host';
-
-  Map<String, dynamic> toJson() => isRelay
-      ? {'v': 2, 'relay': relay, 'room': room, 'dev': dev, 'rt': relayToken, 'k': key, 'token': token}
-      : {'v': 1, 'host': host, 'port': port, 'token': token, 'https': https};
+  Map<String, dynamic> toJson() =>
+      {'v': 2, 'relay': relay, 'room': room, 'dev': dev, 'rt': relayToken, 'k': key, 'token': token};
 
   /// Parses the QR payload. Throws [FormatException] with a readable message.
   static Pairing parse(String raw) {
@@ -52,20 +36,15 @@ class Pairing {
     try {
       data = jsonDecode(raw.trim());
     } on FormatException {
-      throw const FormatException('That code is not an Odysseus pairing code.');
+      throw const FormatException('That code is not an Odie pairing code.');
     }
-    if (data is Map && data['v'] == 2) return _parseRelay(data);
-    if (data is! Map || data['v'] != 1) {
-      throw const FormatException('That code is not an Odysseus pairing code.');
+    if (data is Map && data['v'] == 1) {
+      throw const FormatException(
+          "That's Odysseus's own pairing code. In the Odysseus desktop app, go to Phone and press “Pair a phone”.");
     }
-    final host = '${data['host'] ?? ''}'.trim();
-    final port = data['port'] is int ? data['port'] as int : int.tryParse('${data['port']}') ?? 0;
-    final token = '${data['token'] ?? ''}'.trim();
-    final https = data['https'] == true;
-    return Pairing.checked(host: host, port: port, token: token, https: https);
-  }
-
-  static Pairing _parseRelay(Map data) {
+    if (data is! Map || data['v'] != 2) {
+      throw const FormatException('That code is not an Odie pairing code.');
+    }
     final relay = '${data['relay'] ?? ''}'.trim();
     final room = '${data['room'] ?? ''}';
     final dev = '${data['dev'] ?? ''}';
@@ -94,34 +73,6 @@ class Pairing {
       throw const FormatException('The pairing token should start with ody_.');
     }
     return Pairing.relay(relay: relay, room: room, dev: dev, relayToken: rt, key: k, token: token);
-  }
-
-  static Pairing checked(
-      {required String host, required int port, required String token, bool https = false}) {
-    if (host.isEmpty || port < 1 || port > 65535) {
-      throw const FormatException('The address or port is missing.');
-    }
-    if (!token.startsWith('ody_') || token.length < 12) {
-      throw const FormatException('The pairing token should start with ody_.');
-    }
-    if (!https && !isPrivateHost(host)) {
-      throw const FormatException(
-          'For safety, plain http is only used with Tailscale (100.x) or home-network addresses.');
-    }
-    return Pairing(host: host, port: port, token: token, https: https);
-  }
-
-  /// Tailscale (100.64.0.0/10), home networks, loopback, or a Tailscale name.
-  static bool isPrivateHost(String host) {
-    if (host.endsWith('.ts.net')) return true;
-    final ip = InternetAddress.tryParse(host);
-    if (ip == null || ip.type != InternetAddressType.IPv4) return false;
-    final b = ip.rawAddress;
-    if (b[0] == 10 || b[0] == 127) return true;
-    if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true;
-    if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
-    if (b[0] == 192 && b[1] == 168) return true;
-    return false;
   }
 }
 

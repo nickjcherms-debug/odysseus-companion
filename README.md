@@ -4,8 +4,8 @@ Two apps for a self-hosted [Odysseus](https://github.com/odysseus-dev/odysseus) 
 
 | | What it is |
 |---|---|
-| **`desktop/`** – OdysseusDesktop.exe | A Windows window and tray icon in place of the PowerShell launcher. Starts and stops Odysseus in the background, opens the chat, pairs your phone, turns on phone access over Tailscale, and **tests each Odysseus update in a separate copy before it touches your real install**. |
-| **`phone/`** – Odie (Android .apk) | The Odie companion: hold to talk, read-aloud replies, a chat tab and settings. Reaches your home PC from anywhere through your own relay (or Tailscale). |
+| **`desktop/`** – OdysseusDesktop.exe | A Windows window and tray icon in place of the PowerShell launcher. Starts and stops Odysseus in the background, opens the chat, connects your phone through your relay, and **tests each Odysseus update in a separate copy before it touches your real install**. |
+| **`phone/`** – Odie (Android .apk) | The Odie companion: hold to talk, read-aloud replies, a chat tab and settings. Reaches your home PC from anywhere through your own relay. |
 | **`relay/`** – Odie relay (Cloudflare Worker) | Your own relay. The PC and phone both connect *out* to it, so no router ports are opened. Everything between them is encrypted end to end, and the relay can't read it. |
 
 Both talk to Odysseus through its own companion API (`/api/companion/*`, `/api/session`, `/api/chat`) with a pairing token, and Odysseus's login stays on.
@@ -76,16 +76,7 @@ To have GitHub redeploy it on every push instead, add the repository secrets `CL
 2. Type a name for the phone and press **Pair a phone**. Odysseus opens in a window. If it asks, sign in as the admin and press **Pair a phone** again.
 3. In Odie, tap **Scan pairing code**. Close the code on the PC once it's scanned.
 
-## Phone over Tailscale (alternative)
-
-1. Install **Tailscale** on the PC and on the phone, and sign in to the same account on both.
-2. In the desktop app, go to **Phone**, press **Find it** to fill in the PC's Tailscale address (100.x.y.z), tick **Let my phone reach Odysseus** and save. Odysseus restarts and listens on all of the PC's network addresses, with its login still on. Press **Allow only Tailscale devices** to add a Windows Firewall rule for the port (Windows asks for permission).
-3. Install the APK on the phone (allow installs from your browser or file manager when asked).
-4. In the desktop app press **Show Odysseus pairing code**, sign in as the Odysseus admin, create a code, and scan it in Odie. Each code works once. To revoke one, go to Odysseus **Settings → API tokens**.
-
-Either way, Odie does speech recognition and read-aloud on the phone, and sends only text to Odysseus.
-
-> The APK is signed with a temporary key that changes on each build, so to install a newer build you'll first need to uninstall the old one. If you want updates to install over the old app, add a permanent signing key as a GitHub secret.
+Odie does speech recognition and read-aloud on the phone, and sends only text to Odysseus.
 
 ## Develop
 

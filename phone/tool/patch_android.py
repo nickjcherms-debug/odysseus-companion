@@ -1,8 +1,9 @@
 """Adds Odie's Android settings to the files `flutter create` generates.
 
 Run after `flutter create --platforms=android .` (the GitHub workflow does this):
-microphone, camera and network permissions, plain-http for Tailscale/home
-addresses, the speech and text-to-speech service queries, and the app name.
+microphone, camera and network permissions, the speech and text-to-speech
+service queries, and the app name. Odie only uses encrypted (https/wss)
+connections, so plain-http traffic stays switched off.
 """
 import re
 import sys
@@ -21,8 +22,6 @@ block = "".join(f'    <uses-permission android:name="{p}"/>\n' for p in perms if
 text = re.sub(r"(<manifest[^>]*>\n)", lambda m: m.group(1) + block, text, count=1)
 
 text = re.sub(r'android:label="[^"]*"', 'android:label="Odie"', text, count=1)
-if "usesCleartextTraffic" not in text:
-    text = text.replace("<application", '<application\n        android:usesCleartextTraffic="true"', 1)
 
 queries = (
     '        <intent><action android:name="android.speech.RecognitionService"/></intent>\n'

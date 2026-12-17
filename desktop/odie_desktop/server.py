@@ -150,11 +150,7 @@ class ServerManager:
         return Path(self.cfg.odysseus_dir)
 
     def extra_env(self) -> dict:
-        env = {}
-        if self.cfg.phone_access and self.cfg.tailscale_ip:
-            # Odysseus puts this address in the pairing QR code for the phone.
-            env["COMPANION_BASE_URL"] = f"http://{self.cfg.tailscale_ip}:{self.cfg.port}"
-        return env
+        return {}
 
     def status(self) -> dict:
         healthy = is_healthy(self.cfg.port)

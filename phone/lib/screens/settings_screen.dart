@@ -54,7 +54,7 @@ class SettingsScreen extends StatelessWidget {
                     color: connected ? const Color(0xFF5FD39A) : const Color(0xFFE07070)),
                 title: Text(connected ? 'Connected to Odysseus' : 'Not connected'),
                 subtitle: Text([
-                  if (p != null) '${p.host}:${p.port}',
+                  if (p != null) 'via ${Uri.parse(p.relay).host}',
                   if (appState.serverVersion?.isNotEmpty == true) 'version ${appState.serverVersion}',
                   if (!connected && appState.linkDetail.isNotEmpty) appState.linkDetail,
                 ].join(' · ')),

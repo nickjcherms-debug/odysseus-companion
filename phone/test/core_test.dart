@@ -6,27 +6,13 @@ import 'package:odie/odysseus_api.dart';
 import 'package:odie/pet.dart';
 
 void main() {
-  test('parses an Odysseus pairing QR payload', () {
-    final p = Pairing.parse('{"v":1,"host":"100.101.102.103","port":7000,"token":"ody_abcdefghijkl"}');
-    expect(p.base.toString(), 'http://100.101.102.103:7000');
-    expect(p.token, 'ody_abcdefghijkl');
-  });
-
-  test('refuses plain http to a public address', () {
-    expect(() => Pairing.parse('{"v":1,"host":"8.8.8.8","port":7000,"token":"ody_abcdefghijkl"}'),
+  test("refuses Odysseus's own (non-relay) pairing code", () {
+    expect(() => Pairing.parse('{"v":1,"host":"100.101.102.103","port":7000,"token":"ody_abcdefghijkl"}'),
         throwsFormatException);
-  });
-
-  test('accepts home and Tailscale addresses only', () {
-    expect(Pairing.isPrivateHost('192.168.1.20'), isTrue);
-    expect(Pairing.isPrivateHost('100.64.0.1'), isTrue);
-    expect(Pairing.isPrivateHost('100.128.0.1'), isFalse);
-    expect(Pairing.isPrivateHost('desktop.tail1234.ts.net'), isTrue);
   });
 
   test('rejects junk', () {
     expect(() => Pairing.parse('hello'), throwsFormatException);
-    expect(() => Pairing.parse('{"v":1,"host":"10.0.0.2","port":7000,"token":"nope"}'), throwsFormatException);
   });
 
   test('mood rises with conversation and drifts back', () {
@@ -77,7 +63,6 @@ void main() {
       'k': base64Encode(List<int>.filled(32, 7)),
       'token': 'ody_abcdefghijkl',
     }));
-    expect(p.isRelay, isTrue);
     expect(p.where, 'Home PC via relay');
     expect(Pairing.parse(jsonEncode(p.toJson())).room, p.room);
   });
