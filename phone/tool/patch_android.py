@@ -150,3 +150,69 @@ android {
         if "proguard-rules.pro" not in g:
             gradle.write_text(g.rstrip() + "\n" + block, encoding="utf-8")
 print("Kept ML Kit classes in release builds")
+
+# Permanent release signing, so each new APK installs as an update over the
+# last one. The workflow writes android/key.properties and the key file only
+# when the ANDROID_KEYSTORE_* repository secrets exist; without them the
+# build falls back to the temporary debug key.
+SIGNING_KTS = '''
+val odieKeyProps = java.util.Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+android {
+    signingConfigs {
+        create("odieRelease") {
+            if (odieKeyProps.getProperty("storeFile") != null) {
+                storeFile = file(odieKeyProps.getProperty("storeFile"))
+                storePassword = odieKeyProps.getProperty("storePassword")
+                keyAlias = odieKeyProps.getProperty("keyAlias")
+                keyPassword = odieKeyProps.getProperty("keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = if (odieKeyProps.getProperty("storeFile") != null)
+                signingConfigs.getByName("odieRelease") else signingConfigs.getByName("debug")
+        }
+    }
+}
+'''
+SIGNING_GROOVY = '''
+def odieKeyProps = new Properties()
+def odieKeyFile = rootProject.file("key.properties")
+if (odieKeyFile.exists()) { odieKeyFile.withInputStream { odieKeyProps.load(it) } }
+
+android {
+    signingConfigs {
+        odieRelease {
+            if (odieKeyProps.getProperty("storeFile") != null) {
+                storeFile file(odieKeyProps.getProperty("storeFile"))
+                storePassword odieKeyProps.getProperty("storePassword")
+                keyAlias odieKeyProps.getProperty("keyAlias")
+                keyPassword odieKeyProps.getProperty("keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig odieKeyProps.getProperty("storeFile") != null ? signingConfigs.odieRelease : signingConfigs.debug
+        }
+    }
+}
+'''
+for name, block in (("build.gradle.kts", SIGNING_KTS), ("build.gradle", SIGNING_GROOVY)):
+    gradle = root / "android/app" / name
+    if gradle.exists():
+        g = gradle.read_text(encoding="utf-8")
+        if "odieRelease" not in g:
+            gradle.write_text(g.rstrip() + "\n" + block, encoding="utf-8")
+
+# Odie checks GitHub for updates and opens the download link in the browser.
+if "android.intent.action.VIEW" not in manifest.read_text(encoding="utf-8") or 'android:scheme="https"' not in manifest.read_text(encoding="utf-8"):
+    m = manifest.read_text(encoding="utf-8")
+    m = m.replace("<queries>\n", '<queries>\n        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>\n', 1)
+    manifest.write_text(m, encoding="utf-8")
+print("Release signing hooked up")

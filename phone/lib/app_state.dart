@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'odysseus_api.dart';
 import 'pet.dart';
 import 'relay_client.dart';
+import 'updates.dart';
 import 'voice.dart';
 
 class ChatMessage {
@@ -43,6 +44,8 @@ class AppState extends ChangeNotifier {
   String? _endpointId;
   String? _model;
   bool loaded = false;
+  UpdateInfo? update;
+  String appVersion = '';
 
   bool get paired => api != null;
 
@@ -76,6 +79,7 @@ class AppState extends ChangeNotifier {
       _startRetries();
       refreshLink();
     }
+    checkUpdates(quiet: true);
   }
 
   /// Saves the pairing as soon as the code is read. It stays until the user
@@ -131,6 +135,20 @@ class AppState extends ChangeNotifier {
       linkDetail = e.message;
     }
     notifyListeners();
+  }
+
+  /// Looks for a newer Odie build on GitHub. [quiet] skips errors (startup check).
+  Future<String> checkUpdates({bool quiet = false}) async {
+    try {
+      final (version, build) = await installedVersion();
+      appVersion = '$version (build $build)';
+      update = await checkForUpdate();
+      notifyListeners();
+      return update!.available ? 'Build ${update!.latest} is ready to install.' : "You're on the newest build.";
+    } catch (e) {
+      notifyListeners();
+      return quiet ? '' : "Couldn't check for updates ($e).";
+    }
   }
 
   Future<List<ModelChoice>> models() async => api == null ? [] : api!.models();

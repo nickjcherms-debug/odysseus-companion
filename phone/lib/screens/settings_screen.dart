@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../main.dart';
 import '../odysseus_api.dart';
+import '../updates.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -101,6 +102,32 @@ class SettingsScreen extends StatelessWidget {
                 leading: Icon(Icons.radio_button_unchecked),
                 title: Text('Round screen settings'),
                 subtitle: Text('Bluetooth controls for the round screen will appear here once its firmware is ready.'),
+              ),
+            ]),
+            _section('App updates', [
+              ListTile(
+                leading: Icon(appState.update?.available == true ? Icons.system_update : Icons.check_circle_outline,
+                    color: appState.update?.available == true ? accent : null),
+                title: Text(appState.update?.available == true
+                    ? 'Update available: build ${appState.update!.latest}'
+                    : 'Odie ${appState.appVersion}'),
+                subtitle: Text(appState.update?.available == true
+                    ? 'Tap to download it. Android will offer to install it as an update; your pairing and chats stay.'
+                    : 'Tap to check for a newer build.'),
+                onTap: () async {
+                  final u = appState.update;
+                  if (u != null && u.available) {
+                    if (!await openUpdate(u) && context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text("Couldn't open the download.")));
+                    }
+                    return;
+                  }
+                  final msg = await appState.checkUpdates();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                  }
+                },
               ),
             ]),
             _section('This phone', [

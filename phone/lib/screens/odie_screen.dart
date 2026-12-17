@@ -95,6 +95,12 @@ class _OdieScreenState extends State<OdieScreen> {
                   ),
                 ],
               ),
+              if (appState.update?.available == true)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('A new Odie build is ready: Settings → App updates',
+                      textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: accent)),
+                ),
               const SizedBox(height: 16),
               Center(
                 child: Container(
