@@ -156,25 +156,27 @@ print("Kept ML Kit classes in release builds")
 # when the ANDROID_KEYSTORE_* repository secrets exist; without them the
 # build falls back to the temporary debug key.
 SIGNING_KTS = '''
-val odieKeyProps = java.util.Properties().apply {
-    val f = rootProject.file("key.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
+val odieKeyProps: Map<String, String> = rootProject.file("key.properties").let { f ->
+    if (!f.exists()) emptyMap() else f.readLines()
+        .mapNotNull { line -> line.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }
+        .toMap()
 }
 
 android {
     signingConfigs {
         create("odieRelease") {
-            if (odieKeyProps.getProperty("storeFile") != null) {
-                storeFile = file(odieKeyProps.getProperty("storeFile"))
-                storePassword = odieKeyProps.getProperty("storePassword")
-                keyAlias = odieKeyProps.getProperty("keyAlias")
-                keyPassword = odieKeyProps.getProperty("keyPassword")
+            val keyFile = odieKeyProps["storeFile"]
+            if (keyFile != null) {
+                storeFile = file(keyFile)
+                storePassword = odieKeyProps["storePassword"]
+                keyAlias = odieKeyProps["keyAlias"]
+                keyPassword = odieKeyProps["keyPassword"]
             }
         }
     }
     buildTypes {
         getByName("release") {
-            signingConfig = if (odieKeyProps.getProperty("storeFile") != null)
+            signingConfig = if (odieKeyProps["storeFile"] != null)
                 signingConfigs.getByName("odieRelease") else signingConfigs.getByName("debug")
         }
     }
