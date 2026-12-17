@@ -134,7 +134,7 @@ jobs:
       - name: Test (branch rules, allow list, clone/push/pull request flow)
         run: python -m pytest -q
       - name: Build exe
-        run: python -m PyInstaller --noconfirm --clean --onefile --console --name odysseus-github-mcp --collect-submodules mcp odysseus_github_mcp.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --console --name odysseus-github-mcp --hidden-import anyio._backends._asyncio --collect-submodules mcp.server --collect-submodules mcp.shared --collect-submodules mcp.types odysseus_github_mcp.py
       - name: Check the built program talks MCP and enforces the allow list
         run: python check_built_program.py dist\odysseus-github-mcp.exe
       - uses: actions/upload-artifact@v4

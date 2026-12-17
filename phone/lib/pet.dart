@@ -27,8 +27,8 @@ class PetState {
     updated = now;
   }
 
-  void onConversation() {
-    tick();
+  void onConversation([DateTime? now]) {
+    tick(now);
     mood = min(1.0, mood + 0.08);
     energy = max(0.1, energy - 0.02);
   }

@@ -18,7 +18,7 @@ void main() {
   test('mood rises with conversation and drifts back', () {
     final t0 = DateTime(2026, 12, 16, 12);
     final pet = PetState(mood: 0.55, updated: t0);
-    pet.onConversation();
+    pet.onConversation(t0);
     expect(pet.mood, greaterThan(0.55));
     pet.tick(t0.add(const Duration(hours: 24)));
     expect((pet.mood - 0.55).abs(), lessThan(0.01));
