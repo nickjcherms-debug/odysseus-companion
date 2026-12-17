@@ -1,5 +1,7 @@
+# Lets `npx wrangler deploy` work from the top of the repo too.
+# The relay's real files are in relay/; keep this in step with relay/wrangler.toml.
 name = "odie-relay"
-main = "src/index.js"
+main = "relay/src/index.js"
 compatibility_date = "2026-06-01"
 
 [[durable_objects.bindings]]
