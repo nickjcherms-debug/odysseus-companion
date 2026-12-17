@@ -23,14 +23,57 @@ UI_DIR = (Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "ui"
 ICON = UI_DIR / "icon.png"
 
 
+# A small bar added to Odysseus's pages inside this window, to get back to the
+# command center. It only calls show_home; nothing else is reachable from there.
+BACK_BAR_JS = r"""
+(function () {
+  if (document.getElementById('odie-desktop-back')) return;
+  var b = document.createElement('button');
+  b.id = 'odie-desktop-back';
+  b.type = 'button';
+  b.textContent = '\u2190 Command center';
+  b.title = 'Back to the Odysseus desktop app (Ctrl+Shift+H)';
+  b.setAttribute('aria-label', 'Back to the command center');
+  var s = b.style;
+  s.position = 'fixed'; s.left = '12px'; s.bottom = '12px'; s.zIndex = '2147483647';
+  s.padding = '8px 14px'; s.minHeight = '36px'; s.borderRadius = '999px';
+  s.border = '1px solid #2A3A55'; s.background = 'rgba(14,23,38,0.92)'; s.color = '#E3B25A';
+  s.font = '600 13px Segoe UI, sans-serif'; s.cursor = 'pointer'; s.opacity = '0.85';
+  s.boxShadow = '0 4px 14px rgba(0,0,0,0.35)';
+  b.onmouseenter = function () { s.opacity = '1'; };
+  b.onmouseleave = function () { s.opacity = '0.85'; };
+  function home() { if (window.pywebview && window.pywebview.api) window.pywebview.api.show_home(); }
+  b.onclick = home;
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey && e.shiftKey && (e.key === 'H' || e.key === 'h')) { e.preventDefault(); home(); }
+  });
+  (document.body || document.documentElement).appendChild(b);
+})();
+"""
+
+
 class Api:
-    """Methods the window's JavaScript can call (window.pywebview.api.*)."""
+    """Methods the window's JavaScript can call (window.pywebview.api.*).
+
+    The same window also shows Odysseus's own pages, and pywebview gives every
+    page this API. So every method except show_home refuses to run unless the
+    window is on the desktop app's own page (see DesktopApp.on_home_page).
+    """
 
     def __init__(self, app: "DesktopApp"):
         self._app = app
 
+    def _guard(self):
+        if not self._app.on_home_page():
+            raise PermissionError("Only the desktop app's own page can do that.")
+
+    def show_home(self):
+        self._app.show_home()
+        return True
+
     # server
     def status(self):
+        self._guard()
         a = self._app
         return {"server": a.server.status(), "version": a.updater.current(),
                 "updates": a.updater.state, "settings": asdict(a.cfg),
@@ -39,18 +82,23 @@ class Api:
                 "relay_has_register_key": bool(a.relay.book.data.get("register_key"))}
 
     def start(self):
+        self._guard()
         return self._app.background("Starting Odysseus", self._app.server.start)
 
     def stop(self):
+        self._guard()
         return self._app.background("Stopping Odysseus", self._app.server.stop)
 
     def restart(self):
+        self._guard()
         return self._app.background("Restarting Odysseus", self._app.server.restart)
 
     def open_chat(self):
-        self._app.open_web("Odysseus", "/")
+        self._guard()
+        self._app.show_odysseus("/")
 
     def open_log(self, which="server"):
+        self._guard()
         logs = config_mod.log_dir()
         name = {"server": "odysseus-server.log", "updates": "updates.log",
                 "test": "update-test-server.log", "relay": "relay.log"}.get(which, "odysseus-server.log")
@@ -60,11 +108,13 @@ class Api:
         os.startfile(str(path))  # noqa: S606 - opens in the user's text editor
 
     def choose_folder(self):
+        self._guard()
         result = self._app.window.create_file_dialog(webview.FOLDER_DIALOG)
         return result[0] if result else None
 
     # settings
     def save_settings(self, values: dict):
+        self._guard()
         cfg = self._app.cfg
         restart_needed = False
         for key in ("odysseus_dir", "port", "start_server_on_launch",
@@ -82,6 +132,7 @@ class Api:
 
     # relay
     def save_relay(self, url: str, register_key: str, enabled: bool):
+        self._guard()
         a = self._app
         url = (url or "").strip().rstrip("/")
         if enabled and not url.startswith("https://"):
@@ -98,26 +149,33 @@ class Api:
         return {"ok": True}
 
     def pair_relay_phone(self, name: str):
+        self._guard()
         return self._app.pair_relay_phone((name or "").strip()[:40] or "Phone")
 
     def remove_relay_phone(self, dev: str):
+        self._guard()
         return self._app.remove_relay_phone(dev)
 
     # updates
     def check_updates(self):
+        self._guard()
         return self._app.background("Checking GitHub", self._app.updater.check)
 
     def test_update(self):
+        self._guard()
         return self._app.background("Testing the update", self._app.updater.test)
 
     def apply_update(self, force=False):
+        self._guard()
         return self._app.background("Applying the update",
                                     lambda: self._app.updater.apply(force=bool(force)))
 
     def rollback(self):
+        self._guard()
         return self._app.background("Rolling back", self._app.updater.rollback)
 
     def skip_update(self):
+        self._guard()
         self._app.updater.skip()
         return True
 
@@ -133,6 +191,7 @@ class DesktopApp:
         self.relay = RelayConnector(self.cfg)
         self.window = None
         self.ody_window = None
+        self.home_url = ""
         self.tray = None
         self.quitting = False
 
@@ -152,21 +211,44 @@ class DesktopApp:
         threading.Thread(target=run, daemon=True).start()
         return {"ok": True}
 
-    def open_web(self, title, path):
+    # --- one window: the command center and Odysseus take turns in it -------------
+    def on_home_page(self) -> bool:
+        try:
+            url = self.window.get_current_url() or ""
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(self.home_url) and url.split("#")[0].split("?")[0] == self.home_url.split("#")[0].split("?")[0]
+
+    def show_odysseus(self, path: str = "/"):
         if not self.server.status()["running"]:
             self.window.evaluate_js("toast('Odysseus isn\\'t running yet. Start it first.')")
-            return None
-        w = webview.create_window(title, self.cfg.base_url + path, width=1200, height=820,
-                                  min_size=(480, 600))
-        return w
+            return
+        self.window.load_url(self.cfg.base_url + path)
+        self.show()
+
+    def show_home(self):
+        if self.home_url:
+            self.window.load_url(self.home_url)
+        self.show()
+
+    def on_loaded(self):
+        try:
+            url = self.window.get_current_url() or ""
+        except Exception:  # noqa: BLE001
+            return
+        if not self.home_url and not url.startswith(self.cfg.base_url):
+            self.home_url = url
+        if url.startswith(self.cfg.base_url):
+            self.window.evaluate_js(BACK_BAR_JS)
 
     # --- phone pairing through the relay ---------------------------------------
     def odysseus_js(self, script: str, wait: float = 20):
-        """Run a fetch inside the signed-in Odysseus window and return its result."""
+        """Run a fetch on Odysseus's own origin, with your sign-in, in a hidden helper window."""
         if self.ody_window is None:
-            self.ody_window = self.open_web("Odysseus", "/")
-            if self.ody_window is None:
+            if not self.server.status()["running"]:
                 return None
+            self.ody_window = webview.create_window("Odysseus helper", self.cfg.base_url + "/",
+                                                    hidden=True)
 
             def closed():
                 self.ody_window = None
@@ -205,8 +287,9 @@ class DesktopApp:
         if not result or result.get("status") in (0, None):
             return {"ok": False, "error": "Couldn't reach Odysseus in its window. Try again in a moment."}
         if result["status"] in (401, 403):
+            self.show_odysseus("/")
             return {"ok": False, "need_login": True,
-                    "error": "Sign in to Odysseus as the admin in the window that just opened, then press Pair again."}
+                    "error": "Sign in to Odysseus as the admin, then go back to Phone and press Pair again."}
         if result["status"] != 200 or not result.get("body"):
             return {"ok": False, "error": f"Odysseus couldn't make a pairing token (HTTP {result['status']})."}
         body = result["body"]
@@ -265,7 +348,8 @@ class DesktopApp:
         image = Image.open(ICON) if ICON.exists() else Image.new("RGB", (64, 64), "#E3B25A")
         menu = pystray.Menu(
             pystray.MenuItem("Open Odysseus", lambda: self.show(), default=True),
-            pystray.MenuItem("Chat", lambda: self.open_web("Odysseus", "/")),
+            pystray.MenuItem("Chat", lambda: self.show_odysseus("/")),
+            pystray.MenuItem("Command center", lambda: self.show_home()),
             pystray.MenuItem("Restart server", lambda: self.background("Restarting Odysseus",
                                                                         self.server.restart)),
             pystray.Menu.SEPARATOR,
@@ -324,6 +408,7 @@ class DesktopApp:
             "Odysseus", str(UI_DIR / "index.html"), js_api=api, width=1280, height=860,
             min_size=(760, 600), hidden=self.start_hidden, background_color="#0B1320")
         self.window.events.closing += self.on_closing
+        self.window.events.loaded += self.on_loaded
 
         def after_start():
             self.start_tray()
