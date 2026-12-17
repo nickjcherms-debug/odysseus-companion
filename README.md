@@ -20,6 +20,8 @@ Get both files from the **[Latest build release](https://github.com/nickjcherms-
 
 Every push to `main` builds and tests both apps on GitHub and updates that release.
 
+**Odie updates** install over the old app once the permanent signing key is saved as repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Every build gets a higher build number, and Odie checks for new builds under **Settings → App updates**. Without those secrets, builds use a temporary key and need a fresh install.
+
 ## Set up the desktop app
 
 1. Odysseus must have been installed once with `launch-windows.ps1` (that creates its `venv` folder). Close the PowerShell window that runs it.
