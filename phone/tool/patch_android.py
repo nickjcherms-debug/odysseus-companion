@@ -96,3 +96,57 @@ class MainActivity : FlutterActivity() {{
 }}
 ''', encoding="utf-8")
 print("Wrote Google code scanner bridge to", activity)
+
+# Release builds shrink the app with R8. In "full mode" (newer Android build
+# tools) R8 strips classes Google's ML Kit and code scanner create by
+# reflection, and scanning then fails with
+# "Attempt to invoke virtual method 'java.lang.Class java.lang.Object.getClass()' on a null object".
+# Keep those classes, and use R8's compatible mode as well.
+rules = root / "android/app/proguard-rules.pro"
+KEEP = """
+# Odie: keep Google ML Kit / Play services scanner classes (see tool/patch_android.py)
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-keep class com.google.android.gms.common.** { *; }
+-keep class com.google.android.gms.tasks.** { *; }
+-keep class com.google.android.gms.vision.** { *; }
+-keep class com.google.android.libraries.barhopper.** { *; }
+-keep class com.google.photos.vision.barhopper.** { *; }
+-keep class * extends com.google.mlkit.common.sdkinternal.LazyInstanceMap { *; }
+-keep class com.google.firebase.components.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+"""
+existing = rules.read_text(encoding="utf-8") if rules.exists() else ""
+if "Odie: keep Google ML Kit" not in existing:
+    rules.write_text(existing + KEEP, encoding="utf-8")
+
+props = root / "android/gradle.properties"
+p = props.read_text(encoding="utf-8") if props.exists() else ""
+if "android.enableR8.fullMode" not in p:
+    props.write_text(p.rstrip() + "\nandroid.enableR8.fullMode=false\n", encoding="utf-8")
+
+# Make sure the release build reads proguard-rules.pro.
+for name, block in (("build.gradle.kts", '''
+android {
+    buildTypes {
+        getByName("release") {
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+}
+'''), ("build.gradle", '''
+android {
+    buildTypes {
+        release {
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+''')):
+    gradle = root / "android/app" / name
+    if gradle.exists():
+        g = gradle.read_text(encoding="utf-8")
+        if "proguard-rules.pro" not in g:
+            gradle.write_text(g.rstrip() + "\n" + block, encoding="utf-8")
+print("Kept ML Kit classes in release builds")

@@ -66,6 +66,14 @@ jobs:
       - run: flutter test
       - name: Build apk
         run: flutter build apk --release
+      - name: Check the scanner code survived shrinking
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          for cls in "Lcom/google/mlkit/common/internal/CommonComponentRegistrar;" "Lcom/google/mlkit/vision/codescanner/"; do
+            n=$(unzip -p "$apk" 'classes*.dex' | grep -a -c "$cls" || true)
+            echo "$cls -> $n"
+            [ "$n" -gt 0 ] || { echo "Missing $cls in the APK"; exit 1; }
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Odie-apk
