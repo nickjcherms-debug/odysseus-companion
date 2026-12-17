@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -32,8 +33,37 @@ class _PairScreenState extends State<PairScreen> {
     }
   }
 
+  static const _codeScanner = MethodChannel('odie/code_scanner');
+
+  /// Google's code scanner first (runs in Google Play services, so it doesn't
+  /// depend on Odie's own camera code); Odie's scanner page if that can't open.
   Future<void> _scan() async {
-    final raw = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _Scanner()));
+    String? raw;
+    try {
+      raw = await _codeScanner.invokeMethod<String>('scan');
+      if (raw == null) return; // closed without scanning
+    } on PlatformException catch (e) {
+      final why = e.details == 200
+          ? 'Google Play is still downloading its scanner. Try again in a minute, or use another way below.'
+          : "Google's scanner couldn't open (${e.message ?? e.code}). Try “Other ways to scan” below.";
+      setState(() => error = why);
+      return;
+    } on MissingPluginException {
+      raw = await _builtInScanner();
+    }
+    if (raw == null) return;
+    try {
+      await _pair(Pairing.parse(raw));
+    } on FormatException catch (e) {
+      setState(() => error = e.message);
+    }
+  }
+
+  Future<String?> _builtInScanner() =>
+      Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _Scanner()));
+
+  Future<void> _otherWays() async {
+    final raw = await _builtInScanner();
     if (raw == null) return;
     try {
       await _pair(Pairing.parse(raw));
@@ -73,6 +103,11 @@ class _PairScreenState extends State<PairScreen> {
                   : const Icon(Icons.qr_code_scanner),
               label: Text(busy ? 'Connecting…' : 'Scan pairing code'),
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: busy ? null : _otherWays,
+              child: const Text('Other ways to scan (Odie\'s camera, or a photo)'),
             ),
           ]),
         ),

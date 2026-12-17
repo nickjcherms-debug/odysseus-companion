@@ -43,3 +43,56 @@ for name in ("build.gradle.kts", "build.gradle"):
         g = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion Math.max(flutter.minSdkVersion, 23)", g)
         gradle.write_text(g, encoding="utf-8")
 print("Patched", manifest)
+
+# Google code scanner (Google Play services): Odie's main way to scan pairing
+# codes. Play services shows its own scanning screen and returns the text, so
+# it works even where the in-app camera scanner fails.
+SCANNER_DEP = "com.google.android.gms:play-services-code-scanner:16.1.0"
+for name, line in (("build.gradle.kts", f'    implementation("{SCANNER_DEP}")'),
+                   ("build.gradle", f"    implementation '{SCANNER_DEP}'")):
+    gradle = root / "android/app" / name
+    if gradle.exists():
+        g = gradle.read_text(encoding="utf-8")
+        if SCANNER_DEP not in g:
+            g = g.rstrip() + "\n\ndependencies {\n" + line + "\n}\n"
+            gradle.write_text(g, encoding="utf-8")
+
+activities = list((root / "android/app/src/main").rglob("MainActivity.kt"))
+if not activities:
+    sys.exit("MainActivity.kt not found; run flutter create first")
+activity = activities[0]
+package = re.search(r"^package\s+([\w.]+)", activity.read_text(encoding="utf-8"), re.M).group(1)
+activity.write_text(f'''package {package}
+
+import com.google.mlkit.common.MlKitException
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {{
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "odie/code_scanner")
+            .setMethodCallHandler {{ call, result ->
+                if (call.method != "scan") {{
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }}
+                val options = GmsBarcodeScannerOptions.Builder()
+                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                    .build()
+                GmsBarcodeScanning.getClient(this, options).startScan()
+                    .addOnSuccessListener {{ code -> result.success(code.rawValue) }}
+                    .addOnCanceledListener {{ result.success(null) }}
+                    .addOnFailureListener {{ e ->
+                        val code = (e as? MlKitException)?.errorCode
+                        result.error("scan_failed", e.message ?: e.javaClass.simpleName, code)
+                    }}
+            }}
+    }}
+}}
+''', encoding="utf-8")
+print("Wrote Google code scanner bridge to", activity)
