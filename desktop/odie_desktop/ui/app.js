@@ -162,6 +162,10 @@ function renderRelay(s) {
     list.append(li);
   });
   $("rl-pair").disabled = r.state !== "connected" || !!s.busy;
+  const ev = $("rl-events");
+  ev.replaceChildren();
+  if (!r.events.length) ev.append(el("li", "", "Nothing yet."));
+  r.events.forEach((line) => ev.append(el("li", "", line)));
 }
 
 function fillForms(s) {

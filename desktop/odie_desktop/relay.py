@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import collections
 import hashlib
 import json
 import os
@@ -21,7 +22,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import e2e
-from .config import Config
+from .config import Config, log_dir
 from .secret_store import SecretStore
 from .updater import read_env_file
 
@@ -126,6 +127,21 @@ class RelayConnector:
         self._stop = threading.Event()
         self._ws = None
         self._tasks: set = set()
+        self.events = collections.deque(maxlen=40)
+        self.log_path = log_dir() / "relay.log"
+
+    def log(self, text: str):
+        """Recent relay activity for the Phone page and logs\\relay.log (no secrets)."""
+        line = time.strftime("%H:%M:%S ") + text
+        self.events.append(line)
+        try:
+            with open(self.log_path, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d ") + line + "\n")
+        except OSError:
+            pass
+
+    def device_name(self, dev) -> str:
+        return (self.book.devices().get(dev) or {}).get("name", "unknown phone")
 
     # ---- lifecycle ---------------------------------------------------------------
     def start(self):
@@ -156,6 +172,7 @@ class RelayConnector:
             "online_phones": sorted({p["dev"] for p in self.active_phones.values()}),
             "devices": [{"dev": k, "name": v["name"], "added": v["added"]}
                         for k, v in self.book.devices().items()],
+            "events": list(self.events)[-15:][::-1],
         }
 
     def resync(self):
@@ -187,6 +204,8 @@ class RelayConnector:
         while not self._stop.is_set():
             reason = unsafe_odysseus_settings(self.cfg.odysseus_dir)
             if reason:
+                if self.detail != reason:
+                    self.log("Not connecting: " + reason)
                 self.state, self.detail = "error", reason
                 await self._sleep(15)
                 continue
@@ -206,6 +225,7 @@ class RelayConnector:
                     self.state, self.detail = "connected", ""
                     delay = 2
                     await ws.send(self.book.sync_message())
+                    self.log(f"PC connected to the relay ({len(self.book.devices())} phone(s) allowed)")
                     async for raw in ws:
                         await self._on_relay_message(ws, raw)
             except InvalidStatus as e:
@@ -217,10 +237,12 @@ class RelayConnector:
                     403: "The relay needs its registration key the first time. "
                          "Enter it in Phone settings.",
                 }.get(code, f"The relay refused the connection (HTTP {code}).")
+                self.log(self.detail)
             except (OSError, asyncio.TimeoutError, Exception) as e:  # noqa: BLE001
                 if self._stop.is_set():
                     break
                 self.state, self.detail = "error", f"Can't reach the relay ({type(e).__name__})."
+                self.log(f"Relay connection lost: {type(e).__name__}: {str(e)[:120]}")
             finally:
                 self._ws = None
                 self.active_phones.clear()
@@ -239,8 +261,13 @@ class RelayConnector:
         t = msg.get("t")
         if t == "open":
             self.active_phones[msg["c"]] = {"dev": msg.get("dev"), "channel": None}
+            self.log(f"{self.device_name(msg.get('dev'))} connected")
         elif t == "close":
-            self.active_phones.pop(msg.get("c"), None)
+            gone = self.active_phones.pop(msg.get("c"), None)
+            if gone:
+                self.log(f"{self.device_name(gone['dev'])} disconnected")
+        elif t == "synced":
+            self.log(f"Relay has {msg.get('n')} phone(s) on its allowed list")
         elif t == "from":
             # Handle each phone message on its own so a long chat reply
             # doesn't hold up other messages.
@@ -266,6 +293,7 @@ class RelayConnector:
                 pc_nonce = e2e.new_nonce()
                 phone["channel"] = e2e.Channel(key, phone["dev"], phone_nonce, pc_nonce)
             except (e2e.E2EError, ValueError, TypeError):
+                self.log(f"{self.device_name(phone['dev'])}: no key for this phone on this PC; disconnected it")
                 await ws.send(json.dumps({"t": "close", "c": conn}))
                 return
             await self._reply(ws, conn, json.dumps({"t": "hello", "n": e2e.b64e(pc_nonce)}))
@@ -275,9 +303,19 @@ class RelayConnector:
                 request = phone["channel"].open(frame)
             except e2e.E2EError:
                 # Wrong key or tampering: drop this connection.
+                self.log(f"{self.device_name(phone['dev'])}: message failed to decrypt; disconnected it")
                 await ws.send(json.dumps({"t": "close", "c": conn}))
                 return
             response = await asyncio.get_running_loop().run_in_executor(None, self.forward, request)
+            note = ""
+            if response.get("s", 0) >= 400:
+                try:
+                    body = e2e.b64d(response.get("b") or "")[:160].decode("utf-8", "replace")
+                except ValueError:
+                    body = ""
+                note = " " + body.replace("\n", " ")
+            self.log(f"{self.device_name(phone['dev'])}: {request.get('m')} "
+                     f"{str(request.get('p', '')).split('?')[0]} -> {response.get('s')}{note}")
             channel = phone.get("channel")
             if channel and conn in self.active_phones:
                 await self._reply(ws, conn, channel.seal(response))
@@ -295,7 +333,8 @@ class RelayConnector:
         headers = {k: v for k, v in (req.get("h") or {}).items() if k.lower() in FORWARD_HEADERS}
         auth = next((v for k, v in headers.items() if k.lower() == "authorization"), "")
         if not auth.startswith("Bearer ody_"):
-            return {"id": rid, "s": 401, "h": {}, "b": e2e.b64e(b'{"detail":"Pair this phone again"}')}
+            return {"id": rid, "s": 401, "h": {},
+                    "b": e2e.b64e(b'{"detail":"The phone sent no Odysseus token (checked by the desktop app)"}')}
         try:
             body = e2e.b64d(req["b"]) if req.get("b") else None
         except ValueError:

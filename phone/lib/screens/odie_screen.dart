@@ -50,6 +50,7 @@ class _OdieScreenState extends State<OdieScreen> {
         final status = switch (appState.link) {
           Link.online => (appState.api?.pairing.where ?? 'Connected', const Color(0xFF5FD39A)),
           Link.offline => ('Can\'t reach your PC', const Color(0xFFE07070)),
+          Link.signInProblem => ('Sign-in problem', const Color(0xFFE07070)),
           Link.unpaired => ('Not paired', const Color(0xFFE07070)),
           Link.unknown => ('Connecting…', accent),
         };
@@ -58,6 +59,8 @@ class _OdieScreenState extends State<OdieScreen> {
           line = heard.isEmpty ? 'Listening…' : '“$heard”';
         } else if (appState.thinking) {
           line = 'Thinking…';
+        } else if (appState.link != Link.online && appState.linkDetail.isNotEmpty && last == null) {
+          line = '${appState.linkDetail}\nOdie keeps trying every 20 seconds.';
         } else if (last != null) {
           line = last.text;
         } else {

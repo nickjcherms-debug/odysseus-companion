@@ -42,9 +42,10 @@ class RelayClient extends http.BaseClient {
           onError: (_) => _drop("Lost the connection to the relay."));
     } on WebSocketException catch (e) {
       _ready = null;
-      final msg = '$e'.contains('401')
-          ? 'This phone is no longer paired. Pair it again from the desktop app.'
-          : "Can't reach your relay. Check your internet connection.";
+      final text = '$e';
+      final msg = text.contains('401')
+          ? "The relay doesn't recognize this phone (it was removed on the PC, or the PC hasn't synced yet)."
+          : "Can't reach your relay ($text).";
       throw http.ClientException(msg);
     } on Exception {
       _ready = null;

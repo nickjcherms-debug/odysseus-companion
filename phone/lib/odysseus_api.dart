@@ -99,6 +99,8 @@ class OdysseusApi {
   final Pairing pairing;
   final http.Client _http;
 
+  void close() => _http.close();
+
   Map<String, String> get _auth => {'Authorization': 'Bearer ${pairing.token}'};
 
   Uri _u(String path) => pairing.base.replace(path: path);
@@ -116,16 +118,18 @@ class OdysseusApi {
     } on Exception {
       throw OdysseusException('Your PC took too long to answer.');
     }
-    if (r.statusCode == 401) {
-      throw OdysseusException('This phone is no longer paired. Pair it again from the desktop app.',
-          status: 401);
-    }
     if (r.statusCode >= 400) {
       String detail = '';
       try {
         final body = jsonDecode(utf8.decode(r.bodyBytes));
         detail = '${body['detail'] ?? body['error'] ?? ''}';
       } catch (_) {}
+      if (r.statusCode == 401) {
+        throw OdysseusException(
+            'Odysseus turned down this phone\'s sign-in (${detail.isEmpty ? 'HTTP 401' : detail}). '
+            'If this keeps happening, pair the phone again.',
+            status: 401);
+      }
       throw OdysseusException(
           detail.isEmpty ? 'Odysseus answered with error ${r.statusCode}.' : detail,
           status: r.statusCode);

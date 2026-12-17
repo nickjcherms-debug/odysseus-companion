@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -20,7 +21,7 @@ class ChatMessage {
       ChatMessage(j['u'] == true, '${j['t']}', DateTime.tryParse('${j['at']}') ?? DateTime.now());
 }
 
-enum Link { unknown, online, offline, unpaired }
+enum Link { unknown, online, offline, signInProblem, unpaired }
 
 /// Everything the screens share. One instance for the app's lifetime.
 class AppState extends ChangeNotifier {
@@ -71,22 +72,40 @@ class AppState extends ChangeNotifier {
     await voice.init(rate: speechRate);
     loaded = true;
     notifyListeners();
-    if (paired) refreshLink();
+    if (paired) {
+      _startRetries();
+      refreshLink();
+    }
   }
 
+  /// Saves the pairing as soon as the code is read. It stays until the user
+  /// unpairs; connection problems only change the status and are retried.
   Future<void> pair(Pairing p) async {
-    final candidate = _apiFor(p);
-    final info = await candidate.ping(); // throws with a readable message
     await _secure.write(key: 'pairing', value: jsonEncode(p.toJson()));
-    api = candidate;
-    serverVersion = '${info['version'] ?? ''}';
-    link = Link.online;
+    api = _apiFor(p);
+    link = Link.unknown;
+    linkDetail = '';
     sessionId = null;
     await _prefs.remove('sessionId');
     notifyListeners();
+    _startRetries();
+    await refreshLink();
+  }
+
+  Timer? _retry;
+
+  /// Checks the connection every 20 seconds while it's down, so Odie
+  /// reconnects by itself when the PC or the network comes back.
+  void _startRetries() {
+    _retry?.cancel();
+    _retry = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (api != null && link != Link.online && !thinking) refreshLink();
+    });
   }
 
   Future<void> unpair() async {
+    _retry?.cancel();
+    api?.close();
     await _secure.delete(key: 'pairing');
     api = null;
     link = Link.unpaired;
@@ -108,7 +127,7 @@ class AppState extends ChangeNotifier {
       link = Link.online;
       linkDetail = '';
     } on OdysseusException catch (e) {
-      link = e.status == 401 ? Link.unpaired : Link.offline;
+      link = e.status == 401 ? Link.signInProblem : Link.offline;
       linkDetail = e.message;
     }
     notifyListeners();
@@ -170,7 +189,7 @@ class AppState extends ChangeNotifier {
     } on OdysseusException catch (e) {
       reply = e.message;
       if (e.status == null) link = Link.offline;
-      if (e.status == 401) link = Link.unpaired;
+      if (e.status == 401) link = Link.signInProblem;
     }
     messages.add(ChatMessage(false, reply, DateTime.now()));
     thinking = false;

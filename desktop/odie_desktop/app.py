@@ -53,7 +53,7 @@ class Api:
     def open_log(self, which="server"):
         logs = config_mod.log_dir()
         name = {"server": "odysseus-server.log", "updates": "updates.log",
-                "test": "update-test-server.log"}.get(which, "odysseus-server.log")
+                "test": "update-test-server.log", "relay": "relay.log"}.get(which, "odysseus-server.log")
         path = logs / name
         if not path.exists():
             path.write_text("", encoding="utf-8")
@@ -212,6 +212,7 @@ class DesktopApp:
         body = result["body"]
         new = self.relay.book.add(name, body.get("token_id", ""))
         self.relay.resync()
+        self.relay.log(f"Paired {name}: Odysseus token {body.get('token_id', '?')} made for it")
         payload = self.relay.pairing_payload(new, body["token"])
         img = qrcode.make(json.dumps(payload, separators=(",", ":")), box_size=8, border=3)
         buf = io.BytesIO()
@@ -222,6 +223,7 @@ class DesktopApp:
     def remove_relay_phone(self, dev: str):
         d = self.relay.book.remove(dev)
         self.relay.resync()
+        self.relay.log(f"Removed {(d or {}).get('name', 'a phone')}")
         revoked = False
         token_id = (d or {}).get("odysseus_token_id")
         if token_id and not token_id.replace("-", "").isalnum():
