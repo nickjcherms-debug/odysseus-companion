@@ -43,6 +43,18 @@ On the Odie page you choose Odie's brain: Claude through Cloudflare (works with 
 Odysseus on this PC (falls back to Claude when the PC is off). Tools, usage against your monthly
 budget, and signed-in devices are on the desktop pages and in the phone's Odie account screen.
 
+### Memory
+
+Odie remembers lasting things you tell it (people, projects, routines, preferences) on its own.
+It also turns older conversation into short summaries. With every question it looks up the
+memories closest in meaning and uses them. All your devices share one memory.
+
+The same memory is mirrored to an **Odie Memory** folder in your Google Drive, as `facts.md` and
+`conversation-summaries.md`. Edit or delete a line there, or in `G:\My Drive\Odie Memory` on your
+PC, and Odie picks up the change within 30 minutes, or right away with "Sync with Google Drive now".
+Odie can only open files it made itself. You can turn auto-saving off on the Odie page or in the
+phone app, and forget single memories there.
+
 ## Download
 
 Get both files from the **[Latest build release](https://github.com/nickjcherms-debug/odysseus-companion/releases/latest)**:

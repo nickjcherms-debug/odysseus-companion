@@ -49,6 +49,7 @@ async function odieLoad() {
   $("od-volume-val").textContent = st.volume;
   $("od-color").value = st.face_color;
   $("od-cap").value = st.monthly_cap_usd;
+  $("od-mem-auto").checked = st.memory_auto;
   $("rt-in").value = st.rates.claude_in_per_mtok;
   $("rt-out").value = st.rates.claude_out_per_mtok;
   $("rt-stt").value = st.rates.stt_per_minute;
@@ -56,6 +57,21 @@ async function odieLoad() {
   renderDevices(r.devices);
   renderTools(r.tools);
   renderUsage(r.usage);
+  loadMemory();
+}
+
+async function loadMemory() {
+  const r = await api.odie_memory();
+  if (!r || !r.ok) return;
+  const { items, drive } = r.data;
+  $("od-mem-drive").textContent = drive.error ? `Google Drive: ${drive.error}`
+    : drive.last_sync ? `Mirrored to "Odie Memory" in your Google Drive (last synced ${new Date(drive.last_sync).toLocaleString()}). Edit or delete lines there and Odie picks them up.`
+    : 'Mirrored to the "Odie Memory" folder in your Google Drive after the first sync.';
+  const ul = $("od-memory");
+  ul.replaceChildren(...items.slice().reverse().map((m) => listItem(m.text,
+    `${m.kind === "fact" ? "Fact" : "Conversation summary"} · ${day(m.created)}`,
+    [["Forget", "danger", async () => { if ((await odieCall("odie_forget", m.id)).ok) loadMemory(); }]])));
+  if (!items.length) ul.append(el("li", "muted", "Nothing remembered yet."));
 }
 
 function listItem(title, sub, buttons) {
@@ -137,6 +153,14 @@ function wireOdie() {
     face_color: $("od-color").value,
     monthly_cap_usd: parseFloat($("od-cap").value) || 0,
   });
+  $("od-mem-auto").onchange = () => saveOdieSettings({ memory_auto: $("od-mem-auto").checked });
+  $("od-mem-sync").onclick = async () => {
+    $("od-mem-sync").disabled = true;
+    const r = await odieCall("odie_sync_memory");
+    $("od-mem-sync").disabled = false;
+    if (r && r.ok) toast(r.data.error ? "Google Drive: " + r.data.error : "Synced with Google Drive.");
+    loadMemory();
+  };
   $("od-link").onclick = async () => {
     const code = $("od-code").value.trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(code)) return toast("The code is 6 letters and numbers.");

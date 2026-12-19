@@ -119,5 +119,8 @@ class OdieCloud {
   Future<Map<String, dynamic>> usage() async => Map<String, dynamic>.from(await _send('GET', '/api/usage'));
   Future<List<dynamic>> devices() async => List<dynamic>.from(await _send('GET', '/api/devices'));
   Future<void> removeDevice(String id) => _send('DELETE', '/api/devices/${Uri.encodeComponent(id)}');
+  Future<Map<String, dynamic>> memory() async => Map<String, dynamic>.from(await _send('GET', '/api/memory'));
+  Future<void> forget(String id) => _send('DELETE', '/api/memory/${Uri.encodeComponent(id)}');
+  Future<Map<String, dynamic>> syncMemory() async => Map<String, dynamic>.from(await _send('POST', '/api/memory/sync'));
   Future<void> linkDevice(String code) => _send('POST', '/link/approve', body: {'code': code, 'name': 'Odie round screen'});
 }
