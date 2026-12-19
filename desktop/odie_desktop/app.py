@@ -226,6 +226,18 @@ class Api:
         self._guard()
         return self._odie("DELETE", "/api/devices/" + urllib.parse.quote(str(dev_id), safe=""), done="Removed")
 
+    def odie_memory(self):
+        self._guard()
+        return self._odie("GET", "/api/memory", done=None)
+
+    def odie_forget(self, mem_id: str):
+        self._guard()
+        return self._odie("DELETE", "/api/memory/" + urllib.parse.quote(str(mem_id), safe=""), done="Forgotten")
+
+    def odie_sync_memory(self):
+        self._guard()
+        return self._odie("POST", "/api/memory/sync", done=None)
+
     def odie_link(self, code: str):
         self._guard()
         return self._odie("POST", "/link/approve", {"code": code, "name": "Odie round screen"},

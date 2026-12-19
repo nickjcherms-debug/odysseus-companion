@@ -17,6 +17,12 @@
 //   GET  /api/usage             GET /api/devices, DELETE /api/devices/<id>
 //   POST /odie/ask {text}       -> {face, text, brain}     (phone chat without the PC)
 //   GET  /account/pc  (WebSocket, desktop app)            lets the Worker use Odysseus as the brain
+//   GET  /api/memory, DELETE /api/memory/<id>, POST /api/memory/sync
+//
+// Memory: Odie saves lasting facts on its own ("[remember]" lines in its replies) and summarizes
+// older conversation. Each memory has an embedding, and the closest ones are given to the brain
+// with every question. An "Odie Memory" folder in Google Drive mirrors them as two Markdown files;
+// edits and deletions made there come back here (checked every 30 minutes, or on "sync now").
 // Linked round device (Bearer token)
 //   POST /odie/talk  body: 16 kHz 16-bit mono PCM -> audio/wav + X-Odie-Face / X-Odie-Text / X-Odie-Volume
 //   GET  /api/settings
@@ -25,6 +31,7 @@
 
 import {
   DEFAULT_SETTINGS, systemPrompt, wavHeader, splitFace, costUsd, cleanSettings, cleanTool, jwtPayload,
+  extractMemories, cosine, renderMemoryFile, parseMemoryFile, diffMemories,
 } from "./odie.js";
 
 const GOOGLE_SCOPES = [
@@ -36,6 +43,11 @@ const GOOGLE_SCOPES = [
 ].join(" ");
 const MAX_PCM = 16000 * 2 * 20;
 const HISTORY = 12;  // messages of recent conversation Claude sees
+const SUMMARIZE_AT = 12;  // older messages are summarized into memory in batches this size
+const RECALL = 6;  // memories given to the brain with each question
+const EMBED_MODEL = "@cf/baai/bge-base-en-v1.5";
+const DRIVE = "https://www.googleapis.com";
+const SYNC_EVERY = 30 * 60_000;
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 const json = (obj, status = 200) =>
@@ -95,6 +107,18 @@ export class Account {
         return json({ ok: true });
       }
       if (p === "/api/usage") return json(await this.usageReport());
+      if (p === "/api/memory" && request.method === "GET") {
+        return json({ items: await this.memories(), drive: (await this.store.get("drive:status")) || {} });
+      }
+      if (p.startsWith("/api/memory/") && request.method === "DELETE") {
+        await this.store.delete("mem:" + p.slice("/api/memory/".length));
+        await this.memoryChanged();
+        return json({ ok: true });
+      }
+      if (p === "/api/memory/sync" && request.method === "POST") {
+        await this.syncDrive();
+        return json((await this.store.get("drive:status")) || {});
+      }
       if (p === "/api/devices" && request.method === "GET") return json(await this.devices());
       if (p.startsWith("/api/devices/") && request.method === "DELETE") return await this.removeDevice(p.slice(13));
       if (p === "/odie/ask" && request.method === "POST") {
@@ -197,6 +221,7 @@ export class Account {
       refresh_token: t.refresh_token || old.refresh_token,
       scope: t.scope,
     });
+    if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 5_000);
     const token = await this.issue("session", pending.name);
     await this.store.put("pending:" + pending.challenge, { token, email: who.email, exp: Date.now() + 600_000 });
     return page("You're signed in", `Signed in as ${escapeHtml(who.email)}. Go back to the Odie app; you can close this tab.`);
@@ -283,33 +308,190 @@ export class Account {
       return { face: "confused", text: "I've hit this month's budget. Raise the cap in settings if you need me.", brain: "cap" };
     }
     const history = (await this.store.get("history")) || [];
+    const recalled = await this.recall(text).catch((e) => (console.error("recall:", e.message), []));
     let raw, brain = s.brain;
     if (s.brain === "odysseus") {
-      raw = await this.askPc(text).catch(() => null);
+      const notes = recalled.length ? `\n\n(What you remember about me: ${recalled.map((m) => m.text).join("; ")})` : "";
+      raw = await this.askPc(text + notes).catch(() => null);
       if (raw == null) brain = "cloud-fallback";  // PC off or Odysseus not answering
     }
-    if (raw == null) raw = await this.askClaude(s, history, text);
-    const out = splitFace(raw);
-    history.push({ role: "user", content: text }, { role: "assistant", content: raw });
-    await this.store.put("history", history.slice(-HISTORY));
+    if (raw == null) {
+      raw = await this.claude(s, systemPrompt(s, await this.tools(), recalled), [...history, { role: "user", content: text }]);
+    }
+    const { text: spoken, facts } = extractMemories(raw);
+    if (s.memory_auto) for (const f of facts) await this.remember("fact", f).catch((e) => console.error("remember:", e.message));
+    const out = splitFace(spoken);
+    history.push({ role: "user", content: text }, { role: "assistant", content: spoken });
+    const older = history.splice(0, Math.max(0, history.length - HISTORY));
+    await this.store.put("history", history);
+    if (older.length) {
+      const pending = [...((await this.store.get("history:older")) || []), ...older];
+      await this.store.put("history:older", pending);
+      if (pending.length >= SUMMARIZE_AT) this.ctx.waitUntil(this.summarize().catch((e) => console.error("summarize:", e.message)));
+    }
     return { ...out, brain };
   }
 
-  async askClaude(s, history, text) {
+  async claude(s, system, messages, maxTokens = 300) {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": this.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({
-        model: s.model,
-        max_tokens: 300,
-        system: systemPrompt(s, await this.tools()),
-        messages: [...history, { role: "user", content: text }],
-      }),
+      body: JSON.stringify({ model: s.model, max_tokens: maxTokens, system, messages }),
     });
     if (!r.ok) throw new Error(`Claude ${r.status}: ${(await r.text()).slice(0, 200)}`);
     const data = await r.json();
     await this.addUsage({ claude_in: data.usage?.input_tokens || 0, claude_out: data.usage?.output_tokens || 0, requests: 1 });
     return data.content.filter((c) => c.type === "text").map((c) => c.text).join(" ");
+  }
+
+  // ---- memory ------------------------------------------------------------------------
+  async embed(text) {
+    const r = await this.env.AI.run(EMBED_MODEL, { text: [text] });
+    return r.data[0];
+  }
+
+  async memories() {
+    return [...(await this.store.list({ prefix: "mem:" })).values()]
+      .map(({ id, kind, text, created }) => ({ id, kind, text, created }))
+      .sort((a, b) => a.created - b.created);
+  }
+
+  // shortcut: compares against every memory in turn; fine for thousands, move to Vectorize past ~20k.
+  async recall(text) {
+    const all = [...(await this.store.list({ prefix: "mem:" })).values()];
+    if (!all.length) return [];
+    const q = await this.embed(text);
+    return all.map((m) => ({ m, score: cosine(q, m.vec) }))
+      .filter((x) => x.score > 0.5)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, RECALL)
+      .map(({ m }) => ({ ...m, text: `(${new Date(m.created).toISOString().slice(0, 10)}) ${m.text}` }));
+  }
+
+  // Saves a memory; a fact that says nearly the same as one already saved replaces it.
+  async remember(kind, text, { sync = true } = {}) {
+    const vec = await this.embed(text);
+    if (kind === "fact" && sync) {  // lines you add in Drive are kept as written
+      for (const m of (await this.store.list({ prefix: "mem:" })).values()) {
+        if (m.kind === "fact" && cosine(vec, m.vec) > 0.93) await this.store.delete("mem:" + m.id);
+      }
+    }
+    const id = randomHex(8);
+    await this.store.put("mem:" + id, { id, kind, text, vec, created: Date.now() });
+    if (sync) await this.memoryChanged();
+  }
+
+  async summarize() {
+    const older = (await this.store.get("history:older")) || [];
+    if (older.length < SUMMARIZE_AT) return;
+    await this.store.delete("history:older");
+    const transcript = older.map((m) => `${m.role === "user" ? "Owner" : "Odie"}: ${m.content}`).join("\n");
+    const summary = await this.claude(await this.settings(),
+      "Summarize this part of a conversation between Odie (an AI companion) and its owner in one or two plain sentences, "
+      + "keeping names, decisions and plans. No preamble.",
+      [{ role: "user", content: transcript.slice(0, 12000) }], 150);
+    await this.remember("summary", `[${new Date().toISOString().slice(0, 10)}] ${summary.trim()}`);
+  }
+
+  async memoryChanged() {
+    await this.store.put("drive:dirty", true);
+    const next = await this.ctx.storage.getAlarm();
+    if (!next || next > Date.now() + 60_000) await this.ctx.storage.setAlarm(Date.now() + 60_000);
+  }
+
+  async alarm() {
+    await this.syncDrive();
+    if ((await this.store.get("google"))?.refresh_token) await this.ctx.storage.setAlarm(Date.now() + SYNC_EVERY);
+  }
+
+  // ---- Google Drive mirror -------------------------------------------------------------
+  async googleToken() {
+    if (this.access && this.access.exp > Date.now()) return this.access.token;
+    const g = await this.store.get("google");
+    if (!g?.refresh_token) return null;
+    const r = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: this.env.GOOGLE_CLIENT_ID, client_secret: this.env.GOOGLE_CLIENT_SECRET,
+        refresh_token: g.refresh_token, grant_type: "refresh_token",
+      }),
+    });
+    const t = await r.json();
+    if (!r.ok || !t.access_token) throw new Error(`Google refused the saved sign-in (${t.error || r.status}). Sign in again.`);
+    this.access = { token: t.access_token, exp: Date.now() + (t.expires_in - 60) * 1000 };
+    return this.access.token;
+  }
+
+  async drive(method, path, { body, type } = {}) {
+    const r = await fetch(DRIVE + path, {
+      method,
+      headers: { Authorization: "Bearer " + (await this.googleToken()), ...(type ? { "content-type": type } : {}) },
+      body,
+    });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`Google Drive ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return path.includes("alt=media") ? r.text() : r.json();
+  }
+
+  async driveCreate(name, mimeType, parent, content) {
+    const meta = { name, mimeType, ...(parent ? { parents: [parent] } : {}) };
+    if (content == null) return this.drive("POST", "/drive/v3/files?fields=id", { body: JSON.stringify(meta), type: "application/json" });
+    const boundary = "odie" + randomHex(8);
+    const body = `--${boundary}\r\ncontent-type: application/json\r\n\r\n${JSON.stringify(meta)}\r\n`
+      + `--${boundary}\r\ncontent-type: text/markdown\r\n\r\n${content}\r\n--${boundary}--`;
+    return this.drive("POST", "/upload/drive/v3/files?uploadType=multipart&fields=id,md5Checksum",
+      { body, type: "multipart/related; boundary=" + boundary });
+  }
+
+  async syncDrive() {
+    const status = { connected: false, last_sync: null, error: "" };
+    try {
+      if (!(await this.googleToken())) {
+        status.error = "Sign in with Google to mirror memory to Drive.";
+        return;
+      }
+      status.connected = true;
+      let folder = await this.store.get("drive:folder");
+      if (folder) {
+        const f = await this.drive("GET", `/drive/v3/files/${folder}?fields=trashed`);
+        if (!f || f.trashed) folder = null;
+      }
+      if (!folder) {
+        folder = (await this.driveCreate("Odie Memory", "application/vnd.google-apps.folder")).id;
+        await this.store.put("drive:folder", folder);
+      }
+      const dirty = await this.store.get("drive:dirty");
+      for (const [kind, name] of [["fact", "facts.md"], ["summary", "conversation-summaries.md"]]) {
+        let rec = await this.store.get("drive:" + kind);
+        let pulled = false;
+        if (rec) {
+          const meta = await this.drive("GET", `/drive/v3/files/${rec.id}?fields=md5Checksum,trashed`);
+          if (!meta || meta.trashed) rec = null;
+          else if (meta.md5Checksum !== rec.md5) {  // edited in Drive (or on the PC's G: drive)
+            const lines = parseMemoryFile(await this.drive("GET", `/drive/v3/files/${rec.id}?alt=media`));
+            const mine = (await this.memories()).filter((m) => m.kind === kind);
+            const { add, remove } = diffMemories(mine, lines);
+            await this.store.delete(remove.map((id) => "mem:" + id));
+            for (const t of add) await this.remember(kind, t, { sync: false });
+            pulled = true;
+          }
+        }
+        if (rec && !dirty && !pulled) continue;
+        const content = renderMemoryFile(kind, (await this.memories()).filter((m) => m.kind === kind));
+        const saved = rec
+          ? await this.drive("PATCH", `/upload/drive/v3/files/${rec.id}?uploadType=media&fields=md5Checksum`, { body: content, type: "text/markdown" })
+          : await this.driveCreate(name, "text/markdown", folder, content);
+        await this.store.put("drive:" + kind, { id: rec?.id || saved.id, md5: saved.md5Checksum });
+      }
+      await this.store.put("drive:dirty", false);
+      status.last_sync = Date.now();
+    } catch (e) {
+      status.error = e.message;
+      console.error("drive sync:", e.message);
+    } finally {
+      await this.store.put("drive:status", status);
+    }
   }
 
   askPc(text) {

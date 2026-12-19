@@ -11,11 +11,12 @@ export const DEFAULT_SETTINGS = {
   volume: 75,
   face_color: "#FF4FA3",
   monthly_cap_usd: 10,
+  memory_auto: true,            // Odie saves lasting facts on its own
   // Estimates only, in US dollars. Edit them if prices change.
   rates: { claude_in_per_mtok: 1, claude_out_per_mtok: 5, stt_per_minute: 0.0005, tts_per_1k_chars: 0.015 },
 };
 
-export function systemPrompt(settings, tools) {
+export function systemPrompt(settings, tools, memories = []) {
   const custom = (tools || []).filter((t) => t.enabled !== false && t.prompt);
   return [
     "You are Odie, a small pink shapeshifting companion living on a round watch-sized screen and in a phone app.",
@@ -26,6 +27,13 @@ export function systemPrompt(settings, tools) {
     settings.personality ? `Notes from your owner about your personality: ${settings.personality}` : "",
     custom.length ? "Custom commands your owner set up (follow them when they apply):" : "",
     ...custom.map((t) => `- ${t.name}: ${t.prompt}`),
+    settings.memory_auto
+      ? "When your owner tells you something lasting that would help later (about them, their people, projects, "
+        + "routines or preferences), add one line at the very end of your reply: [remember] <the fact, short, about "
+        + "\"my owner\">. Never save passwords, codes, account or card numbers, or one-off details. Most replies need none."
+      : "",
+    memories.length ? "What you remember that may help (use it only if it's relevant; dates are when it was saved):" : "",
+    ...memories.map((m) => `- ${m.text}`),
   ].filter(Boolean).join("\n");
 }
 
@@ -60,6 +68,7 @@ export function cleanSettings(input, current) {
   if (typeof input.model === "string" && /^claude-[a-z0-9.-]{3,60}$/.test(input.model)) s.model = input.model;
   if (typeof input.personality === "string") s.personality = input.personality.slice(0, 2000);
   if (VOICES.includes(input.voice)) s.voice = input.voice;
+  if (typeof input.memory_auto === "boolean") s.memory_auto = input.memory_auto;
   if (Number.isInteger(input.volume) && input.volume >= 0 && input.volume <= 100) s.volume = input.volume;
   if (typeof input.face_color === "string" && /^#[0-9a-fA-F]{6}$/.test(input.face_color)) s.face_color = input.face_color;
   if (typeof input.monthly_cap_usd === "number" && input.monthly_cap_usd >= 0 && input.monthly_cap_usd <= 1000) {
@@ -89,4 +98,45 @@ export function cleanTool(input) {
 export function jwtPayload(jwt) {
   const part = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
   return JSON.parse(atob(part + "=".repeat((4 - (part.length % 4)) % 4)));
+}
+
+// ---- long-term memory -------------------------------------------------------------
+export const MEMORY_HEADER = {
+  fact: "# Odie's memory: facts\n\nThings Odie keeps about you. Edit or delete any line and Odie picks it up within half an hour.\nEach memory is one line that starts with \"- \".\n\n",
+  summary: "# Odie's memory: conversation summaries\n\nShort summaries of past conversations. Delete a line and Odie forgets it.\nEach summary is one line that starts with \"- \".\n\n",
+};
+
+// Pulls "[remember] …" lines out of a reply. Returns the spoken text and up to 3 facts.
+export function extractMemories(reply) {
+  const facts = [];
+  const text = (reply || "").split("\n").filter((line) => {
+    const m = /^\s*\[remember\]\s*(.+)$/i.exec(line);
+    if (m && facts.length < 3) facts.push(m[1].trim().slice(0, 300));
+    return !m;
+  }).join("\n").trim();
+  return { text, facts: facts.filter(Boolean) };
+}
+
+export function cosine(a, b) {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
+  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+}
+
+export function renderMemoryFile(kind, items) {
+  return MEMORY_HEADER[kind] + items.map((m) => "- " + m.text.replace(/\s*\n\s*/g, " ")).join("\n") + "\n";
+}
+
+export function parseMemoryFile(md) {
+  return md.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2).trim().slice(0, 600)).filter(Boolean);
+}
+
+// What changed in a memory file someone edited: lines are matched by their exact text.
+export function diffMemories(existing, lines) {
+  const want = new Set(lines);
+  const have = new Set(existing.map((m) => m.text));
+  return {
+    add: [...want].filter((t) => !have.has(t)),
+    remove: existing.filter((m) => !want.has(m.text)).map((m) => m.id),
+  };
 }
