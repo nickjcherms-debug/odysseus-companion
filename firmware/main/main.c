@@ -1,5 +1,7 @@
-// Odie, step 1: hold the screen to talk, let go to send.
-// The Worker (/odie/talk) turns speech into a Claude reply and streams back speech.
+// Odie: hold the screen to talk, let go to send.
+// The Worker (/odie/talk) turns speech into a reply and streams back speech.
+// Set-up: the Odie desktop app sends Wi-Fi and the Worker address over USB; then the
+// screen shows a link code that you type into the signed-in desktop or phone app.
 // Board: Waveshare ESP32-S3-Touch-AMOLED-1.75C (its BSP drives screen, touch, mics, speaker).
 
 #include <string.h>
@@ -14,6 +16,12 @@
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "nvs_flash.h"
+#include "nvs.h"
+#include "cJSON.h"
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#include "esp_system.h"
+#include <stdio.h>
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev.h"
 #include "lvgl.h"
@@ -90,6 +98,57 @@ static void ui_init(void)
     bsp_display_unlock();
 }
 
+// ---- settings saved on the device (NVS), set over USB by the desktop app ----
+static char cfg_ssid[33], cfg_pass[65], cfg_url[160], cfg_token[80];
+
+static void cfg_load(void)
+{
+    nvs_handle_t h;
+    strlcpy(cfg_url, CONFIG_ODIE_URL, sizeof(cfg_url));
+    if (nvs_open("odie", NVS_READONLY, &h) != ESP_OK) return;
+    size_t n;
+    n = sizeof(cfg_ssid);  nvs_get_str(h, "ssid", cfg_ssid, &n);
+    n = sizeof(cfg_pass);  nvs_get_str(h, "pass", cfg_pass, &n);
+    n = sizeof(cfg_url);   nvs_get_str(h, "url", cfg_url, &n);
+    n = sizeof(cfg_token); nvs_get_str(h, "token", cfg_token, &n);
+    nvs_close(h);
+}
+
+static void cfg_set(const char *key, const char *value)
+{
+    nvs_handle_t h;
+    if (nvs_open("odie", NVS_READWRITE, &h) != ESP_OK) return;
+    if (value) nvs_set_str(h, key, value); else nvs_erase_key(h, key);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+// One command per line on the USB serial port:
+//   ssid <name>   pass <password>   url <https://...>   unlink   restart   info
+static void usb_task(void *arg)
+{
+    usb_serial_jtag_driver_config_t dc = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    usb_serial_jtag_driver_install(&dc);
+    usb_serial_jtag_vfs_use_driver();
+    setvbuf(stdin, NULL, _IONBF, 0);
+    static char line[200];
+    for (;;) {
+        if (!fgets(line, sizeof(line), stdin)) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strncmp(line, "ssid ", 5) && strlen(line + 5) < sizeof(cfg_ssid)) cfg_set("ssid", line + 5);
+        else if (!strncmp(line, "pass ", 5) && strlen(line + 5) < sizeof(cfg_pass)) cfg_set("pass", line + 5);
+        else if (!strcmp(line, "pass")) cfg_set("pass", "");  // open network
+        else if (!strncmp(line, "url https://", 12) && strlen(line + 4) < sizeof(cfg_url)) cfg_set("url", line + 4);
+        else if (!strcmp(line, "unlink")) cfg_set("token", NULL);
+        else if (!strcmp(line, "restart")) { printf("ok\n"); fflush(stdout); vTaskDelay(pdMS_TO_TICKS(200)); esp_restart(); }
+        else if (!strcmp(line, "info")) { printf("odie ssid=%s url=%s linked=%d\n", cfg_ssid, cfg_url, cfg_token[0] != 0); continue; }
+        else if (line[0]) { printf("error unknown command\n"); continue; }
+        else continue;
+        printf("ok\n");
+        fflush(stdout);
+    }
+}
+
 // ---- Wi-Fi -----------------------------------------------------------------
 static EventGroupHandle_t wifi_events;
 
@@ -105,7 +164,7 @@ static void wifi_cb(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 static void wifi_init(void)
 {
-    // shortcut: Wi-Fi is set in menuconfig; move to phone-app setup over Bluetooth in step 3.
+    // shortcut: Wi-Fi is set over USB from the desktop app; phone setup over Bluetooth comes later.
     wifi_events = xEventGroupCreate();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -115,8 +174,8 @@ static void wifi_init(void)
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_cb, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_cb, NULL);
     wifi_config_t wc = {0};
-    strlcpy((char *)wc.sta.ssid, CONFIG_ODIE_WIFI_SSID, sizeof(wc.sta.ssid));
-    strlcpy((char *)wc.sta.password, CONFIG_ODIE_WIFI_PASSWORD, sizeof(wc.sta.password));
+    strlcpy((char *)wc.sta.ssid, cfg_ssid, sizeof(wc.sta.ssid));
+    strlcpy((char *)wc.sta.password, cfg_pass, sizeof(wc.sta.password));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
     ESP_ERROR_CHECK(esp_wifi_start());
@@ -125,6 +184,7 @@ static void wifi_init(void)
 // ---- talking to the Worker -------------------------------------------------
 static char reply_face[16];
 static char reply_text[512];
+static int reply_volume = -1;
 
 static void url_decode(char *dst, const char *src, size_t cap)
 {
@@ -146,6 +206,7 @@ static esp_err_t http_cb(esp_http_client_event_t *e)
     if (e->event_id == HTTP_EVENT_ON_HEADER) {
         if (!strcasecmp(e->header_key, "x-odie-face")) strlcpy(reply_face, e->header_value, sizeof(reply_face));
         if (!strcasecmp(e->header_key, "x-odie-text")) url_decode(reply_text, e->header_value, sizeof(reply_text));
+        if (!strcasecmp(e->header_key, "x-odie-volume")) reply_volume = atoi(e->header_value);
     }
     return ESP_OK;
 }
@@ -160,8 +221,12 @@ static int face_index(const char *name)
 static void ask_worker(const uint8_t *pcm, int len, esp_codec_dev_handle_t spk)
 {
     reply_face[0] = reply_text[0] = 0;
+    reply_volume = -1;
+    char url[200], auth[100];
+    snprintf(url, sizeof(url), "%s/odie/talk", cfg_url);
+    snprintf(auth, sizeof(auth), "Bearer %s", cfg_token);
     esp_http_client_config_t cfg = {
-        .url = CONFIG_ODIE_URL "/odie/talk",
+        .url = url,
         .method = HTTP_METHOD_POST,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .event_handler = http_cb,
@@ -169,7 +234,7 @@ static void ask_worker(const uint8_t *pcm, int len, esp_codec_dev_handle_t spk)
         .buffer_size = 2048,
     };
     esp_http_client_handle_t h = esp_http_client_init(&cfg);
-    esp_http_client_set_header(h, "Authorization", "Bearer " CONFIG_ODIE_TOKEN);
+    esp_http_client_set_header(h, "Authorization", auth);
     esp_http_client_set_header(h, "Content-Type", "application/octet-stream");
 
     if (esp_http_client_open(h, len) != ESP_OK) {
@@ -184,12 +249,20 @@ static void ask_worker(const uint8_t *pcm, int len, esp_codec_dev_handle_t spk)
     esp_http_client_fetch_headers(h);
     int status = esp_http_client_get_status_code(h);
     if (status != 200) {
+        if (status == 401) {  // unlinked from the app: forget the token and show a new code
+            cfg_set("token", NULL);
+            cfg_token[0] = 0;
+            show(F_CONFUSED, "I've been unlinked. Restarting to get a new code...");
+            vTaskDelay(pdMS_TO_TICKS(2500));
+            esp_restart();
+        }
         static char msg[64];
-        snprintf(msg, sizeof(msg), status == 401 ? "My device token is wrong." : "Brain error %d. Try again?", status);
+        snprintf(msg, sizeof(msg), "Brain error %d. Try again?", status);
         show(F_CONFUSED, msg);
         goto done;
     }
     show(face_index(reply_face), reply_text);
+    if (reply_volume >= 0 && reply_volume <= 100) esp_codec_dev_set_out_vol(spk, reply_volume);
 
     // Stream the WAV to the speaker, skipping its header up to the "data" chunk.
     static uint8_t buf[CHUNK];
@@ -210,6 +283,62 @@ done:
     esp_http_client_cleanup(h);
 }
 
+// Small JSON POST to the Worker, no auth. Returns HTTP status, body in out.
+static int post_json(const char *path, const char *body, char *out, int cap)
+{
+    char url[200];
+    snprintf(url, sizeof(url), "%s%s", cfg_url, path);
+    esp_http_client_config_t cfg = {.url = url, .method = HTTP_METHOD_POST,
+                                    .crt_bundle_attach = esp_crt_bundle_attach, .timeout_ms = 15000};
+    esp_http_client_handle_t h = esp_http_client_init(&cfg);
+    esp_http_client_set_header(h, "Content-Type", "application/json");
+    int status = -1, n = 0, got;
+    if (esp_http_client_open(h, strlen(body)) == ESP_OK
+        && esp_http_client_write(h, body, strlen(body)) >= 0
+        && esp_http_client_fetch_headers(h) >= 0) {
+        status = esp_http_client_get_status_code(h);
+        while (n < cap - 1 && (got = esp_http_client_read(h, out + n, cap - 1 - n)) > 0) n += got;
+    }
+    out[n] = 0;
+    esp_http_client_cleanup(h);
+    return status;
+}
+
+// Shows a link code until a signed-in app approves it, then saves the device token.
+static void link_device(void)
+{
+    static char buf[300], msg[160], poll_body[120];
+    for (;;) {
+        if (post_json("/link/start", "{}", buf, sizeof(buf)) != 200) {
+            show(F_CONFUSED, "Can't reach my brain. Check the Worker address.");
+            vTaskDelay(pdMS_TO_TICKS(10000));
+            continue;
+        }
+        cJSON *j = cJSON_Parse(buf);
+        const char *code = cJSON_GetStringValue(cJSON_GetObjectItem(j, "code"));
+        const char *poll = cJSON_GetStringValue(cJSON_GetObjectItem(j, "poll"));
+        if (!code || !poll) { cJSON_Delete(j); continue; }
+        snprintf(msg, sizeof(msg), "Link code\n%s\nEnter it in the Odie app", code);
+        snprintf(poll_body, sizeof(poll_body), "{\"poll\":\"%s\"}", poll);
+        cJSON_Delete(j);
+        show(F_LISTENING, msg);
+        for (int i = 0; i < 190; i++) {  // codes last 10 minutes; poll every 3 s
+            vTaskDelay(pdMS_TO_TICKS(3000));
+            if (post_json("/link/poll", poll_body, buf, sizeof(buf)) == 410) break;
+            cJSON *r = cJSON_Parse(buf);
+            const char *token = cJSON_GetStringValue(cJSON_GetObjectItem(r, "token"));
+            if (token && strlen(token) < sizeof(cfg_token)) {
+                strlcpy(cfg_token, token, sizeof(cfg_token));
+                cfg_set("token", cfg_token);
+                cJSON_Delete(r);
+                show(F_HAPPY, "Linked! Hold the screen to talk");
+                return;
+            }
+            cJSON_Delete(r);
+        }
+    }
+}
+
 static void talk_task(void *arg)
 {
     esp_codec_dev_handle_t spk = bsp_audio_codec_speaker_init();
@@ -222,9 +351,14 @@ static void talk_task(void *arg)
 
     uint8_t *rec = heap_caps_malloc(MAX_REC, MALLOC_CAP_SPIRAM);
     assert(rec);
+    if (!cfg_ssid[0]) {
+        show(F_NEUTRAL, "Plug me into your PC and open the Odie desktop app to set up Wi-Fi");
+        vTaskDelete(NULL);
+    }
     show(F_NEUTRAL, "Connecting to Wi-Fi...");
     xEventGroupWaitBits(wifi_events, 1, pdFALSE, pdTRUE, portMAX_DELAY);
-    show(F_NEUTRAL, "Hold the screen to talk");
+    if (!cfg_token[0]) link_device();
+    else show(F_NEUTRAL, "Hold the screen to talk");
 
     for (;;) {
         xSemaphoreTake(press_sem, portMAX_DELAY);
@@ -258,9 +392,11 @@ void app_main(void)
     face_init(F_CONFUSED, confused_start, confused_end);
     face_init(F_PROUD, proud_start, proud_end);
 
+    cfg_load();
     press_sem = xSemaphoreCreateBinary();
     ui_init();
-    wifi_init();
+    xTaskCreate(usb_task, "usb", 4096, NULL, 3, NULL);
+    if (cfg_ssid[0]) wifi_init();
     xTaskCreatePinnedToCore(talk_task, "talk", 8192, NULL, 5, NULL, 1);
     ESP_LOGI(TAG, "Odie ready");
 }

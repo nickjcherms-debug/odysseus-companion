@@ -4,6 +4,7 @@ import '../app_state.dart';
 import '../main.dart';
 import '../odysseus_api.dart';
 import '../updates.dart';
+import 'cloud_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -49,13 +50,22 @@ class SettingsScreen extends StatelessWidget {
           children: [
             const Text('Settings', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 12),
-            _section('Connection', [
+            _section('Odie account', [
+              ListTile(
+                leading: Icon(appState.cloud.signedIn ? Icons.verified_user_outlined : Icons.login),
+                title: Text(appState.cloud.signedIn ? 'Signed in as ${appState.cloud.email}' : 'Sign in with Google'),
+                subtitle: const Text('Brain, personality, tools, usage, the round device and signed-in devices'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CloudScreen())),
+              ),
+            ]),
+            if (p != null) _section('Odysseus on your PC', [
               ListTile(
                 leading: Icon(connected ? Icons.check_circle : Icons.error_outline,
                     color: connected ? const Color(0xFF5FD39A) : const Color(0xFFE07070)),
                 title: Text(connected ? 'Connected to Odysseus' : 'Not connected'),
                 subtitle: Text([
-                  if (p != null) 'via ${Uri.parse(p.relay).host}',
+                  'via ${Uri.parse(p.relay).host}',
                   if (appState.serverVersion?.isNotEmpty == true) 'version ${appState.serverVersion}',
                   if (!connected && appState.linkDetail.isNotEmpty) appState.linkDetail,
                 ].join(' · ')),
@@ -97,13 +107,6 @@ class SettingsScreen extends StatelessWidget {
                 ]),
               ),
             ]),
-            _section('Round screen', [
-              const ListTile(
-                leading: Icon(Icons.radio_button_unchecked),
-                title: Text('Round screen settings'),
-                subtitle: Text('Bluetooth controls for the round screen will appear here once its firmware is ready.'),
-              ),
-            ]),
             _section('App updates', [
               ListTile(
                 leading: Icon(appState.update?.available == true ? Icons.system_update : Icons.check_circle_outline,
@@ -130,7 +133,7 @@ class SettingsScreen extends StatelessWidget {
                 },
               ),
             ]),
-            _section('This phone', [
+            if (p != null) _section('This phone', [
               ListTile(
                 leading: const Icon(Icons.link_off, color: Color(0xFFF2A3A3)),
                 title: const Text('Unpair this phone'),

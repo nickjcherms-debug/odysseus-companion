@@ -14,6 +14,10 @@
     </div>
     <button class="nav active" data-page="overview">Overview</button>
     <button class="nav" id="nav-chat">Chat</button>
+    <button class="nav" data-page="odie">Odie</button>
+    <button class="nav" data-page="tools">Tools</button>
+    <button class="nav" data-page="usage">Usage</button>
+    <button class="nav" data-page="device">Round device</button>
     <button class="nav" data-page="phone">Phone</button>
     <button class="nav" data-page="updates">Updates <span class="badge" id="upd-badge" hidden></span></button>
     <button class="nav" data-page="settings">Settings</button>
@@ -51,6 +55,111 @@
           <button class="btn" data-log="updates">Update log</button>
         </div>
       </div>
+    </section>
+
+    <!-- ODIE -->
+    <section class="page" id="page-odie" hidden>
+      <header class="page-head"><div><h1>Odie</h1>
+        <p class="muted">Sign in with Google to link this PC, your phone and the round device. Odie also gets your Gmail (read and draft), Calendar and the Drive files it makes.</p></div></header>
+      <div class="card form">
+        <h2>Account</h2>
+        <label class="field">Odie Worker address <input id="od-url" placeholder="https://odie-relay.you.workers.dev"></label>
+        <p class="muted" id="od-account">Not signed in.</p>
+        <div class="row">
+          <button class="btn" id="od-url-save">Save address</button>
+          <button class="btn primary" id="od-signin">Sign in with Google</button>
+          <button class="btn" id="od-signout" hidden>Sign out</button>
+        </div>
+      </div>
+      <div id="od-signedin" hidden>
+        <div class="card form">
+          <h2>Brain</h2>
+          <label class="check"><input type="radio" name="od-brain" value="cloud"> Claude through Cloudflare (works with this PC off)</label>
+          <label class="check"><input type="radio" name="od-brain" value="odysseus"> Odysseus on this PC (local and private; falls back to Claude when the PC is off)</label>
+          <p class="muted small" id="od-bridge"></p>
+          <label class="field">Claude model <input id="od-model"></label>
+        </div>
+        <div class="card form">
+          <h2>Personality and voice</h2>
+          <label class="field">Personality notes <textarea id="od-personality" rows="3" placeholder="e.g. Extra sarcastic before 9 a.m."></textarea></label>
+          <label class="field">Voice <select id="od-voice"></select></label>
+          <label class="field">Volume <input id="od-volume" type="range" min="0" max="100"> <span id="od-volume-val"></span></label>
+          <label class="field">Face color <input id="od-color" type="color"></label>
+          <label class="field">Monthly budget (US$) <input id="od-cap" type="number" min="0" max="1000" step="1"></label>
+          <button class="btn primary" id="od-save">Save Odie settings</button>
+        </div>
+        <div class="card form">
+          <h2>Link the round device</h2>
+          <p class="muted">Odie shows a 6-letter code on its screen after its Wi-Fi is set (see Round device).</p>
+          <div class="row"><input id="od-code" maxlength="6" placeholder="ABC123" aria-label="Link code" style="text-transform:uppercase">
+            <button class="btn primary" id="od-link">Link</button></div>
+        </div>
+        <div class="card">
+          <div class="row between"><h2>Memory</h2><button class="btn" id="od-mem-sync">Sync with Google Drive now</button></div>
+          <label class="check"><input type="checkbox" id="od-mem-auto"> Odie remembers things on its own</label>
+          <p class="muted small" id="od-mem-drive">Also kept in the "Odie Memory" folder in your Google Drive, where you can edit or delete lines.</p>
+          <ul id="od-memory" class="devices"></ul>
+        </div>
+        <div class="card">
+          <h2>Signed-in devices</h2>
+          <ul id="od-devices" class="devices"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- TOOLS -->
+    <section class="page" id="page-tools" hidden>
+      <header class="page-head"><div><h1>Tools</h1>
+        <p class="muted">Custom commands Odie follows. They work on the device and phone as soon as you save.</p></div></header>
+      <div class="card form">
+        <h2 id="tl-title">New tool</h2>
+        <label class="field">Name <input id="tl-name" maxlength="60" placeholder="Bedtime"></label>
+        <label class="field">What Odie should do <textarea id="tl-prompt" rows="3" maxlength="2000" placeholder="When I say goodnight, remind me to charge you."></textarea></label>
+        <label class="check"><input type="checkbox" id="tl-enabled" checked> Turned on</label>
+        <div class="row"><button class="btn primary" id="tl-save">Save tool</button><button class="btn" id="tl-new">Clear</button></div>
+      </div>
+      <div class="card"><h2>Your tools</h2><ul id="tl-list" class="devices"></ul></div>
+    </section>
+
+    <!-- USAGE -->
+    <section class="page" id="page-usage" hidden>
+      <header class="page-head"><div><h1>Usage and costs</h1>
+        <p class="muted">Estimates from the rates below. Check your Anthropic and Cloudflare bills for exact amounts.</p></div></header>
+      <div class="grid4">
+        <div class="card stat"><span class="label">This month</span><strong id="us-cost">…</strong><span class="sub" id="us-cap"></span></div>
+        <div class="card stat"><span class="label">Questions</span><strong id="us-req">…</strong></div>
+        <div class="card stat"><span class="label">Claude tokens</span><strong id="us-tok">…</strong><span class="sub">in / out</span></div>
+        <div class="card stat"><span class="label">Speech</span><strong id="us-speech">…</strong><span class="sub">heard / spoken</span></div>
+      </div>
+      <div class="card"><h2>Earlier months</h2><ul id="us-months" class="devices"></ul></div>
+      <div class="card form">
+        <h2>Rates (US$)</h2>
+        <label class="field">Claude input, per million tokens <input id="rt-in" type="number" step="0.01" min="0"></label>
+        <label class="field">Claude output, per million tokens <input id="rt-out" type="number" step="0.01" min="0"></label>
+        <label class="field">Speech to text, per minute <input id="rt-stt" type="number" step="0.0001" min="0"></label>
+        <label class="field">Text to speech, per 1,000 characters <input id="rt-tts" type="number" step="0.001" min="0"></label>
+        <button class="btn" id="rt-save">Save rates</button>
+      </div>
+    </section>
+
+    <!-- ROUND DEVICE -->
+    <section class="page" id="page-device" hidden>
+      <header class="page-head"><div><h1>Round device</h1>
+        <p class="muted">Plug Odie into this PC with a USB-C data cable.</p></div></header>
+      <div class="card form">
+        <h2>1. Install or update the firmware</h2>
+        <p class="muted">Downloads the newest Odie build from GitHub and flashes it. If it can't connect, hold BOOT while you plug Odie in.</p>
+        <button class="btn primary" id="dv-flash">Flash newest firmware</button>
+      </div>
+      <div class="card form">
+        <h2>2. Wi-Fi</h2>
+        <p class="muted">Sent over the cable, along with your Worker address. Odie uses 2.4 GHz Wi-Fi only.</p>
+        <label class="field">Wi-Fi name <input id="dv-ssid" maxlength="32" autocomplete="off"></label>
+        <label class="field">Wi-Fi password <input id="dv-pass" type="password" maxlength="64" autocomplete="off"></label>
+        <button class="btn primary" id="dv-setup">Send to Odie</button>
+      </div>
+      <div class="card"><h2>3. Link it</h2><p class="muted">Odie restarts and shows a code. Enter it on the Odie page.</p>
+        <p id="dv-status" class="muted" role="status"></p></div>
     </section>
 
     <!-- PHONE -->
@@ -152,5 +261,6 @@
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
+<script src="odie.js"></script>
 </body>
 </html>

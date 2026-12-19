@@ -8,6 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../main.dart';
 import '../odysseus_api.dart';
 import '../widgets/owl.dart';
+import 'cloud_screen.dart';
 
 class PairScreen extends StatefulWidget {
   const PairScreen({super.key});
@@ -86,8 +87,8 @@ class _PairScreenState extends State<PairScreen> {
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             const Text(
-              'On your PC, open the Odysseus desktop app, go to Phone, and press “Pair a phone”. '
-              'Then scan the code here. Odie then works anywhere, on Wi-Fi or cellular.',
+              'Sign in with Google to use Odie anywhere, with or without your PC. '
+              'Or pair with Odysseus: in the desktop app, go to Phone and press “Pair a phone”, then scan the code here.',
               textAlign: TextAlign.center,
               style: TextStyle(color: muted, height: 1.5),
             ),
@@ -97,12 +98,19 @@ class _PairScreenState extends State<PairScreen> {
             ],
             const Spacer(),
             FilledButton.icon(
+              onPressed: busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CloudScreen())),
+              icon: const Icon(Icons.login),
+              label: const Text('Sign in with Google'),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
               onPressed: busy ? null : _scan,
               icon: busy
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.qr_code_scanner),
               label: Text(busy ? 'Connecting…' : 'Scan pairing code'),
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
             ),
             const SizedBox(height: 8),
             TextButton(

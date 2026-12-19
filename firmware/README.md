@@ -2,41 +2,36 @@
 
 Firmware for the Waveshare **ESP32-S3-Touch-AMOLED-1.75C** round screen.
 
-**Step 1 (this build):** hold the screen and talk, then let go. Odie sends what you said to your
-Cloudflare Worker (`/odie/talk` in `relay/`). The Worker turns it into text, gets a short reply
-from Claude, and streams the spoken answer back. Odie's face changes to match the reply.
+Hold the screen and talk, then let go. Odie sends what you said to your Cloudflare Worker
+(`/odie/talk` in `relay/`). The Worker turns it into text, gets a reply from Odie's brain (Claude,
+or Odysseus on your PC), and streams the spoken answer back. Odie's face changes to match.
 
-Not in this step yet: the "Hey Odie" wake word, raise to wake, Bluetooth through the phone,
-your custom voice, and tools (Gmail, GitHub, MTG and the rest).
+Not yet: the "Hey Odie" wake word, raise to wake, Bluetooth through the phone, and your custom voice.
 
-## 1. Set up the Worker (once)
+## Set it up
 
-From the `relay/` folder:
+Use the desktop app (Odysseus Companion). The **Round device** page flashes the newest firmware
+from the GitHub release over USB-C and sends your Wi-Fi and Worker address. Then Odie shows a
+6-letter link code; enter it on the desktop app's Odie page or in the phone app. See the
+"Set up Odie with Google sign-in" section in the top-level README first.
 
-```
-npx wrangler secret put ANTHROPIC_API_KEY     # your Anthropic API key
-npx wrangler secret put ODIE_DEVICE_TOKEN     # make up a long random string, e.g. 40+ characters
-npx wrangler deploy
-```
+The firmware keeps Wi-Fi, the Worker address and its device token in its own storage (NVS).
+Flashing from the desktop app leaves them in place. To unlink it, remove it from "Signed-in
+devices"; it then shows a new code.
 
-Workers AI (speech to text and the voice) is billed to your Cloudflare account. Claude is billed
-to your Anthropic account. Optional: `ODIE_MODEL` picks a different Claude model.
+USB set-up commands (115200 baud, one per line, each answers `ok`):
+`ssid <name>`, `pass <password>`, `url https://…`, `unlink`, `restart`, `info`.
 
-## 2. Build and flash
+## Build it yourself
 
-Install [ESP-IDF v5.5.5](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32s3/get-started/)
-on Windows (the ESP-IDF installer gives you an "ESP-IDF PowerShell" shortcut). Then, in this folder:
+Install [ESP-IDF v5.5.5](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32s3/get-started/), then in this folder:
 
 ```
 idf.py set-target esp32s3
-idf.py menuconfig          # Odie -> Wi-Fi name, Wi-Fi password, Worker address, device token
 idf.py build flash monitor
 ```
 
-Plug the board in with a USB-C data cable. If flashing doesn't start, hold BOOT while pressing
-reset, then try again.
-
-Your Wi-Fi password and token stay in `sdkconfig`, which git ignores, so they never reach GitHub.
+If flashing doesn't start, hold BOOT while you plug the board in.
 
 ## Faces
 

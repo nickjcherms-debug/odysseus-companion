@@ -1,11 +1,5 @@
 menu "Odie"
-    config ODIE_WIFI_SSID
-        string "Wi-Fi name"
-    config ODIE_WIFI_PASSWORD
-        string "Wi-Fi password"
     config ODIE_URL
-        string "Odie Worker address (no trailing slash)"
+        string "Default Worker address (no trailing slash); the desktop app can change it over USB"
         default "https://odie-relay.YOUR-SUBDOMAIN.workers.dev"
-    config ODIE_TOKEN
-        string "Device token (same as the Worker's ODIE_DEVICE_TOKEN secret)"
 endmenu
