@@ -100,7 +100,7 @@ test("tools are saved, listed, fed to Claude, and deleted", async () => {
   assert.equal((await (await call(a, "GET", "/api/tools", { token: app })).json()).length, 1);
   const calls = mockClaude();
   await call(a, "POST", "/odie/ask", { token: app, body: { text: "goodnight" } });
-  assert.match(calls[0].body.system, /Bedtime: When I say goodnight/);
+  assert.match(calls[0].body.system.map((b) => b.text).join("\n"), /Bedtime: When I say goodnight/);
   await call(a, "DELETE", "/api/tools/" + tool.id, { token: app });
   assert.equal((await (await call(a, "GET", "/api/tools", { token: app })).json()).length, 0);
 });

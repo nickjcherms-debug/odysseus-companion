@@ -12,11 +12,17 @@ export const DEFAULT_SETTINGS = {
   face_color: "#FF4FA3",
   monthly_cap_usd: 10,
   memory_auto: true,            // Odie saves lasting facts on its own
+  timezone: "America/Los_Angeles",  // for "what time is it"
   // Estimates only, in US dollars. Edit them if prices change.
-  rates: { claude_in_per_mtok: 1, claude_out_per_mtok: 5, stt_per_minute: 0.0005, tts_per_1k_chars: 0.015 },
+  // Claude Haiku 5.5 and Workers AI list prices; cache reads cost 0.1x input, 5-minute cache writes 1.25x.
+  rates: { claude_in_per_mtok: 0.1, claude_out_per_mtok: 0.5, stt_per_minute: 0.0005, tts_per_1k_chars: 0.015 },
 };
 
-export function systemPrompt(settings, tools, memories = []) {
+// Saved settings from before 2026-12 kept the old Claude defaults ($1 / $5), 10x Haiku 5.5's price.
+export const OLD_DEFAULT_RATES = { claude_in_per_mtok: 1, claude_out_per_mtok: 5 };
+
+// The part of Odie's instructions that rarely changes, so Claude can cache it.
+export function systemPrompt(settings, tools) {
   const custom = (tools || []).filter((t) => t.enabled !== false && t.prompt);
   return [
     "You are Odie, a small pink shapeshifting companion living on a round watch-sized screen and in a phone app.",
@@ -32,9 +38,14 @@ export function systemPrompt(settings, tools, memories = []) {
         + "routines or preferences), add one line at the very end of your reply: [remember] <the fact, short, about "
         + "\"my owner\">. Never save passwords, codes, account or card numbers, or one-off details. Most replies need none."
       : "",
-    memories.length ? "What you remember that may help (use it only if it's relevant; dates are when it was saved):" : "",
-    ...memories.map((m) => `- ${m.text}`),
   ].filter(Boolean).join("\n");
+}
+
+// Recalled memories change with every question, so they go after the cached part.
+export function memoryPrompt(memories) {
+  if (!memories.length) return "";
+  return ["What you remember that may help (use it only if it's relevant; dates are when it was saved):",
+    ...memories.map((m) => `- ${m.text}`)].join("\n");
 }
 
 export function wavHeader(pcmBytes, rate = 16000) {
@@ -56,6 +67,8 @@ export function splitFace(reply) {
 
 export function costUsd(u, rates) {
   return (u.claude_in || 0) / 1e6 * rates.claude_in_per_mtok
+    + (u.claude_cache_read || 0) / 1e6 * rates.claude_in_per_mtok * 0.1
+    + (u.claude_cache_write || 0) / 1e6 * rates.claude_in_per_mtok * 1.25
     + (u.claude_out || 0) / 1e6 * rates.claude_out_per_mtok
     + (u.stt_seconds || 0) / 60 * rates.stt_per_minute
     + (u.tts_chars || 0) / 1000 * rates.tts_per_1k_chars;
@@ -69,6 +82,7 @@ export function cleanSettings(input, current) {
   if (typeof input.personality === "string") s.personality = input.personality.slice(0, 2000);
   if (VOICES.includes(input.voice)) s.voice = input.voice;
   if (typeof input.memory_auto === "boolean") s.memory_auto = input.memory_auto;
+  if (typeof input.timezone === "string" && validTimeZone(input.timezone)) s.timezone = input.timezone;
   if (Number.isInteger(input.volume) && input.volume >= 0 && input.volume <= 100) s.volume = input.volume;
   if (typeof input.face_color === "string" && /^#[0-9a-fA-F]{6}$/.test(input.face_color)) s.face_color = input.face_color;
   if (typeof input.monthly_cap_usd === "number" && input.monthly_cap_usd >= 0 && input.monthly_cap_usd <= 1000) {
@@ -139,4 +153,13 @@ export function diffMemories(existing, lines) {
     add: [...want].filter((t) => !have.has(t)),
     remove: existing.filter((m) => !want.has(m.text)).map((m) => m.id),
   };
+}
+
+export function validTimeZone(tz) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(tz);
+  } catch {
+    return false;
+  }
 }
