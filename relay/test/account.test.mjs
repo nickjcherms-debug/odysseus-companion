@@ -1,0 +1,140 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+globalThis.WebSocketRequestResponsePair ??= class {};
+const { Account, sha256Hex } = await import("../src/account.js");
+
+// In-memory stand-in for Durable Object storage (the parts Account uses).
+function fakeCtx() {
+  const m = new Map();
+  return {
+    setWebSocketAutoResponse() {},
+    getWebSockets: () => [],
+    storage: {
+      get: async (k) => structuredClone(m.get(k)),
+      put: async (k, v) => (typeof k === "object" ? Object.entries(k).forEach(([a, b]) => m.set(a, structuredClone(b))) : m.set(k, structuredClone(v))),
+      delete: async (k) => [].concat(k).forEach((x) => m.delete(x)),
+      list: async ({ prefix, reverse, limit }) => {
+        let keys = [...m.keys()].filter((k) => k.startsWith(prefix)).sort();
+        if (reverse) keys.reverse();
+        return new Map(keys.slice(0, limit ?? keys.length).map((k) => [k, structuredClone(m.get(k))]));
+      },
+    },
+  };
+}
+
+const env = { ANTHROPIC_API_KEY: "k", ODIE_OWNER_EMAIL: "me@example.com" };
+const call = (acct, method, path, { token, body } = {}) =>
+  acct.fetch(new Request("https://odie.test" + path, {
+    method,
+    headers: token ? { Authorization: "Bearer " + token } : {},
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }));
+
+function mockClaude(text = "[happy] Hi there.") {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ content: [{ type: "text", text }], usage: { input_tokens: 1000, output_tokens: 100 } }));
+  };
+  return calls;
+}
+
+test("everything but sign-in and linking needs a token", async () => {
+  const a = new Account(fakeCtx(), env);
+  assert.equal((await call(a, "GET", "/api/settings")).status, 401);
+  assert.equal((await call(a, "GET", "/api/settings", { token: "nope" })).status, 401);
+});
+
+test("round device links with an on-screen code and can't change settings", async () => {
+  const a = new Account(fakeCtx(), env);
+  const app = await a.issue("session", "Desktop");
+  const { code, poll } = await (await call(a, "POST", "/link/start")).json();
+  assert.match(code, /^[A-Z2-9]{6}$/);
+  assert.equal((await (await call(a, "POST", "/link/poll", { body: { poll } })).json()).status, "pending");
+  assert.equal((await call(a, "POST", "/link/approve", { token: app, body: { code: code.toLowerCase(), name: "Odie" } })).status, 200);
+  const done = await (await call(a, "POST", "/link/poll", { body: { poll } })).json();
+  assert.equal(done.status, "ok");
+  assert.equal((await call(a, "POST", "/link/poll", { body: { poll } })).status, 410, "token is handed out once");
+  assert.equal((await call(a, "GET", "/api/settings", { token: done.token })).status, 200);
+  assert.equal((await call(a, "PUT", "/api/settings", { token: done.token, body: { volume: 1 } })).status, 403);
+  assert.equal((await call(a, "POST", "/link/approve", { token: done.token, body: { code } })).status, 403);
+});
+
+test("unknown link codes are refused", async () => {
+  const a = new Account(fakeCtx(), env);
+  const app = await a.issue("session", "Phone");
+  assert.equal((await call(a, "POST", "/link/approve", { token: app, body: { code: "ZZZZZZ" } })).status, 404);
+});
+
+test("sign-in token is collected only with the app's own secret, once", async () => {
+  const ctx = fakeCtx();
+  const a = new Account(ctx, env);
+  const verifier = "v".repeat(43);
+  await ctx.storage.put("pending:" + (await sha256Hex(verifier)), { token: "T", email: "me@example.com", exp: Date.now() + 1000 });
+  assert.equal((await call(a, "POST", "/auth/token", { body: { verifier: "w".repeat(43) } })).status, 202);
+  assert.deepEqual(await (await call(a, "POST", "/auth/token", { body: { verifier } })).json(), { token: "T", email: "me@example.com" });
+  assert.equal((await call(a, "POST", "/auth/token", { body: { verifier } })).status, 202);
+});
+
+test("settings keep only valid values", async () => {
+  const a = new Account(fakeCtx(), env);
+  const app = await a.issue("session", "Desktop");
+  const s = await (await call(a, "PUT", "/api/settings", {
+    token: app,
+    body: { brain: "odysseus", volume: 140, voice: "hera", face_color: "red", personality: "Extra sarcastic", rates: { stt_per_minute: 0.001, evil: 9 } },
+  })).json();
+  assert.equal(s.brain, "odysseus");
+  assert.equal(s.volume, 75);
+  assert.equal(s.voice, "hera");
+  assert.equal(s.face_color, "#FF4FA3");
+  assert.equal(s.rates.stt_per_minute, 0.001);
+  assert.equal(s.rates.evil, undefined);
+});
+
+test("tools are saved, listed, fed to Claude, and deleted", async () => {
+  const a = new Account(fakeCtx(), env);
+  const app = await a.issue("session", "Desktop");
+  assert.equal((await call(a, "PUT", "/api/tools", { token: app, body: { name: "Empty" } })).status, 400);
+  const tool = await (await call(a, "PUT", "/api/tools", { token: app, body: { name: "Bedtime", prompt: "When I say goodnight, remind me to charge you." } })).json();
+  assert.equal((await (await call(a, "GET", "/api/tools", { token: app })).json()).length, 1);
+  const calls = mockClaude();
+  await call(a, "POST", "/odie/ask", { token: app, body: { text: "goodnight" } });
+  assert.match(calls[0].body.system, /Bedtime: When I say goodnight/);
+  await call(a, "DELETE", "/api/tools/" + tool.id, { token: app });
+  assert.equal((await (await call(a, "GET", "/api/tools", { token: app })).json()).length, 0);
+});
+
+test("ask uses Claude, falls back from an offline PC, remembers, and counts usage", async () => {
+  const a = new Account(fakeCtx(), env);
+  const app = await a.issue("session", "Phone");
+  await call(a, "PUT", "/api/settings", { token: app, body: { brain: "odysseus" } });
+  const calls = mockClaude("[proud] Done.");
+  const r = await (await call(a, "POST", "/odie/ask", { token: app, body: { text: "hello" } })).json();
+  assert.deepEqual(r, { face: "proud", text: "Done.", brain: "cloud-fallback" });
+  await call(a, "POST", "/odie/ask", { token: app, body: { text: "and again" } });
+  assert.equal(calls[1].body.messages.length, 3, "earlier exchange is sent as history");
+  const usage = await (await call(a, "GET", "/api/usage", { token: app })).json();
+  assert.equal(usage.months[0].claude_in, 2000);
+  assert.equal(usage.months[0].requests, 2);
+});
+
+test("monthly cap stops the brain", async () => {
+  const a = new Account(fakeCtx(), env);
+  const app = await a.issue("session", "Phone");
+  await call(a, "PUT", "/api/settings", { token: app, body: { monthly_cap_usd: 0 } });
+  const calls = mockClaude();
+  const r = await (await call(a, "POST", "/odie/ask", { token: app, body: { text: "hi" } })).json();
+  assert.equal(r.brain, "cap");
+  assert.equal(calls.length, 0);
+});
+
+test("removing a device signs it out", async () => {
+  const a = new Account(fakeCtx(), env);
+  const app = await a.issue("session", "Desktop");
+  const phone = await a.issue("session", "Phone");
+  const list = await (await call(a, "GET", "/api/devices", { token: app })).json();
+  const id = list.find((d) => d.name === "Phone").id;
+  await call(a, "DELETE", "/api/devices/" + id, { token: app });
+  assert.equal((await call(a, "GET", "/api/me", { token: phone })).status, 401);
+});

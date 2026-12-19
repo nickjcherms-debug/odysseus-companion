@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'odie_cloud.dart';
 import 'odysseus_api.dart';
 import 'pet.dart';
 import 'relay_client.dart';
@@ -31,6 +32,7 @@ class AppState extends ChangeNotifier {
   final voice = VoiceService();
 
   OdysseusApi? api;
+  final cloud = OdieCloud();
   Link link = Link.unknown;
   String linkDetail = '';
   String? serverVersion;
@@ -49,10 +51,14 @@ class AppState extends ChangeNotifier {
 
   bool get paired => api != null;
 
+  /// Odie can chat: signed in to the Odie Worker (works without the PC) or paired with Odysseus.
+  bool get ready => cloud.signedIn || paired;
+
   static OdysseusApi _apiFor(Pairing p) => OdysseusApi(p, client: RelayClient(p));
 
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
+    await cloud.load();
     final raw = await _secure.read(key: 'pairing');
     if (raw != null) {
       try {
@@ -75,7 +81,7 @@ class AppState extends ChangeNotifier {
     await voice.init(rate: speechRate);
     loaded = true;
     notifyListeners();
-    if (paired) {
+    if (ready) {
       _startRetries();
       refreshLink();
     }
@@ -103,7 +109,7 @@ class AppState extends ChangeNotifier {
   void _startRetries() {
     _retry?.cancel();
     _retry = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (api != null && link != Link.online && !thinking) refreshLink();
+      if (ready && link != Link.online && !thinking) refreshLink();
     });
   }
 
@@ -118,7 +124,39 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Google sign-in through the Odie Worker. Defaults to the relay address the phone was paired with.
+  Future<void> signIn(String url) async {
+    await cloud.setUrl(url.isNotEmpty ? url : (api?.pairing.relay ?? ''));
+    notifyListeners();
+    try {
+      await cloud.signIn();
+    } finally {
+      notifyListeners();
+    }
+    _startRetries();
+    await refreshLink();
+  }
+
+  Future<void> signOut() async {
+    await cloud.signOut();
+    link = paired ? Link.unknown : Link.unpaired;
+    notifyListeners();
+    if (paired) await refreshLink();
+  }
+
   Future<void> refreshLink() async {
+    if (cloud.signedIn) {
+      try {
+        await cloud.me();
+        link = Link.online;
+        linkDetail = '';
+      } on OdieCloudException catch (e) {
+        link = e.status == 401 ? Link.signInProblem : Link.offline;
+        linkDetail = e.message;
+      }
+      notifyListeners();
+      return;
+    }
     final a = api;
     if (a == null) {
       link = Link.unpaired;
@@ -186,7 +224,7 @@ class AppState extends ChangeNotifier {
   /// Sends text to Odysseus, adds both sides to the conversation, and speaks the reply.
   Future<void> send(String text, {bool spoken = false}) async {
     text = text.trim();
-    if (text.isEmpty || api == null || thinking) return;
+    if (text.isEmpty || !ready || thinking) return;
     messages.add(ChatMessage(true, text, DateTime.now()));
     thinking = true;
     notifyListeners();
@@ -194,17 +232,25 @@ class AppState extends ChangeNotifier {
     try {
       final hint = spoken ? pet.lengthHint : '';
       final outgoing = hint.isEmpty ? text : '$text\n\n($hint)';
-      try {
-        reply = await api!.chat(await _ensureSession(), outgoing);
-      } on OdysseusException catch (e) {
-        if (e.status != 404) rethrow;
-        sessionId = null; // the session was deleted on the PC; start a new one
-        reply = await api!.chat(await _ensureSession(), outgoing);
+      if (cloud.signedIn) {
+        reply = '${(await cloud.ask(outgoing))['text'] ?? ''}';
+      } else {
+        try {
+          reply = await api!.chat(await _ensureSession(), outgoing);
+        } on OdysseusException catch (e) {
+          if (e.status != 404) rethrow;
+          sessionId = null; // the session was deleted on the PC; start a new one
+          reply = await api!.chat(await _ensureSession(), outgoing);
+        }
       }
       link = Link.online;
       if (reply.isEmpty) reply = '(No reply.)';
       pet.onConversation();
     } on OdysseusException catch (e) {
+      reply = e.message;
+      if (e.status == null) link = Link.offline;
+      if (e.status == 401) link = Link.signInProblem;
+    } on OdieCloudException catch (e) {
       reply = e.message;
       if (e.status == null) link = Link.offline;
       if (e.status == 401) link = Link.signInProblem;

@@ -1,0 +1,52 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:odie/odie_cloud.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() => FlutterSecureStorage.setMockInitialValues({
+        'odie_url': 'https://odie.example.workers.dev',
+        'odie_token': 'SESSION',
+        'odie_email': 'me@example.com',
+      }));
+
+  test('asks with the session token and returns the reply', () async {
+    late http.Request seen;
+    final cloud = OdieCloud(client: MockClient((r) async {
+      seen = r;
+      return http.Response(jsonEncode({'face': 'happy', 'text': 'Hi!', 'brain': 'cloud'}), 200);
+    }));
+    await cloud.load();
+    final r = await cloud.ask('hello');
+    expect(r['text'], 'Hi!');
+    expect(seen.url.toString(), 'https://odie.example.workers.dev/odie/ask');
+    expect(seen.headers['Authorization'], 'Bearer SESSION');
+    expect(jsonDecode(seen.body), {'text': 'hello'});
+  });
+
+  test('a 401 signs the phone out', () async {
+    final cloud = OdieCloud(client: MockClient((r) async => http.Response('{"error":"Sign in again"}', 401)));
+    await cloud.load();
+    await expectLater(cloud.me(), throwsA(isA<OdieCloudException>().having((e) => e.status, 'status', 401)));
+    expect(cloud.signedIn, isFalse);
+  });
+
+  test("the Worker's error message is shown", () async {
+    final cloud = OdieCloud(client: MockClient((r) async => http.Response('{"error":"That code isn\'t on any device right now"}', 404)));
+    await cloud.load();
+    await expectLater(cloud.linkDevice('ABC123'),
+        throwsA(isA<OdieCloudException>().having((e) => e.message, 'message', contains("isn't on any device"))));
+    expect(cloud.signedIn, isTrue);
+  });
+
+  test('sign-in needs an https Worker address', () async {
+    final cloud = OdieCloud(client: MockClient((r) async => http.Response('{}', 200)));
+    await cloud.setUrl('http://plain.example');
+    await expectLater(cloud.signIn(), throwsA(isA<OdieCloudException>()));
+  });
+}

@@ -52,7 +52,7 @@ class OdieApp extends StatelessWidget {
           if (!appState.loaded) {
             return const Scaffold(body: Center(child: CircularProgressIndicator()));
           }
-          return appState.paired ? const Shell() : const PairScreen();
+          return appState.ready ? const Shell() : const PairScreen();
         },
       ),
     );

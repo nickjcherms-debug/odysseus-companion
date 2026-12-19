@@ -8,13 +8,23 @@ compatibility_date = "2026-06-01"
 name = "ROOMS"
 class_name = "Room"
 
+[[durable_objects.bindings]]
+name = "ACCOUNTS"
+class_name = "Account"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Account"]
 
 [ai]
 binding = "AI"
 
 # Set the registration key once with:  npx wrangler secret put REGISTRATION_KEY
-# For the Odie device (/odie/talk):    npx wrangler secret put ANTHROPIC_API_KEY
-#                                      npx wrangler secret put ODIE_DEVICE_TOKEN
+# For Odie (sign-in, devices, brain):  npx wrangler secret put ANTHROPIC_API_KEY
+#                                      npx wrangler secret put GOOGLE_CLIENT_ID
+#                                      npx wrangler secret put GOOGLE_CLIENT_SECRET
+#                                      npx wrangler secret put ODIE_OWNER_EMAIL   (your Google address)

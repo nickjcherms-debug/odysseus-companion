@@ -34,7 +34,7 @@ jobs:
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --windowed `
             --name OdysseusDesktop --icon odie_desktop\ui\icon.ico `
-            --add-data "odie_desktop\ui;ui" run_odysseus.py
+            --add-data "odie_desktop\ui;ui" --collect-data esptool run_odysseus.py
       - uses: actions/upload-artifact@v4
         with:
           name: OdysseusDesktop-exe
@@ -216,7 +216,7 @@ jobs:
             - **OdysseusDesktop.exe**: Windows app (run it; no install needed)
             - **app-release.apk**: Odie for Android (uninstall the previous Odie first)
             - **odysseus-github-mcp.exe**: GitHub connector for Odysseus (see odysseus-kit/README.md)
-            - **odie-firmware.bin**: Odie round-screen firmware (see firmware/README.md). Built without Wi-Fi or token, so build your own copy to flash.
+            - **odie-firmware.bin**: Odie round-screen firmware. Flash it from the desktop app's Round device page.
           files: |
             OdysseusDesktop-exe/OdysseusDesktop.exe
             Odie-apk/app-release.apk

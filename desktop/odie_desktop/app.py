@@ -6,13 +6,16 @@ import socket
 import sys
 import threading
 import time
+import urllib.parse
 from dataclasses import asdict
 from pathlib import Path
 
 import webview
 
 from . import config as config_mod
+from . import device as odie_device
 from . import system
+from .account import OdieAccount
 from .relay import RelayConnector
 from .server import ServerManager
 from .updater import UpdateError, Updater
@@ -156,6 +159,88 @@ class Api:
         self._guard()
         return self._app.remove_relay_phone(dev)
 
+    # Odie account (Google sign-in on your Worker) and the round device
+    def odie_status(self):
+        self._guard()
+        a = self._app
+        return {**a.account.status(), "device": a.device_state}
+
+    def odie_save_url(self, url: str):
+        self._guard()
+        url = (url or "").strip().rstrip("/")
+        if url and not url.startswith("https://"):
+            return {"ok": False, "error": "The Worker address should start with https://"}
+        a = self._app
+        a.cfg.extra["odie_url"] = url
+        config_mod.save(a.cfg)
+        return {"ok": True}
+
+    def odie_sign_in(self):
+        self._guard()
+        return self._app.account.sign_in()
+
+    def odie_sign_out(self):
+        self._guard()
+        self._app.account.forget("Signed out on this PC")
+        return {"ok": True}
+
+    def odie_load(self):
+        self._guard()
+        acct = self._app.account
+        out = {}
+        for key, path in (("settings", "/api/settings"), ("tools", "/api/tools"),
+                          ("usage", "/api/usage"), ("devices", "/api/devices")):
+            status, body = acct.call("GET", path)
+            if status != 200:
+                return {"ok": False, "error": "Couldn't reach your Odie Worker" if status == 0
+                        else f"The Worker said {status} for {key}"}
+            out[key] = body
+        return {"ok": True, **out}
+
+    def _odie(self, method, path, body=None, done="Saved"):
+        status, resp = self._app.account.call(method, path, body)
+        if status == 200:
+            return {"ok": True, "message": done, "data": resp}
+        return {"ok": False, "error": (resp or {}).get("error") or f"The Worker said {status or 'nothing'}"}
+
+    def odie_save_settings(self, values: dict):
+        self._guard()
+        if values.get("brain") == "odysseus" and not self._app.account.data.get("odysseus_token"):
+            got = self._app.odysseus_token_for_odie()
+            if not got.get("ok"):
+                return got
+        result = self._odie("PUT", "/api/settings", values)
+        if result["ok"]:
+            self._app.account.start_bridge()
+        return result
+
+    def odie_save_tool(self, tool: dict):
+        self._guard()
+        return self._odie("PUT", "/api/tools", tool)
+
+    def odie_delete_tool(self, tool_id: str):
+        self._guard()
+        return self._odie("DELETE", "/api/tools/" + urllib.parse.quote(str(tool_id), safe=""), done="Deleted")
+
+    def odie_remove_device(self, dev_id: str):
+        self._guard()
+        return self._odie("DELETE", "/api/devices/" + urllib.parse.quote(str(dev_id), safe=""), done="Removed")
+
+    def odie_link(self, code: str):
+        self._guard()
+        return self._odie("POST", "/link/approve", {"code": code, "name": "Odie round screen"},
+                          done="Linked. Odie should say so on its screen.")
+
+    def device_flash(self):
+        self._guard()
+        return self._app.device_job("Flashing Odie", lambda port: odie_device.flash(port, self._app.device_log))
+
+    def device_setup(self, ssid: str, password: str):
+        self._guard()
+        url = self._app.account.url
+        return self._app.device_job("Setting up Odie's Wi-Fi",
+                                    lambda port: odie_device.set_up(port, ssid or "", password or "", url))
+
     # updates
     def check_updates(self):
         self._guard()
@@ -189,6 +274,8 @@ class DesktopApp:
         self.busy = ""
         self.last_error = ""
         self.relay = RelayConnector(self.cfg)
+        self.account = OdieAccount(self.cfg)
+        self.device_state = {"busy": "", "message": "", "ok": True}
         self.window = None
         self.ody_window = None
         self.home_url = ""
@@ -240,6 +327,46 @@ class DesktopApp:
             self.home_url = url
         if url.startswith(self.cfg.base_url):
             self.window.evaluate_js(BACK_BAR_JS)
+
+    # --- the round device over USB ------------------------------------------------
+    def device_log(self, text: str):
+        self.device_state["message"] = text
+        self.account.log("Device: " + text)
+
+    def device_job(self, label, fn):
+        if self.device_state["busy"]:
+            return {"ok": False, "error": f"Still busy: {self.device_state['busy']}"}
+        port = odie_device.find_port()
+        if not port:
+            return {"ok": False, "error": "Odie isn't plugged in. Use a USB-C data cable (some cables only charge)."}
+
+        def run():
+            self.device_state.update(busy=label, ok=True)
+            try:
+                fn(port)
+                if label.startswith("Setting up"):
+                    self.device_log("Wi-Fi saved. Odie will show a link code; enter it on the Odie page.")
+            except (OSError, ValueError, SystemExit, Exception) as e:  # noqa: BLE001 - esptool raises many kinds
+                self.device_state["ok"] = False
+                self.device_log(f"{label} failed: {e}")
+            finally:
+                self.device_state["busy"] = ""
+        threading.Thread(target=run, daemon=True).start()
+        return {"ok": True}
+
+    def odysseus_token_for_odie(self) -> dict:
+        """Makes an Odysseus token so the brain bridge can chat with Odysseus on this PC."""
+        result = self.mint_odysseus_token()
+        if not result or result.get("status") in (0, None):
+            return {"ok": False, "error": "Start Odysseus first, then try again."}
+        if result["status"] in (401, 403):
+            self.show_odysseus("/")
+            return {"ok": False, "need_login": True,
+                    "error": "Sign in to Odysseus as the admin, then come back to Odie and save again."}
+        if result["status"] != 200 or not (result.get("body") or {}).get("token"):
+            return {"ok": False, "error": f"Odysseus couldn't make a token (HTTP {result['status']})."}
+        self.account.set_odysseus_token(result["body"]["token"])
+        return {"ok": True}
 
     # --- phone pairing through the relay ---------------------------------------
     def odysseus_js(self, script: str, wait: float = 20):
@@ -417,6 +544,7 @@ class DesktopApp:
                 self.background("Starting Odysseus", self.server.start)
             if self.cfg.relay_enabled:
                 self.relay.start()
+            self.account.start_bridge()
 
         storage = str(config_mod.app_dir() / "webview")
         webview.start(after_start, private_mode=False, storage_path=storage)

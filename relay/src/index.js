@@ -14,7 +14,9 @@
 // The PC tells its room which phones may connect ("sync": device id -> SHA-256
 // of that phone's relay token). Removing a phone there disconnects it at once.
 
-import { talk } from "./odie.js";
+import { Account } from "./account.js";
+
+export { Account };
 
 const ROOM_RE = /^[a-f0-9]{32}$/;
 const DEV_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -44,7 +46,10 @@ export default {
     if (url.pathname === "/" || url.pathname === "/health") {
       return new Response("odie relay ok\n", { headers: { "content-type": "text/plain" } });
     }
-    if (url.pathname === "/odie/talk") return talk(request, env, sameString);
+    // Odie account: Google sign-in, device linking, settings, and the brain. One owner, one object.
+    if (/^\/(auth|link|api|odie|account)\//.test(url.pathname)) {
+      return env.ACCOUNTS.get(env.ACCOUNTS.idFromName("owner")).fetch(request);
+    }
     const m = url.pathname.match(/^\/(pc|phone)\/([^/]+)$/);
     if (!m || !ROOM_RE.test(m[2])) return new Response("Not found", { status: 404 });
     if (request.headers.get("Upgrade") !== "websocket") {

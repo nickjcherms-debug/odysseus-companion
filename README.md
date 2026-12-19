@@ -12,6 +12,37 @@ Two apps for a self-hosted [Odysseus](https://github.com/odysseus-dev/odysseus) 
 
 Both talk to Odysseus through its own companion API (`/api/companion/*`, `/api/session`, `/api/chat`) with a pairing token, and Odysseus's login stays on.
 
+## Set up Odie with Google sign-in
+
+One Google sign-in links the desktop app, the Odie phone app and the round device. Odie also
+gets your Gmail (read and draft only), Calendar, and the Drive files it makes. Only the Google
+account you name below can sign in.
+
+1. **Google Cloud (once).** At [console.cloud.google.com](https://console.cloud.google.com), make a project called Odie.
+   - Under APIs & Services, turn on the **Gmail API**, the **Google Calendar API** and the **Google Drive API**.
+   - Under Google Auth Platform: set the audience to **External** and add your Gmail address as a test user.
+     Then choose **Publish app**. While the app is in "Testing", Google signs Odie out every 7 days.
+     A personal app doesn't need Google's review. You'll see an "unverified app" warning;
+     choose **Advanced**, then **Go to Odie**.
+   - Under Clients, add a **Web application** client with this authorized redirect URI:
+     `https://<your relay>.workers.dev/auth/google/callback`
+2. **Worker secrets.** From `relay/`:
+   ```
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   npx wrangler secret put ODIE_OWNER_EMAIL      # your Gmail address
+   npx wrangler secret put ANTHROPIC_API_KEY
+   npx wrangler deploy
+   ```
+3. **Desktop app:** on the **Odie** page, enter the Worker address and choose **Sign in with Google**.
+4. **Phone:** choose **Sign in with Google** (Settings → Odie account) and enter the same address.
+5. **Round device:** plug it in, then on the **Round device** page choose **Flash newest firmware** and
+   **Send to Odie** (Wi-Fi). It shows a 6-letter code; enter it on the Odie page or on the phone.
+
+On the Odie page you choose Odie's brain: Claude through Cloudflare (works with the PC off) or
+Odysseus on this PC (falls back to Claude when the PC is off). Tools, usage against your monthly
+budget, and signed-in devices are on the desktop pages and in the phone's Odie account screen.
+
 ## Download
 
 Get both files from the **[Latest build release](https://github.com/nickjcherms-debug/odysseus-companion/releases/latest)**:
