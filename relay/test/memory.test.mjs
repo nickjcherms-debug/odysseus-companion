@@ -102,7 +102,7 @@ test("Odie saves a fact on its own, doesn't say it aloud, and recalls it later",
   const mem = await (await call(a, "GET", "/api/memory", t)).json();
   assert.deepEqual(mem.items.map((m) => [m.kind, m.text]), [["fact", "My owner's wife loves romantasy novels."]]);
   await ask(a, t, "My wife loves romantasy novels, right?");
-  assert.match(web.sent[1].system, /What you remember[\s\S]*wife loves romantasy novels/);
+  assert.match(web.sent[1].system.map((b) => b.text).join("\n"), /What you remember[\s\S]*wife loves romantasy novels/);
   const hist = (await a.store.get("history")).map((m) => m.content).join(" ");
   assert.doesNotMatch(hist, /\[remember\]/);
 });
@@ -114,7 +114,7 @@ test("with auto-save off, nothing is remembered", async () => {
   const web = fakeWeb(["[happy] Ok\n[remember] Something"]);
   assert.equal((await ask(a, t, "hi")).text, "Ok");
   assert.equal((await (await call(a, "GET", "/api/memory", t)).json()).items.length, 0);
-  assert.doesNotMatch(web.sent[0].system, /\[remember\]/);
+  assert.doesNotMatch(web.sent[0].system.map((b) => b.text).join("\n"), /\[remember\]/);
 });
 
 test("a repeated fact replaces the older one", async () => {

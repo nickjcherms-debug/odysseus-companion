@@ -49,6 +49,7 @@ async function odieLoad() {
   $("od-volume-val").textContent = st.volume;
   $("od-color").value = st.face_color;
   $("od-cap").value = st.monthly_cap_usd;
+  $("od-tz").value = st.timezone;
   $("od-mem-auto").checked = st.memory_auto;
   $("rt-in").value = st.rates.claude_in_per_mtok;
   $("rt-out").value = st.rates.claude_out_per_mtok;
@@ -122,11 +123,12 @@ function renderUsage(u) {
   const thisMonth = now.month === new Date().toISOString().slice(0, 7) ? now : {};
   $("us-cost").textContent = "$" + (thisMonth.cost_usd || 0).toFixed(2);
   $("us-cap").textContent = `of your $${u.cap_usd} monthly budget`;
-  $("us-req").textContent = thisMonth.requests || 0;
+  $("us-req").textContent = (thisMonth.requests || 0) + (thisMonth.rules || 0);
+  $("us-free").textContent = `${thisMonth.rules || 0} answered free, without AI`;
   $("us-tok").textContent = `${(thisMonth.claude_in || 0).toLocaleString()} / ${(thisMonth.claude_out || 0).toLocaleString()}`;
   $("us-speech").textContent = `${Math.round((thisMonth.stt_seconds || 0) / 60)} min / ${(thisMonth.tts_chars || 0).toLocaleString()} chars`;
   $("us-months").replaceChildren(...u.months.map((m) =>
-    listItem(m.month, `$${m.cost_usd.toFixed(2)} · ${m.requests || 0} questions`, [])));
+    listItem(m.month, `$${m.cost_usd.toFixed(2)} · ${m.requests || 0} AI answers · ${m.rules || 0} free quick answers`, [])));
   if (!u.months.length) $("us-months").append(el("li", "muted", "No usage yet."));
 }
 
@@ -152,6 +154,7 @@ function wireOdie() {
     volume: parseInt($("od-volume").value, 10),
     face_color: $("od-color").value,
     monthly_cap_usd: parseFloat($("od-cap").value) || 0,
+    timezone: $("od-tz").value.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
   $("od-mem-auto").onchange = () => saveOdieSettings({ memory_auto: $("od-mem-auto").checked });
   $("od-mem-sync").onclick = async () => {

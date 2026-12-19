@@ -43,6 +43,19 @@ On the Odie page you choose Odie's brain: Claude through Cloudflare (works with 
 Odysseus on this PC (falls back to Claude when the PC is off). Tools, usage against your monthly
 budget, and signed-in devices are on the desktop pages and in the phone's Odie account screen.
 
+### Quick commands (free, no AI)
+
+These are answered by simple rules on the Worker, instantly and at no cost. Anything else goes to Odie's brain.
+
+- "What time is it?", "What's the date?" (time zone on the desktop Odie page)
+- "Set volume to 40", "Louder", "Quieter" (the round device)
+- "Remember that …" (saved to memory even with auto-save off)
+- "Look up card Liliana Vess", "Card Llanowar Elves" (from Scryfall, kept for a day)
+- "How much have you cost this month?"
+
+If Claude can't answer (down, out of credit), a small free Cloudflare model answers instead. If the
+day's free speech allowance runs out, the round device still shows the words.
+
 ### Memory
 
 Odie remembers lasting things you tell it (people, projects, routines, preferences) on its own.

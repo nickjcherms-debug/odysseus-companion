@@ -30,9 +30,10 @@
 // Secrets: ANTHROPIC_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ODIE_OWNER_EMAIL.
 
 import {
-  DEFAULT_SETTINGS, systemPrompt, wavHeader, splitFace, costUsd, cleanSettings, cleanTool, jwtPayload,
+  DEFAULT_SETTINGS, OLD_DEFAULT_RATES, systemPrompt, memoryPrompt, wavHeader, splitFace, costUsd, cleanSettings, cleanTool, jwtPayload,
   extractMemories, cosine, renderMemoryFile, parseMemoryFile, diffMemories,
 } from "./odie.js";
+import { matchRule, sayTime, sayDate, sayCard } from "./rules.js";
 
 const GOOGLE_SCOPES = [
   "openid", "email",
@@ -46,6 +47,8 @@ const HISTORY = 12;  // messages of recent conversation Claude sees
 const SUMMARIZE_AT = 12;  // older messages are summarized into memory in batches this size
 const RECALL = 6;  // memories given to the brain with each question
 const EMBED_MODEL = "@cf/baai/bge-base-en-v1.5";
+const SMALL_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";  // free-allowance fallback when Claude can't answer
+const CARD_TTL = 24 * 3600_000;
 const DRIVE = "https://www.googleapis.com";
 const SYNC_EVERY = 30 * 60_000;
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -269,7 +272,9 @@ export class Account {
   // ---- settings, tools, usage --------------------------------------------------
   async settings() {
     const s = (await this.store.get("settings")) || {};
-    return { ...DEFAULT_SETTINGS, ...s, rates: { ...DEFAULT_SETTINGS.rates, ...s.rates } };
+    const rates = { ...s.rates };
+    for (const [k, old] of Object.entries(OLD_DEFAULT_RATES)) if (rates[k] === old) delete rates[k];
+    return { ...DEFAULT_SETTINGS, ...s, rates: { ...DEFAULT_SETTINGS.rates, ...rates } };
   }
 
   async tools() {
@@ -302,6 +307,14 @@ export class Account {
 
   // ---- the brain ----------------------------------------------------------------
   async reply(text) {
+    const quick = matchRule(text);
+    if (quick) {
+      const out = await this.runRule(quick).catch((e) => (console.error("rule:", quick.rule, e.message), null));
+      if (out) {
+        await this.addUsage({ rules: 1 });
+        return { ...out, brain: "rule" };
+      }
+    }
     const s = await this.settings();
     const used = costUsd((await this.store.get("usage:" + month())) || {}, s.rates);
     if (used >= s.monthly_cap_usd) {
@@ -316,7 +329,18 @@ export class Account {
       if (raw == null) brain = "cloud-fallback";  // PC off or Odysseus not answering
     }
     if (raw == null) {
-      raw = await this.claude(s, systemPrompt(s, await this.tools(), recalled), [...history, { role: "user", content: text }]);
+      const system = [{ type: "text", text: systemPrompt(s, await this.tools()), cache_control: { type: "ephemeral" } }];
+      const notes = memoryPrompt(recalled);
+      if (notes) system.push({ type: "text", text: notes });
+      const messages = [...history, { role: "user", content: text }];
+      try {
+        raw = await this.claude(s, system, messages);
+      } catch (e) {  // Claude down, out of credit or bad key: the free small model, then a plain apology
+        console.error("claude:", e.message);
+        raw = await this.small(system, messages).catch((e2) => (console.error("small model:", e2.message), null));
+        brain = raw == null ? "offline" : "cloud-small";
+        raw ??= "[confused] I can't think right now. Try again in a little while.";
+      }
     }
     const { text: spoken, facts } = extractMemories(raw);
     if (s.memory_auto) for (const f of facts) await this.remember("fact", f).catch((e) => console.error("remember:", e.message));
@@ -340,8 +364,61 @@ export class Account {
     });
     if (!r.ok) throw new Error(`Claude ${r.status}: ${(await r.text()).slice(0, 200)}`);
     const data = await r.json();
-    await this.addUsage({ claude_in: data.usage?.input_tokens || 0, claude_out: data.usage?.output_tokens || 0, requests: 1 });
+    const u = data.usage || {};
+    await this.addUsage({
+      claude_in: u.input_tokens || 0, claude_out: u.output_tokens || 0,
+      claude_cache_read: u.cache_read_input_tokens || 0, claude_cache_write: u.cache_creation_input_tokens || 0, requests: 1,
+    });
     return data.content.filter((c) => c.type === "text").map((c) => c.text).join(" ");
+  }
+
+  async small(system, messages) {
+    const r = await this.env.AI.run(SMALL_MODEL, {
+      messages: [{ role: "system", content: system.map((b) => b.text).join("\n\n") }, ...messages],
+      max_tokens: 200,
+    });
+    await this.addUsage({ fallbacks: 1 });
+    if (!r?.response) throw new Error("no answer");
+    return r.response;
+  }
+
+  // ---- quick commands (rules.js), answered without AI ---------------------------------
+  async runRule(q) {
+    const s = await this.settings();
+    const now = new Date();
+    if (q.rule === "time") return { face: "neutral", text: `It's ${sayTime(now, s.timezone)}.` };
+    if (q.rule === "date") return { face: "neutral", text: `It's ${sayDate(now, s.timezone)}.` };
+    if (q.rule === "volume") {
+      const volume = Math.max(0, Math.min(100, q.level ?? s.volume + q.step));
+      await this.store.put("settings", { ...((await this.store.get("settings")) || {}), volume });
+      return { face: "happy", text: `Volume ${volume}.` };
+    }
+    if (q.rule === "remember") {
+      await this.remember("fact", q.fact);
+      return { face: "proud", text: "Got it. I'll remember that." };
+    }
+    if (q.rule === "usage") {
+      const u = (await this.store.get("usage:" + month())) || {};
+      const cost = costUsd(u, s.rates);
+      return { face: "neutral", text: `About $${cost.toFixed(2)} of your $${s.monthly_cap_usd} this month, `
+        + `over ${u.requests || 0} AI answers and ${u.rules || 0} quick ones.` };
+    }
+    if (q.rule === "card") return this.card(q.name);
+    return null;
+  }
+
+  async card(name) {
+    const key = "card:" + name.toLowerCase();
+    const cached = await this.store.get(key);
+    if (cached && cached.exp > Date.now()) return { face: "neutral", text: cached.text };
+    const r = await fetch("https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(name), {
+      headers: { "User-Agent": "OdieAssistant/1.0", Accept: "application/json" },
+    });
+    if (r.status === 404) return { face: "confused", text: `I couldn't find a card called ${name}.` };
+    if (!r.ok) throw new Error(`Scryfall ${r.status}`);
+    const text = sayCard(await r.json());
+    await this.store.put(key, { text, exp: Date.now() + CARD_TTL });
+    return { face: "neutral", text };
   }
 
   // ---- memory ------------------------------------------------------------------------
@@ -519,30 +596,44 @@ export class Account {
     const wav = new Uint8Array(44 + pcm.length);
     wav.set(wavHeader(pcm.length));
     wav.set(pcm, 44);
-    const s = await this.settings();
 
     let out = { face: "confused", text: "Sorry, I couldn't hear you. Try again?" };
+    let heard = null;
     try {
-      const heard = ((await this.env.AI.run("@cf/openai/whisper", { audio: [...wav] })).text || "").trim();
+      heard = ((await this.env.AI.run("@cf/openai/whisper", { audio: [...wav] })).text || "").trim();
       await this.addUsage({ stt_seconds: pcm.length / 32000 });
-      if (heard) out = await this.reply(heard);
-    } catch (e) {
-      console.error("odie talk:", e.message);
-      out = { face: "confused", text: "My brain hiccuped. Try again in a moment." };
+    } catch (e) {  // usually today's free Workers AI allowance is used up
+      console.error("odie listen:", e.message);
+      out = { face: "confused", text: "I can't listen right now; today's free speech allowance may be used up. The phone app still works." };
     }
-    await this.addUsage({ tts_chars: out.text.length });
-    // shortcut: a stock Aura voice; the custom voice runs on the phone in a later step.
-    const audio = await this.env.AI.run(
-      "@cf/deepgram/aura-1",
-      { text: out.text, speaker: s.voice, encoding: "linear16", container: "wav", sample_rate: 16000 },
-      { returnRawResponse: true },
-    );
-    return new Response(audio.body ?? audio, {
+    if (heard) {
+      try {
+        out = await this.reply(heard);
+      } catch (e) {
+        console.error("odie talk:", e.message);
+        out = { face: "confused", text: "My brain hiccuped. Try again in a moment." };
+      }
+    }
+    const after = await this.settings();  // a quick command may have just changed the volume
+    // shortcut: a stock Aura voice; the custom voice runs on the phone or PC in a later phase.
+    let body = wavHeader(0);  // no voice: the device still shows the words
+    try {
+      const audio = await this.env.AI.run(
+        "@cf/deepgram/aura-1",
+        { text: out.text, speaker: after.voice, encoding: "linear16", container: "wav", sample_rate: 16000 },
+        { returnRawResponse: true },
+      );
+      body = audio.body ?? audio;
+      await this.addUsage({ tts_chars: out.text.length });
+    } catch (e) {
+      console.error("odie speak:", e.message);
+    }
+    return new Response(body, {
       headers: {
         "content-type": "audio/wav",
         "x-odie-face": out.face,
         "x-odie-text": encodeURIComponent(out.text).slice(0, 4000),
-        "x-odie-volume": String(s.volume),
+        "x-odie-volume": String(after.volume),
       },
     });
   }

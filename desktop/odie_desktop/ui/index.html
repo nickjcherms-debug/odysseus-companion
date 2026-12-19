@@ -86,6 +86,7 @@
           <label class="field">Volume <input id="od-volume" type="range" min="0" max="100"> <span id="od-volume-val"></span></label>
           <label class="field">Face color <input id="od-color" type="color"></label>
           <label class="field">Monthly budget (US$) <input id="od-cap" type="number" min="0" max="1000" step="1"></label>
+          <label class="field">Time zone <input id="od-tz" placeholder="America/Los_Angeles"></label>
           <button class="btn primary" id="od-save">Save Odie settings</button>
         </div>
         <div class="card form">
@@ -127,7 +128,7 @@
         <p class="muted">Estimates from the rates below. Check your Anthropic and Cloudflare bills for exact amounts.</p></div></header>
       <div class="grid4">
         <div class="card stat"><span class="label">This month</span><strong id="us-cost">…</strong><span class="sub" id="us-cap"></span></div>
-        <div class="card stat"><span class="label">Questions</span><strong id="us-req">…</strong></div>
+        <div class="card stat"><span class="label">Questions</span><strong id="us-req">…</strong><span class="sub" id="us-free"></span></div>
         <div class="card stat"><span class="label">Claude tokens</span><strong id="us-tok">…</strong><span class="sub">in / out</span></div>
         <div class="card stat"><span class="label">Speech</span><strong id="us-speech">…</strong><span class="sub">heard / spoken</span></div>
       </div>

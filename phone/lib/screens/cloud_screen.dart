@@ -207,7 +207,7 @@ class _CloudScreenState extends State<CloudScreen> {
       _section('Usage this month', [
         ListTile(
           title: Text('\$${((now?['cost_usd'] ?? 0) as num).toStringAsFixed(2)} of \$${usage?['cap_usd']}'),
-          subtitle: Text('${now?['requests'] ?? 0} questions · estimate, see your Anthropic and Cloudflare bills for exact amounts'),
+          subtitle: Text('${now?['requests'] ?? 0} AI answers, ${now?['rules'] ?? 0} free quick answers · estimate, see your Anthropic and Cloudflare bills for exact amounts'),
         ),
       ]),
       _section('Memory', [
