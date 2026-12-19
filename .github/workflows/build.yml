@@ -119,11 +119,13 @@ jobs:
           python -m pip install -r ../desktop/requirements.txt pytest uvicorn starlette python-multipart
         env:
           PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      - name: Odie device route tests
+        run: cd relay && node --test test/*.mjs
       - name: End-to-end test (local relay, desktop connector, simulated phone)
         run: |
           cd relay
           echo 'REGISTRATION_KEY="test-register-key"' > .dev.vars
-          npx wrangler dev --port 8787 --ip 127.0.0.1 > /tmp/wrangler.log 2>&1 &
+          npx wrangler dev --local --port 8787 --ip 127.0.0.1 > /tmp/wrangler.log 2>&1 &
           for i in $(seq 1 90); do curl -sf http://127.0.0.1:8787/health && break; sleep 1; done
           curl -sf http://127.0.0.1:8787/health || { cat /tmp/wrangler.log; exit 1; }
           cd ..
@@ -165,12 +167,29 @@ jobs:
           name: odysseus-github-mcp-exe
           path: odysseus-kit/github_mcp/dist/odysseus-github-mcp.exe
 
+  firmware:
+    name: Odie device firmware (ESP32-S3)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.5
+          target: esp32s3
+          path: firmware
+          command: idf.py build && idf.py merge-bin -o odie-firmware.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Odie-firmware
+          path: firmware/build/odie-firmware.bin
+
   release:
     name: Publish release
     # Every successful build on main updates the "Latest build" release;
     # pushing a v* tag also makes a numbered release.
     if: github.event_name == 'push'
-    needs: [desktop, phone, github-connector]
+    needs: [desktop, phone, github-connector, firmware]
     runs-on: ubuntu-latest
     steps:
       # A re-run of an older build must never replace newer downloads.
@@ -197,7 +216,9 @@ jobs:
             - **OdysseusDesktop.exe**: Windows app (run it; no install needed)
             - **app-release.apk**: Odie for Android (uninstall the previous Odie first)
             - **odysseus-github-mcp.exe**: GitHub connector for Odysseus (see odysseus-kit/README.md)
+            - **odie-firmware.bin**: Odie round-screen firmware (see firmware/README.md). Built without Wi-Fi or token, so build your own copy to flash.
           files: |
             OdysseusDesktop-exe/OdysseusDesktop.exe
             Odie-apk/app-release.apk
             odysseus-github-mcp-exe/odysseus-github-mcp.exe
+            Odie-firmware/odie-firmware.bin

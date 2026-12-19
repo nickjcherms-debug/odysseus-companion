@@ -10,4 +10,9 @@ class_name = "Room"
 tag = "v1"
 new_sqlite_classes = ["Room"]
 
+[ai]
+binding = "AI"
+
 # Set the registration key once with:  npx wrangler secret put REGISTRATION_KEY
+# For the Odie device (/odie/talk):    npx wrangler secret put ANTHROPIC_API_KEY
+#                                      npx wrangler secret put ODIE_DEVICE_TOKEN
