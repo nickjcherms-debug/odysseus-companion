@@ -46,3 +46,5 @@ dialog{background:var(--card);color:var(--text);border:1px solid var(--line2);bo
 dialog::backdrop{background:rgba(0,0,0,.6)}
 #qr-img{display:block;margin:12px auto;background:#fff;border-radius:8px}
 .events{list-style:none;margin:0;padding:10px 12px;border-radius:10px;background:var(--panel);font:12px/1.6 Consolas,monospace;color:#C3CCDA;max-height:260px;overflow:auto}
+textarea,select{padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--text);font:inherit}
+select{min-height:40px}input[type=range]{accent-color:var(--accent)}input[type=radio]{width:20px;height:20px;accent-color:var(--accent)}

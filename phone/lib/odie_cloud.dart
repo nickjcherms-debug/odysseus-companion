@@ -1,0 +1,123 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+
+class OdieCloudException implements Exception {
+  OdieCloudException(this.message, {this.status});
+  final String message;
+  final int? status;
+  @override
+  String toString() => message;
+}
+
+/// Your Odie account on the Cloudflare Worker: Google sign-in, the brain, settings,
+/// tools, usage and linked devices. Works without the PC.
+class OdieCloud {
+  OdieCloud({http.Client? client}) : _http = client ?? http.Client();
+
+  static const voices = ['luna', 'asteria', 'athena', 'hera', 'stella', 'orion', 'arcas', 'perseus', 'angus', 'orpheus', 'helios', 'zeus'];
+  final _secure = const FlutterSecureStorage();
+  final http.Client _http;
+  String url = '';
+  String _token = '';
+  String email = '';
+  bool signingIn = false;
+
+  bool get signedIn => _token.isNotEmpty;
+
+  Future<void> load() async {
+    url = await _secure.read(key: 'odie_url') ?? '';
+    _token = await _secure.read(key: 'odie_token') ?? '';
+    email = await _secure.read(key: 'odie_email') ?? '';
+  }
+
+  Future<void> setUrl(String value) async {
+    url = value.trim().replaceAll(RegExp(r'/+$'), '');
+    await _secure.write(key: 'odie_url', value: url);
+  }
+
+  Future<void> signOut() async {
+    _token = '';
+    email = '';
+    await _secure.delete(key: 'odie_token');
+    await _secure.delete(key: 'odie_email');
+  }
+
+  /// Opens Google sign-in in the browser and waits for it to finish there.
+  /// Only this app holds the secret that collects the result.
+  Future<void> signIn() async {
+    if (!url.startsWith('https://')) throw OdieCloudException('Enter your Odie Worker address (https://…) first.');
+    final rnd = Random.secure();
+    final verifier = base64Url.encode(List.generate(48, (_) => rnd.nextInt(256))).replaceAll('=', '');
+    final challenge = _hex((await Sha256().hash(utf8.encode(verifier))).bytes);
+    final start = Uri.parse('$url/auth/google/start').replace(queryParameters: {'challenge': challenge, 'name': 'Phone'});
+    if (!await launchUrl(start, mode: LaunchMode.externalApplication)) {
+      throw OdieCloudException("Couldn't open the browser.");
+    }
+    signingIn = true;
+    try {
+      for (var i = 0; i < 200; i++) {
+        await Future.delayed(const Duration(seconds: 3));
+        final r = await _send('POST', '/auth/token', body: {'verifier': verifier}, auth: false);
+        if (r is Map && r['token'] != null) {
+          _token = '${r['token']}';
+          email = '${r['email'] ?? ''}';
+          await _secure.write(key: 'odie_token', value: _token);
+          await _secure.write(key: 'odie_email', value: email);
+          return;
+        }
+      }
+      throw OdieCloudException('Sign-in timed out. Try again.');
+    } finally {
+      signingIn = false;
+    }
+  }
+
+  static String _hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+
+  Future<dynamic> _send(String method, String path, {Object? body, bool auth = true}) async {
+    final req = http.Request(method, Uri.parse('$url$path'))
+      ..headers['Content-Type'] = 'application/json'
+      ..headers['Accept'] = 'application/json';
+    if (auth) req.headers['Authorization'] = 'Bearer $_token';
+    if (body != null) req.body = jsonEncode(body);
+    final http.Response r;
+    try {
+      r = await http.Response.fromStream(await _http.send(req).timeout(const Duration(seconds: 40)));
+    } on TimeoutException {
+      throw OdieCloudException('Odie took too long to answer.');
+    } catch (_) {
+      throw OdieCloudException("Can't reach Odie. Check your connection.");
+    }
+    dynamic data;
+    try {
+      data = jsonDecode(utf8.decode(r.bodyBytes));
+    } catch (_) {}
+    if (r.statusCode == 401 && auth) {
+      await signOut();
+      throw OdieCloudException('Odie signed this phone out. Sign in again.', status: 401);
+    }
+    if (r.statusCode >= 400) {
+      throw OdieCloudException(data is Map && data['error'] != null ? '${data['error']}' : 'Odie answered with error ${r.statusCode}.',
+          status: r.statusCode);
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> me() async => Map<String, dynamic>.from(await _send('GET', '/api/me'));
+  Future<Map<String, dynamic>> ask(String text) async => Map<String, dynamic>.from(await _send('POST', '/odie/ask', body: {'text': text}));
+  Future<Map<String, dynamic>> settings() async => Map<String, dynamic>.from(await _send('GET', '/api/settings'));
+  Future<Map<String, dynamic>> saveSettings(Map<String, dynamic> s) async => Map<String, dynamic>.from(await _send('PUT', '/api/settings', body: s));
+  Future<List<dynamic>> tools() async => List<dynamic>.from(await _send('GET', '/api/tools'));
+  Future<void> saveTool(Map<String, dynamic> t) => _send('PUT', '/api/tools', body: t);
+  Future<void> deleteTool(String id) => _send('DELETE', '/api/tools/${Uri.encodeComponent(id)}');
+  Future<Map<String, dynamic>> usage() async => Map<String, dynamic>.from(await _send('GET', '/api/usage'));
+  Future<List<dynamic>> devices() async => List<dynamic>.from(await _send('GET', '/api/devices'));
+  Future<void> removeDevice(String id) => _send('DELETE', '/api/devices/${Uri.encodeComponent(id)}');
+  Future<void> linkDevice(String code) => _send('POST', '/link/approve', body: {'code': code, 'name': 'Odie round screen'});
+}

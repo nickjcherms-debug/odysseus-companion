@@ -4,3 +4,5 @@ Pillow>=10.0
 websockets>=13
 cryptography>=42
 qrcode>=7.4
+esptool>=5.0
+pyserial>=3.5
