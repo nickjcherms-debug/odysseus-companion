@@ -59,6 +59,8 @@ class AppState extends ChangeNotifier {
   bool handsFree = false;  // after a spoken question, listen again once Odie finishes speaking
   bool simpleMode = false;  // bigger text, just the Odie and Settings tabs
   VoidCallback? listenAgain;  // set by the Odie screen while it's showing
+  List<dynamic> needsYou = [];  // actions Odie proposed that wait for an Approve tap
+  String sharedText = '';  // text from Android's share menu, waiting in the chat box
   String? sessionId;
   String? modelLabel;
   String? _endpointId;
@@ -172,6 +174,7 @@ class AppState extends ChangeNotifier {
         await cloud.me();
         link = Link.online;
         linkDetail = '';
+        needsYou = await cloud.approvals().catchError((_) => needsYou);  // never marks the link down
       } on OdieCloudException catch (e) {
         link = e.status == 401 ? Link.signInProblem : Link.offline;
         linkDetail = e.message;
@@ -261,6 +264,7 @@ class AppState extends ChangeNotifier {
         final r = await cloud.ask(outgoing);
         reply = '${r['text'] ?? ''}';
         tag = brainTag(r);
+        needsYou = await cloud.approvals().catchError((_) => needsYou);
       } else {
         try {
           reply = await api!.chat(await _ensureSession(), outgoing);
@@ -290,6 +294,24 @@ class AppState extends ChangeNotifier {
       await voice.speak(reply);  // returns when Odie has finished speaking
       if (spoken && handsFree) listenAgain?.call();
     }
+  }
+
+  /// Approve or deny one item in the Needs you list. Returns what happened, to show the person.
+  Future<String> decide(String id, bool approve) async {
+    try {
+      final msg = await cloud.decide(id, approve);
+      return msg;
+    } on OdieCloudException catch (e) {
+      return e.message;
+    } finally {
+      needsYou = await cloud.approvals().catchError((_) => needsYou);
+      notifyListeners();
+    }
+  }
+
+  void shareIntoChat(String text) {
+    sharedText = text;
+    notifyListeners();
   }
 
   Future<void> setHandsFree(bool v) async {

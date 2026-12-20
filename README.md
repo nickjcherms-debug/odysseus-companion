@@ -78,6 +78,21 @@ against their limit. Only you can change AI keys, tools, the round device and th
 emergency stop pauses everyone. Removing someone deletes their Odie data on the Worker and signs
 them out.
 
+### Needs you
+
+Odie can draft an email or plan a calendar event, but it never sends mail or changes your
+calendar on its own. When it wants to, the request waits in **Needs you** on the phone app's
+home screen ("Send the email "Game night" to sam@example.com", with the subject and recipient
+read from Gmail itself). Nothing happens until you tap **Approve**, and each tap does it once.
+Deny or leave it, and it's gone after a week. The round device can ask, but only an app can
+approve.
+
+### Ask Odie from other apps
+
+Share text or a link to **Ask Odie** from Android's share menu, or select text anywhere and
+choose **Ask Odie**. It lands in the chat box for your question. In simple mode Odie answers
+about it right away.
+
 ### Accessibility
 
 - **Phone:** Settings, then Accessibility. **Simple mode** makes text a quarter bigger on top of
@@ -225,8 +240,9 @@ flutter test && flutter build apk --release
 
 ## Not built yet
 
-- The custom chat design (the Chat tab opens Odysseus's own chat for now)
-- Desktop quick launcher and desktop companion window
-- Pushing Odysseus notifications to the phone through the relay
-- Round-screen settings in the phone app, and test-before-push for the round-screen firmware and the APK
-
+- A desktop quick launcher and a small always-on-top Odie window on the PC
+- Pushing Odysseus notifications to the phone
+- An Android home-screen widget for push-to-talk
+- The round device talking straight to the PC at home, without the Worker in between
+- The custom "Hey Odie" wake word (waiting on Espressif; see [docs/hey-odie-wake-word.md](docs/hey-odie-wake-word.md))
+- Approving the Needs you list from the desktop app (for now it's in the phone app)

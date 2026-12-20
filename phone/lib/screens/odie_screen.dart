@@ -130,6 +130,21 @@ class _OdieScreenState extends State<OdieScreen> {
                     ),
                   ),
                 ),
+              if (appState.needsYou.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Material(
+                    color: panel,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: accent, width: 2)),
+                    child: ListTile(
+                      leading: const Icon(Icons.pan_tool_alt_outlined, color: accent),
+                      title: Text('Needs you (${appState.needsYou.length})'),
+                      subtitle: const Text('Odie is waiting for your OK'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => showModalBottomSheet(context: context, showDragHandle: true, builder: (_) => const NeedsYouSheet()),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 8),
               OdieCharacter(face: face, size: 210),
               const SizedBox(height: 8),
@@ -185,5 +200,54 @@ class _OdieScreenState extends State<OdieScreen> {
   static String _ago(DateTime t) {
     final m = DateTime.now().difference(t).inMinutes;
     return m < 1 ? 'just now' : m < 60 ? '$m min ago' : m < 1440 ? '${m ~/ 60} h ago' : '${m ~/ 1440} d ago';
+  }
+}
+
+/// Actions Odie proposed (send an email, add an event). Nothing happens without Approve.
+class NeedsYouSheet extends StatelessWidget {
+  const NeedsYouSheet({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: appState,
+        builder: (context, _) {
+          final items = appState.needsYou;
+          if (items.isEmpty) {
+            return const Padding(padding: EdgeInsets.all(24), child: Text('All done. Nothing is waiting for you.'));
+          }
+          return ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            children: [
+              for (final a in items)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${a['summary']}', style: const TextStyle(fontSize: 16, height: 1.35)),
+                      const SizedBox(height: 10),
+                      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                        TextButton(
+                          onPressed: () => _decide(context, '${a['id']}', false),
+                          child: Text('Deny', semanticsLabel: 'Deny: ${a['summary']}'),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: () => _decide(context, '${a['id']}', true),
+                          child: Text('Approve', semanticsLabel: 'Approve: ${a['summary']}'),
+                        ),
+                      ]),
+                    ]),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+
+  Future<void> _decide(BuildContext context, String id, bool approve) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final msg = await appState.decide(id, approve);
+    messenger.showSnackBar(SnackBar(content: Text(msg)));
   }
 }

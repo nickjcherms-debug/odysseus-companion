@@ -18,6 +18,8 @@
 //   POST /odie/ask {text}       -> {face, text, brain}     (phone chat without the PC)
 //   GET  /account/pc  (WebSocket, desktop app)            lets the Worker use Odysseus as the brain
 //   GET  /api/memory, DELETE /api/memory/<id>, POST /api/memory/sync
+//   GET  /api/approvals, POST /api/approvals/<id> {approve}   the Needs you list: sending a draft or adding
+//        an event that Odie proposed happens only when the person taps Approve in an app
 //
 // Family (owner only): GET /api/members, PUT /api/members {email, name, cap_usd, paused},
 //   DELETE /api/members/<id>. Members sign in with their own Google account and get their own
@@ -38,7 +40,7 @@
 import {
   DEFAULT_SETTINGS, OLD_DEFAULT_RATES, systemPrompt, memoryPrompt, wavHeader, splitFace, costUsd, cleanSettings, cleanTool, jwtPayload,
   extractMemories, cosine, renderMemoryFile, parseMemoryFile, diffMemories,
-  CODE_TOOLS, CODE_TOOL_GUIDE, cleanText, clampInt, gmailRaw,
+  CODE_TOOLS, CODE_TOOL_GUIDE, cleanText, clampInt, gmailRaw, cleanEvent,
 } from "./odie.js";
 import { matchRule, sayTime, sayDate, sayCard } from "./rules.js";
 
@@ -140,6 +142,11 @@ export class Account {
         await this.store.put("settings", s);
         if (!member && s.paused !== before.paused) await this.pushPolicies();
         return json(await this.settings());
+      }
+      if (p === "/api/approvals" && request.method === "GET") return app ? json(await this.approvals()) : json({ error: "Apps only" }, 403);
+      if (p.startsWith("/api/approvals/") && request.method === "POST") {
+        if (!app) return json({ error: "Approve from the phone or desktop app" }, 403);
+        return await this.decide(p.slice(15), (await request.json()).approve === true);
       }
       if (p === "/api/members" && request.method === "GET") return json(await this.memberReport());
       if (p === "/api/members" && request.method === "PUT") return await this.saveMember(await request.json());
@@ -598,7 +605,53 @@ export class Account {
         const d = await google("POST", "/gmail/v1/users/me/drafts", { message: { raw: gmailRaw(to, subject, body) } });
         return { saved: true, draft_id: d?.id };
       },
+      // The person reads a summary built from Gmail itself, not from what the model says the draft is.
+      askToSend: async ({ draft_id } = {}) => {
+        const id = cleanText(draft_id, 100);
+        if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("not a draft id");
+        const d = await google("GET", `/gmail/v1/users/me/drafts/${id}?format=metadata`);
+        if (!d) throw new Error("no such draft");
+        const h = Object.fromEntries((d.message?.payload?.headers || []).map((x) => [x.name.toLowerCase(), x.value]));
+        return this.propose({ kind: "send", draft_id: id, summary: `Send the email "${h.subject || "(no subject)"}" to ${h.to || "?"}` });
+      },
+      askToAddEvent: async (input = {}) => {
+        const event = cleanEvent(input);
+        const { timezone } = await this.settings();
+        const when = new Date(event.start.dateTime);
+        return this.propose({ kind: "event", event,
+          summary: `Add "${event.summary}" to your calendar on ${sayDate(when, timezone)} at ${sayTime(when, timezone)}` });
+      },
     };
+  }
+
+  // ---- the Needs you list -----------------------------------------------------------
+  async approvals() {
+    const week = Date.now() - 7 * 86400_000;
+    return ((await this.store.get("approvals")) || []).filter((a) => a.created > week);
+  }
+
+  async propose(item) {
+    const list = await this.approvals();
+    if (list.length >= 20) throw new Error("the Needs you list is full; ask the owner to clear it first");
+    const a = { id: randomHex(8), created: Date.now(), ...item };
+    await this.store.put("approvals", [...list, a]);
+    return { waiting_for_approval: true, where: "the Needs you list in the phone app" };
+  }
+
+  async decide(id, approve) {
+    const list = await this.approvals();
+    const a = list.find((x) => x.id === id);
+    if (!a) return json({ error: "That request has already been handled or expired" }, 404);
+    await this.store.put("approvals", list.filter((x) => x.id !== id));  // one tap, one action, even on a retry
+    if (!approve) return json({ ok: true, message: "Cancelled" });
+    try {
+      if (!(await this.googleToken())) throw new Error("Google isn't linked");
+      if (a.kind === "send") await this.drive("POST", "/gmail/v1/users/me/drafts/send", { body: JSON.stringify({ id: a.draft_id }), type: "application/json" });
+      if (a.kind === "event") await this.drive("POST", "/calendar/v3/calendars/primary/events", { body: JSON.stringify(a.event), type: "application/json" });
+    } catch (e) {
+      return json({ error: `Couldn't do it: ${e.message}` }, 502);
+    }
+    return json({ ok: true, message: a.kind === "send" ? "Sent" : "Added to your calendar" });
   }
 
   async small(system, messages) {
