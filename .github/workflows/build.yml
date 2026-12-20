@@ -132,18 +132,6 @@ jobs:
           curl -sf http://127.0.0.1:8787/health || { cat /tmp/wrangler.log; exit 1; }
           cd ..
           ODIE_TEST_RELAY=http://127.0.0.1:8787 python -m pytest -q desktop/tests/test_relay.py
-      - name: Deploy to Cloudflare (only if you've added the Cloudflare secrets)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        working-directory: relay
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "No CLOUDFLARE_API_TOKEN secret, so the relay isn't deployed from here."
-            exit 0
-          fi
-          npx wrangler deploy
 
   github-connector:
     name: GitHub connector for Odysseus (.exe)

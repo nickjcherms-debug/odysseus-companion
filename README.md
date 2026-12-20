@@ -82,8 +82,8 @@ checks it every 6 hours:
   flashing the device, then swaps in the new exe and restarts. Odysseus keeps running.
 - **Phone app:** the home screen shows "Odie build N is ready"; tap it, then tap Install when
   Android asks. Android doesn't let apps install themselves without that tap.
-- **Worker:** the CI deploys it on every push to `main` once the repository has the
-  `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets.
+- **Worker:** Cloudflare Workers Builds (connected to this repo) deploys `relay/` on every
+  push to `main`.
 
 ### Voice speed
 
@@ -164,7 +164,7 @@ npx wrangler deploy                       # prints your relay address, e.g. http
 npx wrangler secret put REGISTRATION_KEY  # type a long random phrase and keep it somewhere safe
 ```
 
-To have GitHub redeploy it on every push instead, add the repository secrets `CLOUDFLARE_API_TOKEN` (a token with the "Edit Cloudflare Workers" template) and `CLOUDFLARE_ACCOUNT_ID`.
+To have it redeploy on every push, connect this repository to the Worker in the Cloudflare dashboard (Workers Builds, root directory `relay`).
 
 **Connect the PC and pair a phone**
 1. Desktop app → **Phone** → paste the relay address and the registration key, tick **Keep this PC connected**, and save. The status should change to **Connected**.
