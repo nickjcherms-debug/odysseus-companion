@@ -46,9 +46,12 @@ export default {
     if (url.pathname === "/" || url.pathname === "/health") {
       return new Response("odie relay ok\n", { headers: { "content-type": "text/plain" } });
     }
-    // Odie account: Google sign-in, device linking, settings, and the brain. One owner, one object.
+    // Odie accounts: the owner's object holds sign-in, device linking and the family list; each
+    // family member has their own object (private memory, own limit). A member's tokens start with
+    // their member id, so the token alone says which object to use.
     if (/^\/(auth|link|api|odie|account)\//.test(url.pathname)) {
-      return env.ACCOUNTS.get(env.ACCOUNTS.idFromName("owner")).fetch(request);
+      const m = bearer(request).match(/^([a-f0-9]{16})\./);
+      return env.ACCOUNTS.get(env.ACCOUNTS.idFromName(m ? "member:" + m[1] : "owner")).fetch(request);
     }
     const m = url.pathname.match(/^\/(pc|phone)\/([^/]+)$/);
     if (!m || !ROOM_RE.test(m[2])) return new Response("Not found", { status: 404 });

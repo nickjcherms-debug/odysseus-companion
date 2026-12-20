@@ -227,6 +227,20 @@ class Api:
         self._guard()
         return self._odie("DELETE", "/api/devices/" + urllib.parse.quote(str(dev_id), safe=""), done="Removed")
 
+    # Family: each invited adult signs in with their own Google account on their own phone
+    def family_load(self):
+        self._guard()
+        return self._odie("GET", "/api/members", done=None)
+
+    def family_save(self, values: dict):
+        self._guard()
+        return self._odie("PUT", "/api/members", values, done="Saved. They can sign in with Google in the Odie phone app now.")
+
+    def family_remove(self, member_id: str):
+        self._guard()
+        return self._odie("DELETE", "/api/members/" + urllib.parse.quote(str(member_id), safe=""),
+                          done="Removed. Their Odie memory here is deleted and they're signed out.")
+
     def odie_memory(self):
         self._guard()
         return self._odie("GET", "/api/memory", done=None)

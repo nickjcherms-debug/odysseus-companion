@@ -16,6 +16,7 @@
     <button class="nav" id="nav-chat">Chat</button>
     <button class="nav" data-page="odie">Odie</button>
     <button class="nav" data-page="ai">AI accounts</button>
+    <button class="nav" data-page="family">Family</button>
     <button class="nav" data-page="tools">Tools</button>
     <button class="nav" data-page="usage">Usage</button>
     <button class="nav" data-page="device">Round device</button>
@@ -108,6 +109,20 @@
           <ul id="od-devices" class="devices"></ul>
         </div>
       </div>
+    </section>
+
+    <!-- FAMILY -->
+    <section class="page" id="page-family" hidden aria-labelledby="family-title">
+      <header class="page-head"><div><h1 id="family-title">Family</h1>
+        <p class="muted">Invite the adults in your house. Each person signs in to the Odie phone app with their own Google account and gets a private Odie: their own chat and memory (kept in their own Google Drive), and a monthly limit you set here. They use this PC's AI when it's on, and Claude through Cloudflare when it's off. Only you can change AI keys, tools, the round device and these settings.</p></div></header>
+      <div class="card form">
+        <h2>Invite someone</h2>
+        <label class="field" for="fm-email">Their Google email <input id="fm-email" type="email" autocomplete="off" placeholder="name@gmail.com"></label>
+        <label class="field" for="fm-name">Name Odie calls them <input id="fm-name" maxlength="40" placeholder="Sam"></label>
+        <label class="field" for="fm-cap">Monthly limit (US$) <input id="fm-cap" type="number" min="0" max="100" step="1" value="5"></label>
+        <button class="btn primary" id="fm-add">Invite</button>
+      </div>
+      <div id="fm-list" aria-live="polite"></div>
     </section>
 
     <!-- AI ACCOUNTS -->
