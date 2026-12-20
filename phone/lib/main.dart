@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app_state.dart';
 import 'screens/chat_screen.dart';
@@ -87,6 +88,29 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _takeShared();
+  }
+
+  // Text shared to Odie from another app: it waits in the chat box for your question.
+  // In simple mode (no Chat tab) Odie answers about it right away.
+  Future<void> _takeShared() async {
+    String? text;
+    try {
+      text = await const MethodChannel('odie/share').invokeMethod<String>('takeShared');
+    } on MissingPluginException {
+      return;  // tests and non-Android builds
+    } on PlatformException {
+      return;
+    }
+    if (text == null || text.trim().isEmpty || !mounted) return;
+    final shared = text.trim();
+    if (appState.simpleMode) {
+      setState(() => tab = 0);
+      appState.send('Tell me about this: $shared');
+    } else {
+      setState(() => tab = 1);
+      appState.shareIntoChat(shared);
+    }
   }
 
   @override
@@ -100,6 +124,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (s == AppLifecycleState.resumed) {
       appState.pet.tick();
       appState.refreshLink();
+      _takeShared();
     }
   }
 

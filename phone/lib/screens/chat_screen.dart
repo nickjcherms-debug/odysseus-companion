@@ -28,6 +28,11 @@ class _ChatScreenState extends State<ChatScreen> {
     return ListenableBuilder(
       listenable: appState,
       builder: (context, _) {
+        if (appState.sharedText.isNotEmpty) {  // shared from another app: ready for your question
+          _text.text = 'About this: ${appState.sharedText}\n\n';
+          _text.selection = TextSelection.collapsed(offset: _text.text.length);
+          appState.sharedText = '';
+        }
         final msgs = appState.messages;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);

@@ -198,13 +198,39 @@ export const CODE_TOOLS = {
       required: ["to", "subject", "body"],
     },
   },
+  askToSend: {
+    description: "Ask the owner to approve sending a Gmail draft you saved (its draft_id). It waits in the Needs you list on their phone and is sent only if they tap Approve.",
+    inputSchema: { type: "object", properties: { draft_id: { type: "string" } }, required: ["draft_id"] },
+  },
+  askToAddEvent: {
+    description: "Ask the owner to approve adding an event to their Google Calendar. start and end are ISO 8601 date-times with a UTC offset. It waits in the Needs you list on their phone and is added only if they tap Approve.",
+    inputSchema: {
+      type: "object",
+      properties: { title: { type: "string" }, start: { type: "string" }, end: { type: "string" }, location: { type: "string" } },
+      required: ["title", "start", "end"],
+    },
+  },
 };
 
 export const CODE_TOOL_GUIDE = "Run JavaScript to use your tools: the owner's calendar, Gmail, your memories and Magic cards. "
   + "Write one async arrow function that calls the tools below as codemode.<name>(input), chains everything the question "
   + "needs in a single script, and returns only what you need for your answer. The script has no internet access except "
-  + "through these tools. Use it only when the question needs one of them. You can draft emails but never send them: "
-  + "say you saved a draft.";
+  + "through these tools. Use it only when the question needs one of them. You can never send email or change the calendar yourself: "
+  + "save a draft, then use askToSend, or use askToAddEvent, and say it's waiting for their OK in the Needs you list on their phone.";
+
+// An event the model proposed, checked before it waits for approval. Returns the Google Calendar body.
+export function cleanEvent({ title, start, end, location } = {}, now = Date.now()) {
+  const s = Date.parse(start), e = Date.parse(end);
+  if (!/[zZ]|[+-]\d\d:?\d\d$/.test(String(start)) || !/[zZ]|[+-]\d\d:?\d\d$/.test(String(end))) throw new Error("start and end need a time zone offset");
+  if (!(e > s)) throw new Error("the event must end after it starts");
+  if (s < now - 86400_000 || s > now + 400 * 86400_000 || e - s > 14 * 86400_000) throw new Error("that date is out of range");
+  return {
+    summary: cleanText(title, 200).replace(/[\r\n]+/g, " "),
+    start: { dateTime: new Date(s).toISOString() },
+    end: { dateTime: new Date(e).toISOString() },
+    ...(location ? { location: cleanText(location, 200).replace(/[\r\n]+/g, " ") } : {}),
+  };
+}
 
 // Model-written code chose these values, so each is checked before it reaches Google.
 export function cleanText(v, max) {

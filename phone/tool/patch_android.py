@@ -68,13 +68,35 @@ import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {{
+    // "Ask Odie" from Android's share menu or the text-selection menu: the app takes the text once.
+    override fun onNewIntent(intent: Intent) {{
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }}
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "odie/share")
+            .setMethodCallHandler {{ call, result ->
+                if (call.method != "takeShared") {{
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }}
+                val i = intent
+                val text = when (i?.action) {{
+                    Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)
+                    Intent.ACTION_PROCESS_TEXT -> i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+                    else -> null
+                }}
+                setIntent(Intent(Intent.ACTION_MAIN))  // hand it over only once
+                result.success(text)
+            }}
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "odie/code_scanner")
             .setMethodCallHandler {{ call, result ->
                 if (call.method != "scan") {{
@@ -218,3 +240,22 @@ if "android.intent.action.VIEW" not in manifest.read_text(encoding="utf-8") or '
     m = m.replace("<queries>\n", '<queries>\n        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>\n', 1)
     manifest.write_text(m, encoding="utf-8")
 print("Release signing hooked up")
+
+# "Ask Odie": receive text from Android's share menu and the text-selection menu.
+SHARE = """        <intent-filter android:label="Ask Odie">
+            <action android:name="android.intent.action.SEND" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:mimeType="text/plain" />
+        </intent-filter>
+        <intent-filter android:label="Ask Odie">
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:mimeType="text/plain" />
+        </intent-filter>
+"""
+m = manifest.read_text(encoding="utf-8")
+if 'android:label="Ask Odie"' not in m:
+    start = m.index('android:name=".MainActivity"')
+    end = m.index("</activity>", start)
+    manifest.write_text(m[:end] + SHARE + "        " + m[end:], encoding="utf-8")
+    print("Added Ask Odie share targets to", manifest)
