@@ -38,6 +38,7 @@
 import {
   DEFAULT_SETTINGS, OLD_DEFAULT_RATES, systemPrompt, memoryPrompt, wavHeader, splitFace, costUsd, cleanSettings, cleanTool, jwtPayload,
   extractMemories, cosine, renderMemoryFile, parseMemoryFile, diffMemories,
+  CODE_TOOLS, CODE_TOOL_GUIDE, cleanText, clampInt, gmailRaw,
 } from "./odie.js";
 import { matchRule, sayTime, sayDate, sayCard } from "./rules.js";
 
@@ -52,6 +53,23 @@ const MAX_PCM = 16000 * 2 * 20;
 const PC_WAIT_MS = 30_000;       // phone chat: the phone waits patiently
 const PC_WAIT_VOICE_MS = 10_000;  // round device: leaves time for the fallback and speech before it gives up at 45 s
 const VOICE_MAX_TOKENS = 150;     // spoken replies are a sentence or two; fewer tokens, sooner speech
+const CODE_MAX_TOKENS = 800;      // room for a run_code script; spoken answers still stop at a sentence or two
+const CODE_ROUNDS = 2;            // run_code scripts per question before Claude must answer
+const CODE_TIMEOUT_MS = 10_000;   // per script; the round device gives up at 45 s
+// Code Mode (Cloudflare's @cloudflare/codemode): one tool instead of many. Claude writes a script that
+// chains the tools, and it runs in a sandboxed Dynamic Worker with no internet of its own.
+// Loaded on first use: the package needs the Workers runtime, and the Node tests load this file.
+let codemode;
+async function loadCodemode() {
+  if (codemode) return codemode;
+  const lib = await import("@cloudflare/codemode");
+  const tool = {
+    name: "run_code",
+    description: CODE_TOOL_GUIDE + "\n\n" + lib.generateTypesFromJsonSchema(CODE_TOOLS),
+    input_schema: { type: "object", properties: { code: { type: "string" } }, required: ["code"] },
+  };
+  return (codemode = { lib, tool });
+}
 const HISTORY = 12;  // messages of recent conversation Claude sees
 const SUMMARIZE_AT = 12;  // older messages are summarized into memory in batches this size
 const RECALL = 6;  // memories given to the brain with each question
@@ -496,20 +514,91 @@ export class Account {
     return cost === undefined ? { ...out, brain } : { ...out, brain, cost_usd: cost };
   }
 
+  // With a Worker Loader bound, Claude gets the single run_code tool (Code Mode); without one it just talks.
   async claude(s, system, messages, maxTokens = 300) {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": this.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: s.model, max_tokens: maxTokens, system, messages }),
-    });
-    if (!r.ok) throw new Error(`Claude ${r.status}: ${(await r.text()).slice(0, 200)}`);
-    const data = await r.json();
-    const u = data.usage || {};
-    await this.addUsage({
-      claude_in: u.input_tokens || 0, claude_out: u.output_tokens || 0,
-      claude_cache_read: u.cache_read_input_tokens || 0, claude_cache_write: u.cache_creation_input_tokens || 0, requests: 1,
-    });
-    return data.content.filter((c) => c.type === "text").map((c) => c.text).join(" ");
+    const tools = this.env.LOADER ? [(await loadCodemode()).tool] : null;
+    const convo = [...messages];
+    for (let round = 0; ; round++) {
+      const body = { model: s.model, max_tokens: tools ? Math.max(maxTokens, CODE_MAX_TOKENS) : maxTokens, system, messages: convo };
+      if (tools) Object.assign(body, { tools }, round >= CODE_ROUNDS ? { tool_choice: { type: "none" } } : {});
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": this.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`Claude ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      const data = await r.json();
+      const u = data.usage || {};
+      await this.addUsage({
+        claude_in: u.input_tokens || 0, claude_out: u.output_tokens || 0,
+        claude_cache_read: u.cache_read_input_tokens || 0, claude_cache_write: u.cache_creation_input_tokens || 0,
+        requests: round ? 0 : 1, code_runs: round ? 1 : 0,
+      });
+      const text = data.content.filter((c) => c.type === "text").map((c) => c.text).join(" ").trim();
+      const calls = data.content.filter((c) => c.type === "tool_use");
+      if (data.stop_reason !== "tool_use" || !calls.length || round >= CODE_ROUNDS) {
+        return text || "[confused] That got away from me. Try asking a simpler way.";
+      }
+      convo.push({ role: "assistant", content: data.content });
+      convo.push({ role: "user", content: await Promise.all(calls.map((c) => this.runCode(c))) });
+    }
+  }
+
+  async runCode(call) {
+    try {
+      const { lib } = await loadCodemode();
+      const executor = new lib.DynamicWorkerExecutor({ loader: this.env.LOADER, timeout: CODE_TIMEOUT_MS });
+      const out = await executor.execute(lib.normalizeCode(String(call.input?.code || "")), this.codeTools());
+      const content = JSON.stringify(out.error ? { error: out.error, logs: out.logs } : { result: out.result, logs: out.logs }) ?? "null";
+      return { type: "tool_result", tool_use_id: call.id, content: content.slice(0, 8000), ...(out.error ? { is_error: true } : {}) };
+    } catch (e) {
+      console.error("run_code:", e.message);
+      return { type: "tool_result", tool_use_id: call.id, content: "run_code failed: " + e.message, is_error: true };
+    }
+  }
+
+  // The functions a run_code script can call (CODE_TOOLS in odie.js describes them to Claude).
+  codeTools() {
+    const google = async (method, path, body) => {
+      if (!(await this.googleToken())) throw new Error("Google isn't linked. Sign in again from the desktop app.");
+      return this.drive(method, path, body ? { body: JSON.stringify(body), type: "application/json" } : {});
+    };
+    return {
+      now: async () => {
+        const { timezone } = await this.settings();
+        const d = new Date();
+        return { iso: d.toISOString(), spoken: `${sayDate(d, timezone)}, ${sayTime(d, timezone)}`, timezone };
+      },
+      recall: async ({ query } = {}) => (await this.recall(cleanText(query, 300))).map((m) => m.text),
+      remember: async ({ fact } = {}) => (await this.remember("fact", cleanText(fact, 300)), "saved"),
+      card: async ({ name } = {}) => (await this.card(cleanText(name, 80))).text,
+      calendar: async ({ days } = {}) => {
+        const from = new Date();
+        const to = new Date(from.getTime() + clampInt(days, 1, 14, 1) * 86400_000);
+        const q = new URLSearchParams({
+          timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "25",
+        });
+        const r = await google("GET", "/calendar/v3/calendars/primary/events?" + q);
+        return (r?.items || []).map((e) => ({
+          summary: e.summary || "(no title)", start: e.start?.dateTime || e.start?.date, end: e.end?.dateTime || e.end?.date,
+          ...(e.location ? { location: e.location } : {}),
+        }));
+      },
+      gmailSearch: async ({ query, max } = {}) => {
+        const q = new URLSearchParams({ q: cleanText(query, 300), maxResults: String(clampInt(max, 1, 10, 5)) });
+        const list = await google("GET", "/gmail/v1/users/me/messages?" + q);
+        return Promise.all((list?.messages || []).map(async ({ id }) => {
+          const m = await google("GET", `/gmail/v1/users/me/messages/${id}?format=metadata`
+            + "&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date");
+          const h = Object.fromEntries((m?.payload?.headers || []).map((x) => [x.name.toLowerCase(), x.value]));
+          return { from: h.from, subject: h.subject, date: h.date, snippet: m?.snippet };
+        }));
+      },
+      gmailDraft: async ({ to, subject, body } = {}) => {
+        const d = await google("POST", "/gmail/v1/users/me/drafts", { message: { raw: gmailRaw(to, subject, body) } });
+        return { saved: true, draft_id: d?.id };
+      },
+    };
   }
 
   async small(system, messages) {
@@ -647,7 +736,7 @@ export class Account {
       body,
     });
     if (r.status === 404) return null;
-    if (!r.ok) throw new Error(`Google Drive ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    if (!r.ok) throw new Error(`Google ${r.status}: ${(await r.text()).slice(0, 200)}`);
     return path.includes("alt=media") ? r.text() : r.json();
   }
 

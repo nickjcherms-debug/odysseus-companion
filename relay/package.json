@@ -7,5 +7,8 @@
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "@cloudflare/codemode": "^0.5.10"
   }
 }

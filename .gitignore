@@ -12,5 +12,6 @@ phone/.flutter-plugins*
 phone/pubspec.lock
 phone/.metadata
 relay/node_modules/
+/node_modules/
 relay/.dev.vars
 relay/.wrangler/

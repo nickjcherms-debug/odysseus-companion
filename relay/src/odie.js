@@ -166,3 +166,65 @@ export function validTimeZone(tz) {
     return false;
   }
 }
+
+// ---- Code Mode: what Claude's run_code scripts can call, as codemode.<name>(input) --------
+export const CODE_TOOLS = {
+  now: { description: "Current date and time in the owner's time zone.", inputSchema: { type: "object", properties: {} } },
+  recall: {
+    description: "Search Odie's saved memories about the owner. Returns matching memory lines.",
+    inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+  },
+  remember: {
+    description: "Save one lasting fact about the owner.",
+    inputSchema: { type: "object", properties: { fact: { type: "string" } }, required: ["fact"] },
+  },
+  card: {
+    description: "Look up a Magic: The Gathering card by name. Returns a short spoken summary.",
+    inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+  },
+  calendar: {
+    description: "The owner's Google Calendar events from now through the next `days` days (1-14, default 1).",
+    inputSchema: { type: "object", properties: { days: { type: "integer" } } },
+  },
+  gmailSearch: {
+    description: "Search the owner's Gmail with Gmail search syntax (e.g. \"is:unread newer_than:1d\"). Returns up to `max` (1-10, default 5) messages: from, subject, date, snippet.",
+    inputSchema: { type: "object", properties: { query: { type: "string" }, max: { type: "integer" } }, required: ["query"] },
+  },
+  gmailDraft: {
+    description: "Save an email draft in the owner's Gmail. It is NOT sent; the owner sends it themselves.",
+    inputSchema: {
+      type: "object",
+      properties: { to: { type: "string" }, subject: { type: "string" }, body: { type: "string" } },
+      required: ["to", "subject", "body"],
+    },
+  },
+};
+
+export const CODE_TOOL_GUIDE = "Run JavaScript to use your tools: the owner's calendar, Gmail, your memories and Magic cards. "
+  + "Write one async arrow function that calls the tools below as codemode.<name>(input), chains everything the question "
+  + "needs in a single script, and returns only what you need for your answer. The script has no internet access except "
+  + "through these tools. Use it only when the question needs one of them. You can draft emails but never send them: "
+  + "say you saved a draft.";
+
+// Model-written code chose these values, so each is checked before it reaches Google.
+export function cleanText(v, max) {
+  const s = String(v ?? "").trim();
+  if (!s) throw new Error("empty input");
+  return s.slice(0, max);
+}
+
+export function clampInt(v, lo, hi, dflt) {
+  const n = Number.isInteger(v) ? v : dflt;
+  return Math.max(lo, Math.min(hi, n));
+}
+
+// RFC 822 message for a Gmail draft, base64url-encoded. Header values lose line breaks (no header injection).
+export function gmailRaw(to, subject, body) {
+  const addr = cleanText(to, 320).replace(/[\r\n]/g, "");
+  if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(addr)) throw new Error("not an email address: " + addr);
+  const b64 = (s) => { let bin = ""; for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b); return btoa(bin); };
+  const subj = cleanText(subject, 200).replace(/[\r\n]+/g, " ");
+  const msg = `To: ${addr}\r\nSubject: =?UTF-8?B?${b64(subj)}?=\r\nContent-Type: text/plain; charset=UTF-8\r\n`
+    + `Content-Transfer-Encoding: base64\r\n\r\n${b64(cleanText(body, 10000))}`;
+  return b64(msg).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}

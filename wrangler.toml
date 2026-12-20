@@ -23,6 +23,10 @@ new_sqlite_classes = ["Account"]
 [ai]
 binding = "AI"
 
+# Code Mode: runs the scripts Claude writes in sandboxed Dynamic Workers (needs the Workers Paid plan).
+[[worker_loaders]]
+binding = "LOADER"
+
 # Set the registration key once with:  npx wrangler secret put REGISTRATION_KEY
 # For Odie (sign-in, devices, brain):  npx wrangler secret put ANTHROPIC_API_KEY
 #                                      npx wrangler secret put GOOGLE_CLIENT_ID
