@@ -197,7 +197,10 @@ export class Account {
     if (!h.startsWith("Bearer ")) return null;
     const key = "tok:" + (await sha256Hex(h.slice(7).trim()));
     const entry = await this.store.get(key);
-    if (!entry) return null;
+    if (!entry) {
+      console.warn("auth: token not recognized", new URL(request.url).pathname);  // never the token itself
+      return null;
+    }
     if (Date.now() - (entry.seen || 0) > 3600_000) await this.store.put(key, { ...entry, seen: Date.now() });
     return entry;
   }

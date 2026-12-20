@@ -57,4 +57,19 @@ void main() {
     expect(cloud.url, defaultWorker);
     expect(cloud.signedIn, isFalse);
   });
+
+  test('one stray 401 does not sign the phone out; a real one does', () async {
+    FlutterSecureStorage.setMockInitialValues({'odie_url': 'https://o.test', 'odie_token': 'app_x', 'odie_email': 'me@example.com'});
+    var known = true;
+    final cloud = OdieCloud(client: MockClient((r) async {
+      if (r.url.path == '/api/me') return http.Response(known ? '{"email":"me@example.com"}' : '{"error":"Sign in again"}', known ? 200 : 401);
+      return http.Response('{"error":"Sign in again"}', 401);
+    }));
+    await cloud.load();
+    await expectLater(cloud.usage(), throwsA(isA<OdieCloudException>()));
+    expect(cloud.signedIn, isTrue, reason: '/api/me still knows this phone');
+    known = false;
+    await expectLater(cloud.usage(), throwsA(isA<OdieCloudException>()));
+    expect(cloud.signedIn, isFalse);
+  });
 }

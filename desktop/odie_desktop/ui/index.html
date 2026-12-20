@@ -148,7 +148,12 @@
         <button class="btn primary" id="ai-save">Save</button>
       </div>
       <div class="card"><h2>Local AI</h2><p class="muted" id="ai-local"></p>
-        <div class="row"><button class="btn primary" id="ai-link-ody" hidden>Link Odysseus</button></div></div>
+        <div class="row"><button class="btn primary" id="ai-link-ody" hidden>Link Odysseus</button></div>
+        <div id="ai-ody-pick" hidden>
+          <label class="field" for="ai-ody-model">Odysseus model Odie asks first <select id="ai-ody-model"></select></label>
+          <p class="muted small">Models on this PC are listed first. If one fails, Odie tries the next and remembers the one that answers.</p>
+          <button class="btn" id="ai-ody-save">Use this model</button>
+        </div></div>
       <div id="ai-cards"></div>
     </section>
 

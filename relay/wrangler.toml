@@ -30,3 +30,7 @@ binding = "LOADER"
 #                                      npx wrangler secret put GOOGLE_CLIENT_ID
 #                                      npx wrangler secret put GOOGLE_CLIENT_SECRET
 #                                      npx wrangler secret put ODIE_OWNER_EMAIL   (your Google address)
+
+# Workers Logs (free: 500 MB a day, kept up to 7 days): sign-in and timing problems show up in the dashboard.
+[observability]
+enabled = true

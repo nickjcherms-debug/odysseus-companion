@@ -36,6 +36,8 @@ class OdieAccount:
         self._bridge_thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self._ody_session = ""
+        self._ody_model = None
+        self._ody_failed = {}  # model -> when it last failed; skipped for 10 minutes
 
     # ---- basics -------------------------------------------------------------
     @property
@@ -53,7 +55,8 @@ class OdieAccount:
     def status(self) -> dict:
         return {"url": self.url, "signed_in": self.signed_in, "email": self.data.get("email", ""),
                 "signing_in": self.signing_in, "bridge": self.bridge_state,
-                "has_odysseus_token": bool(self.data.get("odysseus_token"))}
+                "has_odysseus_token": bool(self.data.get("odysseus_token")),
+                "odysseus_model": " · ".join(self.data.get("odysseus_model", [])[1:])}
 
     def call(self, method: str, path: str, body=None, auth: bool = True, timeout: float = 20):
         """JSON request to the Worker. Returns (status, parsed body or None)."""
@@ -69,8 +72,10 @@ class OdieAccount:
             status, raw = e.code, e.read()
         except (urllib.error.URLError, OSError, TimeoutError):
             return 0, None
-        if status == 401 and auth and self.signed_in:
-            self.forget("The Worker no longer accepts this PC's sign-in")
+        # Sign out only when the Worker really doesn't know this PC: one stray 401 isn't enough.
+        if status == 401 and auth and self.signed_in and (path == "/api/me" or self.call("GET", "/api/me")[0] == 401):
+            if self.signed_in:
+                self.forget("The Worker no longer accepts this PC's sign-in")
         try:
             return status, json.loads(raw or b"null")
         except ValueError:
@@ -118,26 +123,58 @@ class OdieAccount:
         self.data["odysseus_token"] = token
         self.store.save(self.data)
 
+    # Odysseus lists every chat model it knows, cloud ones (GitHub Copilot, NVIDIA, ...) included, and
+    # some of them may not work. Odie tries the one that last worked first, then models on this PC
+    # (Ollama and the like), skips any that fail, and remembers the first that answers.
+    LOCAL_HINTS = ("ollama", "local", "lm studio", "llama", "localhost", "127.0.0.1")
+    ODYSSEUS_TIMEOUT = 25  # seconds: past this the Worker has already moved on to another AI
+
+    def _ody_req(self, path, data=None, ctype=None, timeout=15):
+        h = {"Authorization": "Bearer " + self.data.get("odysseus_token", "")}
+        if ctype:
+            h["Content-Type"] = ctype
+        with urllib.request.urlopen(urllib.request.Request(self.cfg.base_url + path, data=data, headers=h),
+                                    timeout=timeout) as r:
+            return json.loads(r.read())
+
+    def odysseus_models(self) -> list:
+        """Every (endpoint id, endpoint name, model) Odysseus offers, models on this PC first."""
+        eps = self._ody_req("/api/companion/models").get("endpoints") or []
+        out = [(str(e.get("endpoint_id")), str(e.get("name", "")), str(m)) for e in eps for m in (e.get("models") or [])]
+        return sorted(out, key=lambda c: not any(h in (c[1] + " " + c[2]).lower() for h in self.LOCAL_HINTS))
+
     def ask_odysseus(self, text: str) -> str:
         """One question to the local Odysseus chat, in a session kept for Odie."""
-        base = self.cfg.base_url
-        auth = {"Authorization": "Bearer " + self.data.get("odysseus_token", "")}
-
-        def req(path, data=None, ctype=None):
-            h = dict(auth, **({"Content-Type": ctype} if ctype else {}))
-            with urllib.request.urlopen(urllib.request.Request(base + path, data=data, headers=h),
-                                        timeout=170) as r:
-                return json.loads(r.read())
-        if not self._ody_session:
-            eps = req("/api/companion/models").get("endpoints") or []
-            ep = next((e for e in eps if e.get("models")), None)
-            if not ep:
-                raise RuntimeError("Odysseus has no chat model set up")
-            form = urllib.parse.urlencode({"name": "Odie", "endpoint_id": ep["endpoint_id"],
-                                           "model": ep["models"][0]}).encode()
-            self._ody_session = str(req("/api/session", form, "application/x-www-form-urlencoded")["id"])
-        body = json.dumps({"message": text, "session": self._ody_session}).encode()
-        return str(req("/api/chat", body, "application/json").get("response", "")).strip()
+        chosen = self.data.get("odysseus_model")  # [endpoint id, name, model] that last answered
+        candidates = ([tuple(chosen)] if chosen else []) + [c for c in self.odysseus_models() if list(c) != chosen]
+        if not candidates:
+            raise RuntimeError("Odysseus has no chat model set up")
+        fresh = [c for c in candidates if time.time() - self._ody_failed.get(c, 0) > 600]
+        deadline = time.time() + self.ODYSSEUS_TIMEOUT  # one question never waits longer than this in all
+        errors = []
+        for c in fresh or candidates:  # broken models fail in about a second; slow ones are what the deadline is for
+            left = deadline - time.time()
+            if left < 3:
+                break
+            try:
+                if not self._ody_session or self._ody_model != c:
+                    form = urllib.parse.urlencode({"name": "Odie", "endpoint_id": c[0], "model": c[2]}).encode()
+                    self._ody_session = str(self._ody_req("/api/session", form, "application/x-www-form-urlencoded")["id"])
+                    self._ody_model = c
+                body = json.dumps({"message": text, "session": self._ody_session}).encode()
+                answer = str(self._ody_req("/api/chat", body, "application/json", left).get("response", "")).strip()
+            except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+                self._ody_session = ""
+                self._ody_failed[c] = time.time()
+                errors.append(f"{c[1]} {c[2]}: {e}")
+                continue
+            if answer:
+                if chosen != list(c):
+                    self.data["odysseus_model"] = list(c)
+                    self.store.save(self.data)
+                    self.log(f"Odysseus answers with {c[1]} · {c[2]}")
+                return answer
+        raise RuntimeError("; ".join(errors) or "Odysseus gave an empty answer")
 
     def start_bridge(self):
         if not self.signed_in or (self._bridge_thread and self._bridge_thread.is_alive()):

@@ -38,3 +38,7 @@ binding = "LOADER"
 # accounts or relay rooms), so they only show that the Worker builds. Main deploys as normal.
 [previews.ai]
 binding = "AI"
+
+# Workers Logs (free: 500 MB a day, kept up to 7 days): sign-in and timing problems show up in the dashboard.
+[observability]
+enabled = true

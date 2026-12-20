@@ -283,6 +283,24 @@ class Api:
         self._guard()
         return self._app.set_paused(paused)
 
+    def odysseus_models(self):
+        """The chat models Odysseus offers, for the Local AI card (models on this PC first)."""
+        self._guard()
+        try:
+            return {"ok": True, "models": [list(c) for c in self._app.account.odysseus_models()]}
+        except Exception as e:  # noqa: BLE001 - Odysseus off or not linked
+            return {"ok": False, "error": f"Couldn't list Odysseus's models ({e})"}
+
+    def odysseus_pick(self, choice: list):
+        self._guard()
+        acct = self._app.account
+        if choice not in [list(c) for c in acct.odysseus_models()]:
+            return {"ok": False, "error": "Pick a model from the list"}
+        acct.data["odysseus_model"] = list(choice)
+        acct.store.save(acct.data)
+        acct._ody_session = ""
+        return {"ok": True, "message": f"Odie will ask {choice[1]} · {choice[2]} first"}
+
     def odie_link_odysseus(self):
         self._guard()
         got = self._app.odysseus_token_for_odie()
