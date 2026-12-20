@@ -136,6 +136,43 @@ function renderUsage(u) {
   if (!u.months.length) $("us-months").append(el("li", "muted", "No usage yet."));
 }
 
+// ---- Family ----
+async function loadFamily() {
+  const r = await api.family_load();
+  const list = $("fm-list");
+  if (!r || !r.ok) {
+    list.replaceChildren(el("p", "card muted", "Sign in on the Odie page to manage your family."));
+    return;
+  }
+  if (!r.data.length) {
+    list.replaceChildren(el("p", "card muted", "No one invited yet."));
+    return;
+  }
+  list.replaceChildren(...r.data.map((m) => {
+    const card = el("div", "card form");
+    card.append(el("h2", "", `${m.name} (${m.email})`));
+    card.append(el("p", "muted", `${m.paused ? "Paused. " : ""}${m.signed_in ? "Signed in" : "Hasn't signed in yet"}. `
+      + `Spent ${money(m.spent_usd)} of ${money(m.cap_usd)} this month.`));
+    const capLabel = el("label", "field", "Monthly limit (US$) ");
+    const cap = el("input");
+    Object.assign(cap, { type: "number", min: "0", max: "100", step: "1", value: m.cap_usd });
+    capLabel.append(cap);
+    card.append(capLabel);
+    const row = el("div", "row");
+    const btn = (label, cls, fn) => { const b = el("button", "btn " + cls, label); b.onclick = fn; row.append(b); };
+    btn("Save limit", "primary", async () => { await odieCall("family_save", { ...m, cap_usd: cap.value }); loadFamily(); });
+    btn(m.paused ? "Resume" : "Pause", "", async () => { await odieCall("family_save", { ...m, paused: !m.paused }); loadFamily(); });
+    btn("Remove", "danger", async () => {
+      if (confirm(`Remove ${m.name}? Their Odie chat and memory on the Worker are deleted and they're signed out. Their Google Drive copy stays theirs.`)) {
+        await odieCall("family_remove", m.id);
+        loadFamily();
+      }
+    });
+    card.append(row);
+    return card;
+  }));
+}
+
 // ---- AI accounts (the key vault on this PC) ----
 const AI_NAMES = { claude: "Claude (Anthropic)", gemini: "Gemini (Google)", openai: "OpenAI" };
 const money = (v) => "$" + (v || 0).toFixed(2);
@@ -148,6 +185,7 @@ async function loadVault() {
     if (!v.paused && !confirm("Stop all AI answers for everyone until you resume?")) return;
     await odieCall("vault_pause", !v.paused);
     loadVault();
+  loadFamily();
   };
   $("ai-paused").hidden = !v.paused;
   $("ai-pin").value = v.pin;
@@ -249,6 +287,11 @@ function wireOdie() {
     if (r && r.ok) loadVault();
   };
   $("ai-link-ody").onclick = () => odieCall("odie_link_odysseus");
+  document.querySelector('[data-page="family"]').addEventListener("click", loadFamily);
+  $("fm-add").onclick = async () => {
+    const r = await odieCall("family_save", { email: $("fm-email").value, name: $("fm-name").value, cap_usd: $("fm-cap").value });
+    if (r && r.ok) { $("fm-email").value = $("fm-name").value = ""; loadFamily(); }
+  };
   $("dv-flash").onclick = () => {
     if (confirm("Flash the newest Odie firmware? Odie's Wi-Fi and link stay saved.")) odieCall("device_flash");
   };

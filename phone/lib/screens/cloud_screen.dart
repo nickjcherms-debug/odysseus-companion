@@ -44,8 +44,12 @@ class _CloudScreenState extends State<CloudScreen> {
     }
   }
 
+  bool member = false;
+
   Future<void> _load() => _run(() async {
-        final results = await Future.wait([cloud.settings(), cloud.tools(), cloud.usage(), cloud.devices(), cloud.memory()]);
+        // Family members get their own private Odie; tools, the round device and the stop button are the owner's.
+        member = (await cloud.me())['role'] == 'member';
+        final results = await Future.wait([cloud.settings(), member ? Future.value(<dynamic>[]) : cloud.tools(), cloud.usage(), cloud.devices(), cloud.memory()]);
         settings = results[0] as Map<String, dynamic>;
         tools = results[1] as List<dynamic>;
         usage = results[2] as Map<String, dynamic>;
@@ -147,7 +151,7 @@ class _CloudScreenState extends State<CloudScreen> {
     final months = (usage?['months'] as List?) ?? [];
     final now = months.isNotEmpty && months.first['month'] == DateTime.now().toIso8601String().substring(0, 7) ? months.first : null;
     return [
-      _section('Emergency stop', [
+      if (!member) _section('Emergency stop', [
         SwitchListTile(
           value: s['paused'] == true,
           onChanged: (v) => _save({'paused': v}),
@@ -217,7 +221,9 @@ class _CloudScreenState extends State<CloudScreen> {
       _section('Usage this month', [
         ListTile(
           title: Text('\$${((now?['cost_usd'] ?? 0) as num).toStringAsFixed(2)} of \$${usage?['cap_usd']}'),
-          subtitle: Text('${now?['requests'] ?? 0} AI answers, ${now?['rules'] ?? 0} free quick answers · estimate, see your Anthropic and Cloudflare bills for exact amounts'),
+          subtitle: Text(member
+              ? '${now?['requests'] ?? 0} AI answers, ${now?['rules'] ?? 0} free quick answers. Your monthly limit is set by whoever set up Odie.'
+              : '${now?['requests'] ?? 0} AI answers, ${now?['rules'] ?? 0} free quick answers · estimate, see your Anthropic and Cloudflare bills for exact amounts'),
         ),
       ]),
       _section('Memory', [
@@ -251,7 +257,7 @@ class _CloudScreenState extends State<CloudScreen> {
             ),
           ),
       ]),
-      _section('Tools', [
+      if (!member) _section('Tools', [
         for (final t in tools)
           ListTile(
             title: Text('${t['name']}${t['enabled'] == false ? ' (off)' : ''}'),
@@ -271,7 +277,7 @@ class _CloudScreenState extends State<CloudScreen> {
           ),
         ListTile(leading: const Icon(Icons.add), title: const Text('New tool'), onTap: _editTool),
       ]),
-      _section('Round device', [
+      if (!member) _section('Round device', [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Row(children: [

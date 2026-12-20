@@ -19,6 +19,12 @@
 //   GET  /account/pc  (WebSocket, desktop app)            lets the Worker use Odysseus as the brain
 //   GET  /api/memory, DELETE /api/memory/<id>, POST /api/memory/sync
 //
+// Family (owner only): GET /api/members, PUT /api/members {email, name, cap_usd, paused},
+//   DELETE /api/members/<id>. Members sign in with their own Google account and get their own
+//   object: private memory (mirrored to their own Drive), their own chat, a monthly limit the owner
+//   sets. They use the owner's PC brain when it's online, else the Worker's Claude within that limit.
+//   The round device, linking, tools and the PC connection stay the owner's.
+//
 // Memory: Odie saves lasting facts on its own ("[remember]" lines in its replies) and summarizes
 // older conversation. Each memory has an embedding, and the closest ones are given to the brain
 // with every question. An "Odie Memory" folder in Google Drive mirrors them as two Markdown files;
@@ -90,21 +96,36 @@ export class Account {
       if (p === "/link/start" && request.method === "POST") return await this.linkStart();
       if (p === "/link/poll" && request.method === "POST") return await this.linkPoll(request);
 
+      if (p.startsWith("/internal/")) return await this.internal(p, request);  // only other Odie objects reach these
+
       const who = await this.auth(request);
       if (!who) return json({ error: "Sign in again" }, 401);
       const app = who.kind === "session";
+      const member = await this.store.get("member");
+      if (member && /^\/(link\/|account\/pc|odie\/talk|api\/members|api\/tools)/.test(p)) {
+        return json({ error: "Only the person who set up this Odie can do that" }, 403);
+      }
 
       if (p === "/odie/talk" && request.method === "POST") return await this.talk(request);
       if (p === "/api/settings" && request.method === "GET") return json(await this.settings());
       if (!app) return json({ error: "Not allowed from the round device" }, 403);
 
       if (p === "/link/approve" && request.method === "POST") return await this.linkApprove(request);
-      if (p === "/api/me") return json({ email: (await this.store.get("google"))?.email || null, name: who.name });
-      if (p === "/api/settings" && request.method === "PUT") {
-        const s = cleanSettings(await request.json(), await this.settings());
-        await this.store.put("settings", s);
-        return json(s);
+      if (p === "/api/me") {
+        return json({ email: (await this.store.get("google"))?.email || null, name: who.name, role: member ? "member" : "owner" });
       }
+      if (p === "/api/settings" && request.method === "PUT") {
+        const input = await request.json();
+        const before = await this.settings();
+        if (member) for (const k of ["monthly_cap_usd", "paused", "rates", "model"]) delete input[k];  // the owner's to set
+        const s = cleanSettings(input, before);
+        await this.store.put("settings", s);
+        if (!member && s.paused !== before.paused) await this.pushPolicies();
+        return json(await this.settings());
+      }
+      if (p === "/api/members" && request.method === "GET") return json(await this.memberReport());
+      if (p === "/api/members" && request.method === "PUT") return await this.saveMember(await request.json());
+      if (p.startsWith("/api/members/") && request.method === "DELETE") return await this.removeMember(p.slice(13));
       if (p === "/api/tools" && request.method === "GET") return json(await this.tools());
       if (p === "/api/tools" && request.method === "PUT") return await this.saveTool(request);
       if (p.startsWith("/api/tools/") && request.method === "DELETE") {
@@ -157,7 +178,8 @@ export class Account {
   }
 
   async issue(kind, name) {
-    const token = randomHex(32);
+    const member = await this.store.get("member");
+    const token = (member ? member.id + "." : "") + randomHex(32);
     const id = randomHex(8);
     const sha = await sha256Hex(token);
     await this.store.put({ ["tok:" + sha]: { kind, id, name, created: Date.now(), seen: Date.now() }, ["dev:" + id]: sha });
@@ -192,7 +214,6 @@ export class Account {
       access_type: "offline",
       prompt: "consent",
       include_granted_scopes: "true",
-      login_hint: this.env.ODIE_OWNER_EMAIL || "",
       state,
     });
     return Response.redirect(g.toString(), 302);
@@ -218,7 +239,21 @@ export class Account {
     if (!r.ok || !t.id_token) return page("Google sign-in failed", "Try again in a moment.");
     const who = jwtPayload(t.id_token);
     const owner = (this.env.ODIE_OWNER_EMAIL || "").trim().toLowerCase();
-    if (!owner || !who.email_verified || who.email.toLowerCase() !== owner) {
+    const email = (who.email || "").toLowerCase();
+    if (owner && who.email_verified && email !== owner) {  // maybe a family member
+      const m = (await this.members()).find((x) => x.email === email);
+      if (!m) return page("Not on this Odie", `${escapeHtml(who.email)} hasn't been invited. Ask whoever set up Odie to add you.`);
+      if (m.paused) return page("Paused", "Your Odie access is paused. Ask whoever set up Odie to turn it back on.");
+      const r = await this.memberStub(m.id).fetch("https://odie/internal/signin", {
+        method: "POST",
+        body: JSON.stringify({ id: m.id, name: pending.name, email: who.email, refresh_token: t.refresh_token, scope: t.scope,
+          policy: await this.policyFor(m) }),
+      });
+      const { token } = await r.json();
+      await this.store.put("pending:" + pending.challenge, { token, email: who.email, exp: Date.now() + 600_000 });
+      return page("You're signed in", `Welcome, ${escapeHtml(m.name || who.email)}. Go back to the Odie app; you can close this tab.`);
+    }
+    if (!owner || !who.email_verified || email !== owner) {
       return page("Not your Odie", `${escapeHtml(who.email)} isn't the account this Odie belongs to.`);
     }
     const old = (await this.store.get("google")) || {};
@@ -277,7 +312,10 @@ export class Account {
     const s = (await this.store.get("settings")) || {};
     const rates = { ...s.rates };
     for (const [k, old] of Object.entries(OLD_DEFAULT_RATES)) if (rates[k] === old) delete rates[k];
-    return { ...DEFAULT_SETTINGS, ...s, rates: { ...DEFAULT_SETTINGS.rates, ...rates } };
+    const out = { ...DEFAULT_SETTINGS, ...s, rates: { ...DEFAULT_SETTINGS.rates, ...rates } };
+    const policy = await this.store.get("policy");  // a family member: the owner sets these
+    if (policy) Object.assign(out, { monthly_cap_usd: policy.cap_usd, paused: policy.paused, rates: policy.rates || out.rates });
+    return out;
   }
 
   async tools() {
@@ -299,6 +337,89 @@ export class Account {
     const u = (await this.store.get(key)) || {};
     for (const [k, v] of Object.entries(delta)) u[k] = (u[k] || 0) + v;
     await this.store.put(key, u);
+  }
+
+  // ---- family -------------------------------------------------------------------------
+  memberStub(id) { return this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName("member:" + id)); }
+  ownerStub() { return this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName("owner")); }
+  async members() { return (await this.store.get("members")) || []; }
+
+  async policyFor(m) {
+    const s = await this.settings();
+    return { cap_usd: m.cap_usd, paused: !!(m.paused || s.paused), rates: s.rates };
+  }
+
+  async pushPolicies() {
+    for (const m of await this.members()) {
+      await this.memberStub(m.id).fetch("https://odie/internal/policy", { method: "POST", body: JSON.stringify(await this.policyFor(m)) });
+    }
+  }
+
+  async memberReport() {
+    const list = [];
+    for (const m of await this.members()) {
+      const r = await this.memberStub(m.id).fetch("https://odie/internal/usage", { method: "POST" });
+      const u = r.ok ? await r.json() : {};
+      list.push({ ...m, spent_usd: u.months?.[0]?.month === month() ? u.months[0].cost_usd : 0, signed_in: !!u.signed_in });
+    }
+    return list;
+  }
+
+  async saveMember(input) {
+    const email = String(input.email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) return json({ error: "Enter their Google email address" }, 400);
+    if (email === (this.env.ODIE_OWNER_EMAIL || "").trim().toLowerCase()) return json({ error: "That's you, the owner" }, 400);
+    const cap = Number(input.cap_usd ?? 5);
+    if (!(cap >= 0 && cap <= 100)) return json({ error: "The monthly limit must be $0 to $100" }, 400);
+    const list = await this.members();
+    let m = list.find((x) => x.email === email);
+    if (!m) {
+      if (list.length >= 10) return json({ error: "Odie supports up to 10 family members" }, 400);
+      m = { id: randomHex(8), email, added: Date.now() };
+      list.push(m);
+    }
+    Object.assign(m, { name: String(input.name || email.split("@")[0]).slice(0, 40), cap_usd: cap, paused: !!input.paused });
+    await this.store.put("members", list);
+    await this.memberStub(m.id).fetch("https://odie/internal/policy", { method: "POST", body: JSON.stringify(await this.policyFor(m)) });
+    return json(m);
+  }
+
+  async removeMember(id) {
+    const list = await this.members();
+    if (!list.some((m) => m.id === id)) return json({ error: "No such family member" }, 404);
+    await this.memberStub(id).fetch("https://odie/internal/wipe", { method: "POST" });
+    await this.store.put("members", list.filter((m) => m.id !== id));
+    return json({ ok: true });
+  }
+
+  // Calls between Odie's own objects. index.js never routes /internal/ from outside.
+  async internal(p, request) {
+    const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+    if (p === "/internal/signin") {
+      const old = (await this.store.get("google")) || {};
+      await this.store.put({
+        member: { id: body.id },
+        policy: body.policy,
+        google: { email: body.email, refresh_token: body.refresh_token || old.refresh_token, scope: body.scope },
+      });
+      if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 5_000);
+      return json({ token: await this.issue("session", body.name) });
+    }
+    if (p === "/internal/policy") {
+      await this.store.put("policy", body);
+      return json({ ok: true });
+    }
+    if (p === "/internal/usage") return json({ ...(await this.usageReport()), signed_in: !!(await this.store.get("google")) });
+    if (p === "/internal/wipe") {
+      await this.ctx.storage.deleteAlarm?.();
+      await this.ctx.storage.deleteAll();
+      return json({ ok: true });
+    }
+    if (p === "/internal/askpc") {
+      const answer = await this.askBridge(body.ask, Math.min(Number(body.waitMs) || PC_WAIT_MS, PC_WAIT_MS)).catch(() => null);
+      return answer ? json(answer) : json({ error: "PC unavailable" }, 503);
+    }
+    return json({ error: "Not found" }, 404);
   }
 
   async usageReport() {
@@ -590,7 +711,16 @@ export class Account {
     }
   }
 
-  askPc(ask, waitMs = PC_WAIT_MS) {
+  async askPc(ask, waitMs = PC_WAIT_MS) {
+    if (await this.store.get("member")) {  // the PC is connected to the owner's object
+      const r = await this.ownerStub().fetch("https://odie/internal/askpc", { method: "POST", body: JSON.stringify({ ask, waitMs }) });
+      if (!r.ok) throw new Error("PC unavailable");
+      return r.json();
+    }
+    return this.askBridge(ask, waitMs);
+  }
+
+  askBridge(ask, waitMs) {
     const pc = this.ctx.getWebSockets("pc")[0];
     if (!pc) return Promise.reject(new Error("PC offline"));
     const id = randomHex(8);

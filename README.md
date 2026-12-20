@@ -68,6 +68,16 @@ PC, and Odie picks up the change within 30 minutes, or right away with "Sync wit
 Odie can only open files it made itself. You can turn auto-saving off on the Odie page or in the
 phone app, and forget single memories there.
 
+### Family
+
+On the desktop app's **Family** page, invite the adults in your house by their Google email and
+give each a monthly limit (default $5). They install the Odie phone app and sign in with their own
+Google account. Each gets a private Odie: their own chat and memory (mirrored to their own Google
+Drive), using your PC's AI when it's on and Claude through Cloudflare when it's off, counted
+against their limit. Only you can change AI keys, tools, the round device and the family list; your
+emergency stop pauses everyone. Removing someone deletes their Odie data on the Worker and signs
+them out.
+
 ### Automatic updates
 
 Every build of `main` publishes a release with `version.txt` (the build number). Each Odie setup
