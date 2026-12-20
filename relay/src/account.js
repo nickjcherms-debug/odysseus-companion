@@ -43,6 +43,8 @@ const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/drive.file",      // only files Odie makes or you pick
 ].join(" ");
 const MAX_PCM = 16000 * 2 * 20;
+const PC_WAIT_MS = 30_000;       // phone chat: the phone waits patiently
+const PC_WAIT_VOICE_MS = 10_000;  // round device: leaves time for the fallback and speech before it gives up at 45 s
 const HISTORY = 12;  // messages of recent conversation Claude sees
 const SUMMARIZE_AT = 12;  // older messages are summarized into memory in batches this size
 const RECALL = 6;  // memories given to the brain with each question
@@ -306,7 +308,8 @@ export class Account {
   }
 
   // ---- the brain ----------------------------------------------------------------
-  async reply(text) {
+  // voice: the round device is waiting on the line, so the PC gets less time before the Worker answers itself.
+  async reply(text, { voice = false } = {}) {
     const quick = matchRule(text);
     if (quick) {
       const out = await this.runRule(quick).catch((e) => (console.error("rule:", quick.rule, e.message), null));
@@ -334,7 +337,7 @@ export class Account {
           messages: [...history, { role: "user", content: text }],
         });
       }
-      const pc = await this.askPc(ask).catch(() => null);
+      const pc = await this.askPc(ask, voice ? PC_WAIT_VOICE_MS : PC_WAIT_MS).catch(() => null);
       if (pc) {
         raw = pc.text;
         if (s.brain === "auto") brain = pc.brain;
@@ -585,12 +588,12 @@ export class Account {
     }
   }
 
-  askPc(ask) {
+  askPc(ask, waitMs = PC_WAIT_MS) {
     const pc = this.ctx.getWebSockets("pc")[0];
     if (!pc) return Promise.reject(new Error("PC offline"));
     const id = randomHex(8);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.waiting.delete(id); reject(new Error("PC timeout")); }, 30_000);
+      const timer = setTimeout(() => { this.waiting.delete(id); reject(new Error("PC timeout")); }, waitMs);
       this.waiting.set(id, (answer) => { clearTimeout(timer); answer ? resolve(answer) : reject(new Error("PC had no answer")); });
       pc.send(JSON.stringify({ type: "ask", id, ...ask }));
     });
@@ -627,7 +630,7 @@ export class Account {
     }
     if (heard) {
       try {
-        out = await this.reply(heard);
+        out = await this.reply(heard, { voice: true });
       } catch (e) {
         console.error("odie talk:", e.message);
         out = { face: "confused", text: "My brain hiccuped. Try again in a moment." };

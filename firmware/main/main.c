@@ -230,7 +230,7 @@ static void ask_worker(const uint8_t *pcm, int len, esp_codec_dev_handle_t spk)
         .method = HTTP_METHOD_POST,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .event_handler = http_cb,
-        .timeout_ms = 30000,
+        .timeout_ms = 45000,  // the Worker gives the PC 10 s, then falls back and still has to speak
         .buffer_size = 2048,
     };
     esp_http_client_handle_t h = esp_http_client_init(&cfg);
@@ -356,7 +356,12 @@ static void talk_task(void *arg)
         vTaskDelete(NULL);
     }
     show(F_NEUTRAL, "Connecting to Wi-Fi...");
-    xEventGroupWaitBits(wifi_events, 1, pdFALSE, pdTRUE, portMAX_DELAY);
+    // Keeps trying, but says so after 20 s instead of looking stuck (usually a wrong password).
+    while (!(xEventGroupWaitBits(wifi_events, 1, pdFALSE, pdTRUE, pdMS_TO_TICKS(20000)) & 1)) {
+        char msg[120];
+        snprintf(msg, sizeof(msg), "Can't join %s.\nCheck the Wi-Fi name and password in the desktop app.", cfg_ssid);
+        show(F_CONFUSED, msg);
+    }
     if (!cfg_token[0]) link_device();
     else show(F_NEUTRAL, "Hold the screen to talk");
 

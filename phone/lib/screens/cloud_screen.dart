@@ -147,6 +147,14 @@ class _CloudScreenState extends State<CloudScreen> {
     final months = (usage?['months'] as List?) ?? [];
     final now = months.isNotEmpty && months.first['month'] == DateTime.now().toIso8601String().substring(0, 7) ? months.first : null;
     return [
+      _section('Emergency stop', [
+        SwitchListTile(
+          value: s['paused'] == true,
+          onChanged: (v) => _save({'paused': v}),
+          title: const Text('Pause Odie'),
+          subtitle: const Text('Stops every AI answer on all devices until you turn this off. Time, timers and volume still work.'),
+        ),
+      ]),
       _section('Brain', [
         RadioGroup<String>(
           groupValue: '${s['brain']}',

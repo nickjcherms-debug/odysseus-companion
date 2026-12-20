@@ -110,14 +110,10 @@ class Vault:
         m = self.data.get("spend", {}).get(_month(), {})
         return m.get(p, 0.0) if p else sum(m.values())
 
-    @property
-    def cap(self) -> float:
-        return self.data.get("cap_usd", 10.0)
-
     def public(self) -> dict:
         """Everything the app shows. Keys appear only as their last four characters."""
         keys = self.data.get("keys", {})
-        return {"paused": bool(self.data.get("paused")), "cap_usd": self.cap, "pin": self.data.get("pin", "auto"),
+        return {"paused": bool(self.data.get("paused")), "pin": self.data.get("pin", "auto"),
                 "spent_usd": round(self.spent(), 4),
                 "providers": {p: {**self.setting(p), "key": "…" + keys[p][-4:] if p in keys else "",
                                   "spent_usd": round(self.spent(p), 4)} for p in PROVIDERS}}
@@ -140,8 +136,6 @@ class Vault:
     def set_options(self, values: dict) -> dict:
         before = json.loads(json.dumps(self.data))
         try:
-            if "cap_usd" in values:
-                self.data["cap_usd"] = _money(values["cap_usd"])
             if "pin" in values:
                 if values["pin"] not in PINS:
                     raise ValueError
@@ -181,8 +175,9 @@ class Vault:
         return {"ok": True, "message": "The key works"}
 
     def _has_room(self, p: str) -> bool:
+        # One overall budget, the Odie page's: the Worker counts this PC's spend and stops asking at the cap.
         cap = self.setting(p)["cap"]
-        return self.spent() < self.cap and (cap is None or self.spent(p) < cap)
+        return cap is None or self.spent(p) < cap
 
     def _record(self, p: str, cost: float):
         m = self.data.setdefault("spend", {}).setdefault(_month(), {})
