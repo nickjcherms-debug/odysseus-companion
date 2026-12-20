@@ -13,14 +13,29 @@ import 'updates.dart';
 import 'voice.dart';
 
 class ChatMessage {
-  ChatMessage(this.fromUser, this.text, this.time);
+  ChatMessage(this.fromUser, this.text, this.time, {this.tag = ''});
   final bool fromUser;
   final String text;
   final DateTime time;
+  final String tag; // which AI answered and what it cost, e.g. "Gemini, $0.002"
 
-  Map<String, dynamic> toJson() => {'u': fromUser, 't': text, 'at': time.toIso8601String()};
+  Map<String, dynamic> toJson() => {'u': fromUser, 't': text, 'at': time.toIso8601String(), if (tag.isNotEmpty) 'g': tag};
   static ChatMessage fromJson(Map<String, dynamic> j) =>
-      ChatMessage(j['u'] == true, '${j['t']}', DateTime.tryParse('${j['at']}') ?? DateTime.now());
+      ChatMessage(j['u'] == true, '${j['t']}', DateTime.tryParse('${j['at']}') ?? DateTime.now(), tag: '${j['g'] ?? ''}');
+}
+
+/// "Local, free" or "Claude, $0.0021" from the Worker's brain and cost_usd fields.
+String brainTag(Map<String, dynamic> r) {
+  const names = {
+    'local': 'Local', 'odysseus': 'Local', 'gemini': 'Gemini', 'claude': 'Claude', 'openai': 'OpenAI',
+    'cloud': 'Claude via Cloudflare', 'cloud-fallback': 'Claude via Cloudflare', 'cloud-small': 'Cloudflare small model',
+    'rule': 'Quick answer',
+  };
+  final name = names[r['brain']];
+  if (name == null) return '';
+  final cost = r['cost_usd'];
+  if (cost is num) return cost == 0 ? '$name, free' : '$name, \$${cost.toStringAsFixed(4)}';
+  return r['brain'] == 'rule' ? '$name, free' : name;
 }
 
 enum Link { unknown, online, offline, signInProblem, unpaired }
@@ -229,11 +244,14 @@ class AppState extends ChangeNotifier {
     thinking = true;
     notifyListeners();
     String reply;
+    var tag = '';
     try {
       final hint = spoken ? pet.lengthHint : '';
       final outgoing = hint.isEmpty ? text : '$text\n\n($hint)';
       if (cloud.signedIn) {
-        reply = '${(await cloud.ask(outgoing))['text'] ?? ''}';
+        final r = await cloud.ask(outgoing);
+        reply = '${r['text'] ?? ''}';
+        tag = brainTag(r);
       } else {
         try {
           reply = await api!.chat(await _ensureSession(), outgoing);
@@ -255,7 +273,7 @@ class AppState extends ChangeNotifier {
       if (e.status == null) link = Link.offline;
       if (e.status == 401) link = Link.signInProblem;
     }
-    messages.add(ChatMessage(false, reply, DateTime.now()));
+    messages.add(ChatMessage(false, reply, DateTime.now(), tag: tag));
     thinking = false;
     await _save();
     notifyListeners();

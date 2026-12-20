@@ -68,6 +68,18 @@ PC, and Odie picks up the change within 30 minutes, or right away with "Sync wit
 Odie can only open files it made itself. You can turn auto-saving off on the Odie page or in the
 phone app, and forget single memories there.
 
+### AI accounts (keys stay on your PC)
+
+The desktop app's **AI accounts** page holds your Claude, Gemini and OpenAI API keys, encrypted
+with Windows DPAPI. They never go to the Worker, Google Drive or the phone. With the **Auto** brain
+(the default), Odie asks your PC first. The PC tries Odysseus (free), then Gemini, Claude and
+OpenAI, skipping any AI without a key or over its monthly limit, and tells the Worker the cost.
+When the PC is off, Odie falls back to Claude through Cloudflare.
+**Test** lists the provider's models, so it never costs anything. Each phone answer shows which
+AI replied and what it cost. **Emergency stop** pauses every AI answer, on the PC and the Worker,
+until you resume; quick commands still work. Claude Pro or Google AI Pro subscriptions are not API
+keys; create keys in each provider's console.
+
 ## Download
 
 Get both files from the **[Latest build release](https://github.com/nickjcherms-debug/odysseus-companion/releases/latest)**:

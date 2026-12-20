@@ -316,17 +316,31 @@ export class Account {
       }
     }
     const s = await this.settings();
+    if (s.paused) return { face: "confused", text: "I'm paused. Turn me back on from the desktop app.", brain: "paused" };
     const used = costUsd((await this.store.get("usage:" + month())) || {}, s.rates);
     if (used >= s.monthly_cap_usd) {
       return { face: "confused", text: "I've hit this month's budget. Raise the cap in settings if you need me.", brain: "cap" };
     }
     const history = (await this.store.get("history")) || [];
     const recalled = await this.recall(text).catch((e) => (console.error("recall:", e.message), []));
-    let raw, brain = s.brain;
-    if (s.brain === "odysseus") {
+    let raw, brain = s.brain, cost;
+    if (s.brain === "odysseus" || s.brain === "auto") {
       const notes = recalled.length ? `\n\n(What you remember about me: ${recalled.map((m) => m.text).join("; ")})` : "";
-      raw = await this.askPc(text + notes).catch(() => null);
-      if (raw == null) brain = "cloud-fallback";  // PC off or Odysseus not answering
+      const ask = { text: text + notes };
+      if (s.brain === "auto") {
+        Object.assign(ask, {
+          mode: "auto",
+          system: [systemPrompt(s, await this.tools()), memoryPrompt(recalled)].filter(Boolean).join("\n\n"),
+          messages: [...history, { role: "user", content: text }],
+        });
+      }
+      const pc = await this.askPc(ask).catch(() => null);
+      if (pc) {
+        raw = pc.text;
+        if (s.brain === "auto") brain = pc.brain;
+        cost = pc.cost_usd;
+        await this.addUsage({ requests: 1, pc_usd: cost });
+      } else brain = "cloud-fallback";  // PC off, or none of its AIs could answer
     }
     if (raw == null) {
       const system = [{ type: "text", text: systemPrompt(s, await this.tools()), cache_control: { type: "ephemeral" } }];
@@ -353,7 +367,7 @@ export class Account {
       await this.store.put("history:older", pending);
       if (pending.length >= SUMMARIZE_AT) this.ctx.waitUntil(this.summarize().catch((e) => console.error("summarize:", e.message)));
     }
-    return { ...out, brain };
+    return cost === undefined ? { ...out, brain } : { ...out, brain, cost_usd: cost };
   }
 
   async claude(s, system, messages, maxTokens = 300) {
@@ -571,22 +585,27 @@ export class Account {
     }
   }
 
-  askPc(text) {
+  askPc(ask) {
     const pc = this.ctx.getWebSockets("pc")[0];
     if (!pc) return Promise.reject(new Error("PC offline"));
     const id = randomHex(8);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.waiting.delete(id); reject(new Error("PC timeout")); }, 30_000);
-      this.waiting.set(id, (answer) => { clearTimeout(timer); resolve(answer); });
-      pc.send(JSON.stringify({ type: "ask", id, text }));
+      this.waiting.set(id, (answer) => { clearTimeout(timer); answer ? resolve(answer) : reject(new Error("PC had no answer")); });
+      pc.send(JSON.stringify({ type: "ask", id, ...ask }));
     });
   }
 
   webSocketMessage(ws, msg) {
     let m;
     try { m = JSON.parse(msg); } catch { return; }
-    if (m.type === "answer" && typeof m.text === "string") this.waiting.get(m.id)?.(m.text.slice(0, 4000));
-    if (m.type === "answer") this.waiting.delete(m.id);
+    if (m.type !== "answer") return;
+    const cost = Number(m.cost_usd);
+    this.waiting.get(m.id)?.(typeof m.text === "string" && m.text.trim()
+      ? { text: m.text.slice(0, 4000), brain: ["local", "gemini", "claude", "openai", "odysseus"].includes(m.brain) ? m.brain : "pc",
+          cost_usd: cost >= 0 && cost < 5 ? cost : 0 }
+      : null);
+    this.waiting.delete(m.id);
   }
 
   // ---- the round device ----------------------------------------------------------

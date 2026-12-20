@@ -152,6 +152,8 @@ class _CloudScreenState extends State<CloudScreen> {
           groupValue: '${s['brain']}',
           onChanged: (v) => _save({'brain': v}),
           child: const Column(children: [
+            RadioListTile(value: 'auto', title: Text('Auto'),
+                subtitle: Text("Your PC's AI accounts, cheapest first. Falls back to Claude through Cloudflare when the PC is off.")),
             RadioListTile(value: 'cloud', title: Text('Claude through Cloudflare'), subtitle: Text('Works with your PC off')),
             RadioListTile(value: 'odysseus', title: Text('Odysseus on your PC'),
                 subtitle: Text('Turn this on from the desktop app the first time. Falls back to Claude when the PC is off.')),

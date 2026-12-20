@@ -15,6 +15,7 @@
     <button class="nav active" data-page="overview">Overview</button>
     <button class="nav" id="nav-chat">Chat</button>
     <button class="nav" data-page="odie">Odie</button>
+    <button class="nav" data-page="ai">AI accounts</button>
     <button class="nav" data-page="tools">Tools</button>
     <button class="nav" data-page="usage">Usage</button>
     <button class="nav" data-page="device">Round device</button>
@@ -74,6 +75,7 @@
       <div id="od-signedin" hidden>
         <div class="card form">
           <h2>Brain</h2>
+          <label class="check"><input type="radio" name="od-brain" value="auto"> Auto: this PC's AI accounts, cheapest first (see AI accounts; falls back to Claude through Cloudflare when the PC is off)</label>
           <label class="check"><input type="radio" name="od-brain" value="cloud"> Claude through Cloudflare (works with this PC off)</label>
           <label class="check"><input type="radio" name="od-brain" value="odysseus"> Odysseus on this PC (local and private; falls back to Claude when the PC is off)</label>
           <p class="muted small" id="od-bridge"></p>
@@ -106,6 +108,25 @@
           <ul id="od-devices" class="devices"></ul>
         </div>
       </div>
+    </section>
+
+    <!-- AI ACCOUNTS -->
+    <section class="page" id="page-ai" hidden>
+      <header class="page-head"><div><h1>AI accounts</h1>
+        <p class="muted">Keys are encrypted on this PC and never leave it. With the Auto brain, Odie tries the local AI first, then Gemini, Claude and OpenAI, skipping any without a key or over its cap.</p></div>
+        <button class="btn danger" id="ai-pause">Emergency stop</button></header>
+      <p class="card muted" id="ai-paused" hidden>Odie is paused. Only free quick commands (time, timers, volume) answer until you press Resume.</p>
+      <div class="card form">
+        <h2>How Odie picks an AI</h2>
+        <label class="field">Use <select id="ai-pin">
+          <option value="auto">Auto: cheapest that answers</option><option value="local">Local AI only</option>
+          <option value="gemini">Gemini only</option><option value="claude">Claude only</option><option value="openai">OpenAI only</option></select></label>
+        <label class="field">Monthly limit for this PC's AI accounts (US$) <input id="ai-cap" type="number" min="0" max="1000" step="1"></label>
+        <p class="muted small" id="ai-spent"></p>
+        <button class="btn primary" id="ai-save">Save</button>
+      </div>
+      <div class="card"><h2>Local AI</h2><p class="muted" id="ai-local"></p></div>
+      <div id="ai-cards"></div>
     </section>
 
     <!-- TOOLS -->

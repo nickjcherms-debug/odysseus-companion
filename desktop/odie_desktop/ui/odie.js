@@ -27,6 +27,9 @@ async function odieRefresh() {
     connecting: "Connecting this PC to Odie…", waiting: "Reconnecting this PC to Odie…",
     off: "This PC isn't connected to Odie.",
   }[s.bridge] || "";
+  $("ai-local").textContent = !s.signed_in ? "Sign in on the Odie page first, so the phone and round device can reach this PC."
+    : s.bridge !== "connected" ? "This PC isn't connected to Odie right now, so phones use Claude through Cloudflare."
+    : s.has_odysseus_token ? "Odysseus on this PC answers first, free." : "Odysseus isn't linked yet. Choose the Auto brain on the Odie page to link it.";
   const d = s.device;
   $("dv-status").textContent = d.busy ? d.busy + "… " + d.message : d.message;
   $("dv-flash").disabled = $("dv-setup").disabled = !!d.busy;
@@ -132,6 +135,61 @@ function renderUsage(u) {
   if (!u.months.length) $("us-months").append(el("li", "muted", "No usage yet."));
 }
 
+// ---- AI accounts (the key vault on this PC) ----
+const AI_NAMES = { claude: "Claude (Anthropic)", gemini: "Gemini (Google)", openai: "OpenAI" };
+const money = (v) => "$" + (v || 0).toFixed(2);
+
+async function loadVault() {
+  const v = await api.vault_load();
+  if (!v || !v.ok) return;
+  $("ai-pause").textContent = v.paused ? "Resume Odie" : "Emergency stop";
+  $("ai-pause").onclick = async () => {
+    if (!v.paused && !confirm("Stop all AI answers for everyone until you resume?")) return;
+    await odieCall("vault_pause", !v.paused);
+    loadVault();
+  };
+  $("ai-paused").hidden = !v.paused;
+  $("ai-pin").value = v.pin;
+  $("ai-cap").value = v.cap_usd;
+  $("ai-spent").textContent = `Spent this month: ${money(v.spent_usd)} of ${money(v.cap_usd)}. Estimates from the rates below; your provider bills are exact.`;
+  $("ai-cards").replaceChildren(...Object.entries(v.providers).map(([p, o]) => vaultCard(p, o)));
+}
+
+function vaultCard(p, o) {
+  const card = el("div", "card form");
+  const field = (label, value, attrs = {}) => {
+    const l = el("label", "field", label + " ");
+    const i = el("input");
+    Object.assign(i, attrs);
+    i.value = value ?? "";
+    l.append(i);
+    card.append(l);
+    return i;
+  };
+  card.append(el("h2", "", AI_NAMES[p]));
+  card.append(el("p", "muted", (o.key ? `Key saved (ends ${o.key.slice(1)}).` : "No key yet.") + ` Spent this month: ${money(o.spent_usd)}.`));
+  const key = field("API key", "", { type: "password", autocomplete: "off", placeholder: o.key ? "Paste a new key to replace it" : "Paste your key" });
+  const model = field("Model", o.model);
+  const rin = field("Input, US$ per million tokens", o.in, { type: "number", step: "0.01", min: "0" });
+  const rout = field("Output, US$ per million tokens", o.out, { type: "number", step: "0.01", min: "0" });
+  const cap = field("Monthly limit for this AI (US$, blank for none)", o.cap, { type: "number", step: "1", min: "0" });
+  const row = el("div", "row");
+  const btn = (label, cls, fn) => { const b = el("button", "btn " + cls, label); b.onclick = fn; row.append(b); };
+  btn("Save", "primary", async () => {
+    if (key.value.trim() && !(await odieCall("vault_save_key", p, key.value)).ok) return;
+    key.value = "";
+    const r = await odieCall("vault_save", { providers: { [p]: {
+      model: model.value.trim(), in: rin.value, out: rout.value, cap: cap.value === "" ? null : cap.value } } });
+    if (r && r.ok) loadVault();
+  });
+  btn("Test", "", () => odieCall("vault_test", p));
+  if (o.key) btn("Remove key", "danger", async () => {
+    if (confirm(`Remove the ${AI_NAMES[p]} key from this PC?`)) { await odieCall("vault_remove_key", p); loadVault(); }
+  });
+  card.append(row);
+  return card;
+}
+
 async function saveOdieSettings(values) {
   const r = await odieCall("odie_save_settings", values);
   if (r && r.ok) odieLoad();
@@ -185,6 +243,10 @@ function wireOdie() {
     claude_in_per_mtok: parseFloat($("rt-in").value), claude_out_per_mtok: parseFloat($("rt-out").value),
     stt_per_minute: parseFloat($("rt-stt").value), tts_per_1k_chars: parseFloat($("rt-tts").value),
   } });
+  $("ai-save").onclick = async () => {
+    const r = await odieCall("vault_save", { pin: $("ai-pin").value, cap_usd: $("ai-cap").value });
+    if (r && r.ok) loadVault();
+  };
   $("dv-flash").onclick = () => {
     if (confirm("Flash the newest Odie firmware? Odie's Wi-Fi and link stay saved.")) odieCall("device_flash");
   };
@@ -197,5 +259,6 @@ function wireOdie() {
 window.addEventListener("pywebviewready", () => {
   wireOdie();
   odieRefresh();
+  loadVault();
   setInterval(odieRefresh, 2000);
 });
