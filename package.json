@@ -1,0 +1,11 @@
+{
+  "name": "odie-relay-build",
+  "private": true,
+  "description": "Workers Builds deploys odie-relay from the top of the repo (see wrangler.toml); this installs the relay's runtime packages there.",
+  "dependencies": {
+    "@cloudflare/codemode": "^0.5.10"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
