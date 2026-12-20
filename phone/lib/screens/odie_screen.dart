@@ -26,6 +26,7 @@ class _OdieScreenState extends State<OdieScreen> {
       (finalText) {
         if (!mounted) return;
         setState(() => listening = false);
+        if (finalText.trim().isEmpty) return;  // silence ends a hands-free conversation
         appState.send(finalText, spoken: true);
       },
     );
@@ -34,6 +35,20 @@ class _OdieScreenState extends State<OdieScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Speech recognition isn\'t available. Allow the microphone in Android settings.')));
     }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    appState.listenAgain = () {
+      if (mounted) _startListening();
+    };
+  }
+
+  @override
+  void dispose() {
+    appState.listenAgain = null;
+    super.dispose();
   }
 
   Future<void> _stopListening() async {
@@ -76,10 +91,15 @@ class _OdieScreenState extends State<OdieScreen> {
                 children: [
                   const Text('Odie', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
                   const Spacer(),
-                  InkWell(
+                  Semantics(
+                    button: true,
+                    label: 'Connection: ${status.$1}. Double-tap to check again.',
+                    excludeSemantics: true,
+                    child: InkWell(
                     borderRadius: BorderRadius.circular(999),
                     onTap: appState.refreshLink,
                     child: Container(
+                      constraints: const BoxConstraints(minHeight: 48),  // a comfortable touch target
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
                           color: const Color(0xFF17131C),
@@ -91,6 +111,7 @@ class _OdieScreenState extends State<OdieScreen> {
                         Text(status.$1, style: const TextStyle(fontSize: 13, color: Color(0xFFD9D2E0))),
                       ]),
                     ),
+                  ),
                   ),
                 ],
               ),
@@ -113,7 +134,10 @@ class _OdieScreenState extends State<OdieScreen> {
               OdieCharacter(face: face, size: 210),
               const SizedBox(height: 8),
               Flexible(
-                child: Container(
+                // Screen readers announce new replies here when Odie isn't reading them aloud itself.
+                child: Semantics(
+                  liveRegion: !appState.speakReplies,
+                  child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   decoration: BoxDecoration(
@@ -126,11 +150,12 @@ class _OdieScreenState extends State<OdieScreen> {
                     ]),
                   ),
                 ),
+                ),
               ),
               const Spacer(),
               Semantics(
                 button: true,
-                label: 'Hold to talk to Odie',
+                label: listening ? 'Listening. Double-tap to send.' : 'Talk to Odie. Double-tap to start, or touch and hold while you speak.',
                 child: GestureDetector(
                   onLongPressStart: (_) => _startListening(),
                   onLongPressEnd: (_) => _stopListening(),

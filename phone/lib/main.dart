@@ -50,6 +50,17 @@ class OdieApp extends StatelessWidget {
         navigationBarTheme: const NavigationBarThemeData(backgroundColor: Color(0xFF0F0D13), indicatorColor: Color(0x33FF4FA3)),
         useMaterial3: true,
       ),
+      // Simple mode makes all text a quarter bigger, on top of the phone's own text size.
+      builder: (context, child) => ListenableBuilder(
+        listenable: appState,
+        builder: (context, _) {
+          final mq = MediaQuery.of(context);
+          return MediaQuery(
+            data: appState.simpleMode ? mq.copyWith(textScaler: TextScaler.linear(mq.textScaler.scale(1) * 1.25)) : mq,
+            child: child!,
+          );
+        },
+      ),
       home: ListenableBuilder(
         listenable: appState,
         builder: (context, _) {
@@ -94,18 +105,26 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [const OdieScreen(), const ChatScreen(), const SettingsScreen()];
-    return Scaffold(
-      body: SafeArea(child: IndexedStack(index: tab, children: pages)),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.face_outlined), label: 'Odie'),
-          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Chat'),
-          NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),
-        ],
-      ),
+    return ListenableBuilder(
+      listenable: appState,
+      builder: (context, _) {
+        // Simple mode: just talk to Odie, and Settings.
+        final simple = appState.simpleMode;
+        final pages = [const OdieScreen(), if (!simple) const ChatScreen(), const SettingsScreen()];
+        final shown = tab.clamp(0, pages.length - 1);
+        return Scaffold(
+          body: SafeArea(child: IndexedStack(index: shown, children: pages)),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: shown,
+            onDestinationSelected: (i) => setState(() => tab = i),
+            destinations: [
+              const NavigationDestination(icon: Icon(Icons.face_outlined), label: 'Odie'),
+              if (!simple) const NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Chat'),
+              const NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),
+            ],
+          ),
+        );
+      },
     );
   }
 }

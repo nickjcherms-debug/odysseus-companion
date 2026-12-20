@@ -23,12 +23,27 @@ function el(tag, cls, text) {
 // ---- navigation -----------------------------------------------------------
 document.querySelectorAll(".nav[data-page]").forEach((b) =>
   b.addEventListener("click", () => {
-    document.querySelectorAll(".nav").forEach((n) => n.classList.remove("active"));
+    document.querySelectorAll(".nav").forEach((n) => { n.classList.remove("active"); n.removeAttribute("aria-current"); });
     b.classList.add("active");
+    b.setAttribute("aria-current", "page");  // screen readers announce which page is open
     document.querySelectorAll(".page").forEach((p) => (p.hidden = true));
-    $("page-" + b.dataset.page).hidden = false;
+    const page = $("page-" + b.dataset.page);
+    page.hidden = false;
+    page.querySelector("h1")?.focus();  // keyboard and screen-reader users land on the new page
   })
 );
+
+// ---- text size (also: Ctrl + and Ctrl - zoom the whole window) ----------------------
+const TEXT_SIZES = { normal: 1, large: 1.2, xlarge: 1.4 };
+function applyTextSize(size) {
+  document.documentElement.style.zoom = TEXT_SIZES[size] || 1;
+  try { localStorage.setItem("textSize", size); } catch (e) { /* storage can be unavailable */ }
+}
+let savedSize = "normal";
+try { savedSize = localStorage.getItem("textSize") || "normal"; } catch (e) { /* default size */ }
+applyTextSize(savedSize);
+$("st-text-size").value = savedSize;
+$("st-text-size").addEventListener("change", (e) => applyTextSize(e.target.value));
 
 async function call(name, ...args) {
   if (!api) return null;

@@ -6,6 +6,7 @@
 // Board: Waveshare ESP32-S3-Touch-AMOLED-1.75C (its BSP drives screen, touch, mics, speaker).
 
 #include <string.h>
+#include <math.h>
 #include <ctype.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -61,8 +62,11 @@ static lv_obj_t *face_img, *caption;
 static volatile bool holding;
 static SemaphoreHandle_t press_sem;
 
+static volatile int64_t last_activity_us;  // touches and new messages keep the screen lit
+
 static void show(int face, const char *text)
 {
+    last_activity_us = esp_timer_get_time();
     bsp_display_lock(0);
     lv_image_set_src(face_img, &faces[face]);
     lv_label_set_text(caption, text);
@@ -73,6 +77,7 @@ static void touch_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_PRESSED) {
+        last_activity_us = esp_timer_get_time();
         holding = true;
         xSemaphoreGive(press_sem);
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
@@ -512,6 +517,40 @@ static void link_device(void)
     }
 }
 
+// ---- sound cues and screen dimming ------------------------------------------------
+// A rising chirp means "listening", a falling one "got it, thinking", so Odie can be used
+// without looking at it. The screen dims after 30 s and turns off after 2 minutes; a touch
+// (which also starts listening) or a new message turns it back on.
+static void chirp(esp_codec_dev_handle_t spk, int from_hz, int to_hz)
+{
+    static int16_t tone[RATE / 10];  // 100 ms
+    const int n = sizeof(tone) / sizeof(tone[0]);
+    float phase = 0;
+    for (int i = 0; i < n; i++) {
+        float hz = from_hz + (to_hz - from_hz) * (float)i / n;
+        phase += 2 * (float)M_PI * hz / RATE;
+        float fade = i < n / 10 ? (float)i / (n / 10) : i > n * 9 / 10 ? (float)(n - i) / (n / 10) : 1;
+        tone[i] = (int16_t)(6000 * fade * sinf(phase));
+    }
+    esp_codec_dev_write(spk, tone, sizeof(tone));
+}
+
+static void screen_task(void *arg)
+{
+    int level = 100;
+    for (;;) {
+        int64_t idle = esp_timer_get_time() - last_activity_us;
+        int want = (holding || idle < 30LL * 1000000) ? 100 : idle < 120LL * 1000000 ? 20 : 0;
+        if (want != level) {
+            bsp_display_lock(0);
+            bsp_display_brightness_set(want);
+            bsp_display_unlock();
+            level = want;
+        }
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+}
+
 static void talk_task(void *arg)
 {
     esp_codec_dev_handle_t spk = bsp_audio_codec_speaker_init();
@@ -558,6 +597,7 @@ static void talk_task(void *arg)
             continue;
         }
         show(F_LISTENING, "Listening...");
+        chirp(spk, 660, 990);
         rec_len = 0;
         rec_done = false;
         xTaskCreatePinnedToCore(upload_task, "upload", 8192, NULL, 4, NULL, 0);
@@ -568,7 +608,10 @@ static void talk_task(void *arg)
             rec_len = len;
         }
         rec_done = true;
-        if (len >= MIN_REC) show(F_THINKING, "Thinking...");
+        if (len >= MIN_REC) {
+            show(F_THINKING, "Thinking...");
+            chirp(spk, 880, 550);
+        }
         xSemaphoreTake(up_done, portMAX_DELAY);
         if (len < MIN_REC) {
             brain_reset();  // the half-sent question is abandoned with its connection
@@ -609,6 +652,7 @@ void app_main(void)
     press_sem = xSemaphoreCreateBinary();
     ui_init();
     xTaskCreate(usb_task, "usb", 4096, NULL, 3, NULL);
+    xTaskCreate(screen_task, "screen", 3072, NULL, 2, NULL);
     if (cfg_ssid[0]) wifi_init();
     xTaskCreatePinnedToCore(talk_task, "talk", 8192, NULL, 5, NULL, 1);
     ESP_LOGI(TAG, "Odie ready");

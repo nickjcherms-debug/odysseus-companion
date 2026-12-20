@@ -56,6 +56,9 @@ class AppState extends ChangeNotifier {
   bool thinking = false;
   bool speakReplies = true;
   double speechRate = 0.5;
+  bool handsFree = false;  // after a spoken question, listen again once Odie finishes speaking
+  bool simpleMode = false;  // bigger text, just the Odie and Settings tabs
+  VoidCallback? listenAgain;  // set by the Odie screen while it's showing
   String? sessionId;
   String? modelLabel;
   String? _endpointId;
@@ -89,6 +92,8 @@ class AppState extends ChangeNotifier {
     messages.addAll(msgs.map((m) => ChatMessage.fromJson(jsonDecode(m))));
     speakReplies = _prefs.getBool('speakReplies') ?? true;
     speechRate = _prefs.getDouble('speechRate') ?? 0.5;
+    handsFree = _prefs.getBool('handsFree') ?? false;
+    simpleMode = _prefs.getBool('simpleMode') ?? false;
     sessionId = _prefs.getString('sessionId');
     _endpointId = _prefs.getString('endpointId');
     _model = _prefs.getString('model');
@@ -281,7 +286,22 @@ class AppState extends ChangeNotifier {
     thinking = false;
     await _save();
     notifyListeners();
-    if (speakReplies && link == Link.online) await voice.speak(reply);
+    if (speakReplies && link == Link.online) {
+      await voice.speak(reply);  // returns when Odie has finished speaking
+      if (spoken && handsFree) listenAgain?.call();
+    }
+  }
+
+  Future<void> setHandsFree(bool v) async {
+    handsFree = v;
+    await _prefs.setBool('handsFree', v);
+    notifyListeners();
+  }
+
+  Future<void> setSimpleMode(bool v) async {
+    simpleMode = v;
+    await _prefs.setBool('simpleMode', v);
+    notifyListeners();
   }
 
   Future<void> setSpeakReplies(bool v) async {

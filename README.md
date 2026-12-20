@@ -78,6 +78,20 @@ against their limit. Only you can change AI keys, tools, the round device and th
 emergency stop pauses everyone. Removing someone deletes their Odie data on the Worker and signs
 them out.
 
+### Accessibility
+
+- **Phone:** Settings, then Accessibility. **Simple mode** makes text a quarter bigger on top of
+  Android's own text size, and leaves just the Odie and Settings tabs. **Hands-free conversation**
+  listens again after Odie answers out loud; stay quiet to stop. TalkBack reads the connection
+  status, the talk button and each new reply.
+- **Desktop:** Settings, then Display, for larger text (Ctrl + and Ctrl - also zoom). There's a
+  visible keyboard focus, and each page's heading is announced when it opens. Windows contrast
+  themes and "more contrast" are followed. Works with Narrator and NVDA.
+- **Round device:** a rising chirp means it's listening and a falling chirp means it's thinking,
+  so you don't need to look at it. The screen dims after 30 seconds and turns off after 2 minutes;
+  a touch or a new reply lights it again. A custom "Hey Odie" wake word is on its way: see
+  [docs/hey-odie-wake-word.md](docs/hey-odie-wake-word.md).
+
 ### Automatic updates
 
 Every build of `main` publishes a release with `version.txt` (the build number). Each Odie setup
