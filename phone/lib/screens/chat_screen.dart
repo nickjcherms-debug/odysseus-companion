@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../main.dart';
+import '../widgets/odie_character.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -52,28 +53,33 @@ class _ChatScreenState extends State<ChatScreen> {
                       if (i == msgs.length) {
                         return const Padding(
                           padding: EdgeInsets.all(12),
-                          child: Text('Odie is thinking…', style: TextStyle(color: muted)),
+                          child: Row(children: [OdieCharacter(face: 'thinking', size: 32), SizedBox(width: 8), Text('Odie is thinking…', style: TextStyle(color: muted))]),
                         );
                       }
                       final m = msgs[i];
-                      return Align(
-                        alignment: m.fromUser ? Alignment.centerRight : Alignment.centerLeft,
-                        child: Container(
-                          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
-                          margin: const EdgeInsets.symmetric(vertical: 5),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: m.fromUser ? const Color(0xFF1A2A44) : panel,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            SelectableText(m.text, style: const TextStyle(fontSize: 15, height: 1.45)),
-                            const SizedBox(height: 4),
-                            Text('${m.fromUser ? 'You' : 'Odie'} · ${_time(m.time)}${m.tag.isEmpty ? '' : ' · ${m.tag}'}',
-                                style: const TextStyle(fontSize: 11, color: muted)),
-                          ]),
+                      final bubble = Container(
+                        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * (m.fromUser ? 0.78 : 0.7)),
+                        margin: const EdgeInsets.symmetric(vertical: 5),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: m.fromUser ? accent : panel,
+                          border: m.fromUser ? null : Border.all(color: line),
+                          borderRadius: m.fromUser
+                              ? const BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomLeft: Radius.circular(18), bottomRight: Radius.circular(4))
+                              : const BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomLeft: Radius.circular(4), bottomRight: Radius.circular(18)),
                         ),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          SelectableText(m.text, style: TextStyle(fontSize: 16, height: 1.4, color: m.fromUser ? onAccent : textColor)),
+                          const SizedBox(height: 4),
+                          Text('${_time(m.time)}${m.tag.isEmpty ? '' : ' · ${m.tag}'}',
+                              style: TextStyle(fontSize: 11, color: m.fromUser ? onAccent.withValues(alpha: .7) : muted)),
+                        ]),
                       );
+                      if (m.fromUser) return Align(alignment: Alignment.centerRight, child: bubble);
+                      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Padding(padding: EdgeInsets.only(top: 6, right: 8), child: OdieCharacter(face: 'happy', size: 32)),
+                        Flexible(child: bubble),
+                      ]);
                     },
                   ),
           ),
@@ -92,7 +98,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     filled: true,
                     fillColor: panel,
                     border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(999),
                         borderSide: const BorderSide(color: line)),
                   ),
                 ),

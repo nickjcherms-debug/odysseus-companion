@@ -6,11 +6,14 @@ import 'screens/odie_screen.dart';
 import 'screens/pair_screen.dart';
 import 'screens/settings_screen.dart';
 
-const accent = Color(0xFFE3B25A);
-const ground = Color(0xFF0B1320);
-const panel = Color(0xFF111C2E);
-const line = Color(0xFF2A3A55);
-const muted = Color(0xFF9AA6B8);
+// The approved pink design: Odie's body color on a near-black, faintly plum ground.
+const accent = Color(0xFFFF4FA3);
+const onAccent = Color(0xFF1A0B14);
+const ground = Color(0xFF0C0A10);
+const panel = Color(0xFF15121A);
+const line = Color(0xFF241F2A);
+const muted = Color(0xFFABA3B5);
+const textColor = Color(0xFFF4EEF6);
 
 final appState = AppState();
 
@@ -29,7 +32,8 @@ class OdieApp extends StatelessWidget {
       seedColor: accent,
       brightness: Brightness.dark,
       primary: accent,
-      onPrimary: const Color(0xFF1A1206),
+      onPrimary: onAccent,
+      onSurface: textColor,
       surface: ground,
     );
     return MaterialApp(
@@ -41,9 +45,9 @@ class OdieApp extends StatelessWidget {
         cardTheme: CardThemeData(
           color: panel,
           elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: line)),
         ),
-        navigationBarTheme: const NavigationBarThemeData(backgroundColor: Color(0xFF0E1726)),
+        navigationBarTheme: const NavigationBarThemeData(backgroundColor: Color(0xFF0F0D13), indicatorColor: Color(0x33FF4FA3)),
         useMaterial3: true,
       ),
       home: ListenableBuilder(

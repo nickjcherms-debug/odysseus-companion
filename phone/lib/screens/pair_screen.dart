@@ -7,7 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../main.dart';
 import '../odysseus_api.dart';
-import '../widgets/owl.dart';
+import '../widgets/odie_character.dart';
 import 'cloud_screen.dart';
 
 class PairScreen extends StatefulWidget {
@@ -81,14 +81,13 @@ class _PairScreenState extends State<PairScreen> {
           padding: const EdgeInsets.all(24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const Spacer(),
-            const Center(child: Owl(feeling: 'curious', size: 160)),
+            const Center(child: OdieCharacter(face: 'happy', size: 180)),
             const SizedBox(height: 20),
             const Text('Meet Odie', textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             const Text(
-              'Sign in with Google to use Odie anywhere, with or without your PC. '
-              'Or pair with Odysseus: in the desktop app, go to Phone and press “Pair a phone”, then scan the code here.',
+              'Sign in with the same Google account as your desktop app to use Odie anywhere, with or without your PC.',
               textAlign: TextAlign.center,
               style: TextStyle(color: muted, height: 1.5),
             ),
@@ -104,18 +103,18 @@ class _PairScreenState extends State<PairScreen> {
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
             ),
             const SizedBox(height: 10),
-            OutlinedButton.icon(
+            // The older direct pairing with the desktop app's relay stays available, but out of the way.
+            TextButton.icon(
               onPressed: busy ? null : _scan,
               icon: busy
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.qr_code_scanner),
-              label: Text(busy ? 'Connecting…' : 'Scan pairing code'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                  : const Icon(Icons.qr_code_scanner, size: 18),
+              label: Text(busy ? 'Connecting…' : 'Pair with the desktop app instead'),
             ),
             const SizedBox(height: 8),
             TextButton(
               onPressed: busy ? null : _otherWays,
-              child: const Text('Other ways to scan (Odie\'s camera, or a photo)'),
+              child: const Text('Other ways to scan (Odie\'s camera, or a photo)', style: TextStyle(color: muted)),
             ),
           ]),
         ),
