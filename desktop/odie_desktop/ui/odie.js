@@ -279,7 +279,6 @@ async function saveOdieSettings(values) {
 function wireOdie() {
   $("od-url-save").onclick = async () => { if ((await odieCall("odie_save_url", $("od-url").value)).ok) toast("Address saved."); };
   $("od-signin").onclick = async () => {
-    await odieCall("odie_save_url", $("od-url").value);
     if ((await odieCall("odie_sign_in")).ok) toast("Finish signing in in your browser.");
   };
   $("od-signout").onclick = async () => { if (confirm("Sign this PC out of Odie?")) await odieCall("odie_sign_out"); };

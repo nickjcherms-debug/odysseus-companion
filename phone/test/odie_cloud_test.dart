@@ -49,4 +49,12 @@ void main() {
     await cloud.setUrl('http://plain.example');
     await expectLater(cloud.signIn(), throwsA(isA<OdieCloudException>()));
   });
+
+  test('a fresh install uses Odie\'s own Worker, with nothing to type', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final cloud = OdieCloud(client: MockClient((r) async => http.Response('{}', 404)));
+    await cloud.load();
+    expect(cloud.url, defaultWorker);
+    expect(cloud.signedIn, isFalse);
+  });
 }

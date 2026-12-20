@@ -97,7 +97,16 @@ class _PairScreenState extends State<PairScreen> {
             ],
             const Spacer(),
             FilledButton.icon(
-              onPressed: busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CloudScreen())),
+              // One tap: opens Google sign-in straight away (Odie's Worker is built in), then shows the account.
+              onPressed: busy
+                  ? null
+                  : () {
+                      final messenger = ScaffoldMessenger.of(context);
+                      appState.signIn(appState.cloud.url).catchError((Object e) {
+                        messenger.showSnackBar(SnackBar(content: Text('$e')));
+                      });
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const CloudScreen()));
+                    },
               icon: const Icon(Icons.login),
               label: const Text('Sign in with Google'),
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
