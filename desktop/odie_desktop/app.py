@@ -205,9 +205,9 @@ class Api:
 
     def odie_save_settings(self, values: dict):
         self._guard()
-        if values.get("brain") == "odysseus" and not self._app.account.data.get("odysseus_token"):
+        if values.get("brain") in ("odysseus", "auto") and not self._app.account.data.get("odysseus_token"):
             got = self._app.odysseus_token_for_odie()
-            if not got.get("ok"):
+            if not got.get("ok") and values["brain"] == "odysseus":  # Auto just skips the local AI without it
                 return got
         result = self._odie("PUT", "/api/settings", values)
         if result["ok"]:
@@ -242,6 +242,39 @@ class Api:
         self._guard()
         return self._odie("POST", "/link/approve", {"code": code, "name": "Odie round screen"},
                           done="Linked. Odie should say so on its screen.")
+
+    # AI accounts: keys stay on this PC
+    def vault_load(self):
+        self._guard()
+        return {"ok": True, **self._app.account.vault.public()}
+
+    def vault_save_key(self, provider: str, key: str):
+        self._guard()
+        return self._app.account.vault.set_key(provider, key)
+
+    def vault_remove_key(self, provider: str):
+        self._guard()
+        return self._app.account.vault.remove_key(provider)
+
+    def vault_save(self, values: dict):
+        self._guard()
+        return self._app.account.vault.set_options(values or {})
+
+    def vault_test(self, provider: str):
+        self._guard()
+        return self._app.account.vault.test(provider)
+
+    def vault_pause(self, paused: bool):
+        """Emergency stop: this PC's AIs stop at once, and the Worker stops using its own Claude."""
+        self._guard()
+        acct = self._app.account
+        acct.vault.set_paused(paused)
+        if not acct.signed_in:
+            return {"ok": True, "message": "Paused on this PC" if paused else "Running again"}
+        status, _ = acct.call("PUT", "/api/settings", {"paused": bool(paused)})
+        if status != 200:
+            return {"ok": False, "error": "This PC stopped, but the Worker didn't get the message. Try again."}
+        return {"ok": True, "message": "Odie is paused everywhere" if paused else "Odie is running again"}
 
     def device_flash(self):
         self._guard()

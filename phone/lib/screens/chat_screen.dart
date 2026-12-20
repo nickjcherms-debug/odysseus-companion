@@ -69,7 +69,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             SelectableText(m.text, style: const TextStyle(fontSize: 15, height: 1.45)),
                             const SizedBox(height: 4),
-                            Text('${m.fromUser ? 'You' : 'Odie'} · ${_time(m.time)}',
+                            Text('${m.fromUser ? 'You' : 'Odie'} · ${_time(m.time)}${m.tag.isEmpty ? '' : ' · ${m.tag}'}',
                                 style: const TextStyle(fontSize: 11, color: muted)),
                           ]),
                         ),

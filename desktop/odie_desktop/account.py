@@ -17,11 +17,13 @@ from typing import Callable, Optional
 
 from .config import Config, log_dir
 from .secret_store import SecretStore
+from .vault import NoAnswer, Vault
 
 
 class OdieAccount:
-    def __init__(self, cfg: Config, store: Optional[SecretStore] = None):
+    def __init__(self, cfg: Config, store: Optional[SecretStore] = None, vault: Optional[Vault] = None):
         self.cfg = cfg
+        self.vault = vault or Vault()
         self.store = store or SecretStore("odie-account.bin")
         try:
             self.data = self.store.load()
@@ -193,10 +195,26 @@ class OdieAccount:
             return
         if m.get("type") != "ask":
             return
+        text = str(m.get("text", ""))[:4000]
+
+        def local():
+            try:
+                return self.ask_odysseus(text)
+            except Exception:
+                self._ody_session = ""
+                raise
         try:
-            text = await asyncio.to_thread(self.ask_odysseus, str(m.get("text", ""))[:4000])
-        except Exception as e:  # noqa: BLE001 - the Worker falls back to Claude on no answer
-            self.log(f"Odysseus couldn't answer: {e}")
-            self._ody_session = ""
+            if m.get("mode") == "auto":
+                messages = [{"role": x["role"], "content": x["content"][:8000]} for x in (m.get("messages") or [])[-20:]
+                            if isinstance(x, dict) and x.get("role") in ("user", "assistant") and isinstance(x.get("content"), str)]
+                answer, brain, cost = await asyncio.to_thread(
+                    self.vault.ask, str(m.get("system", ""))[:20000], messages or [{"role": "user", "content": text}],
+                    local if self.data.get("odysseus_token") else None)
+            else:
+                answer, brain, cost = await asyncio.to_thread(local), "odysseus", 0.0
+        except (NoAnswer, Exception) as e:  # noqa: BLE001 - tell the Worker at once so it can fall back
+            self.log(f"No answer from this PC: {e}")
+            await ws.send(json.dumps({"type": "answer", "id": m.get("id"), "text": None}))
             return
-        await ws.send(json.dumps({"type": "answer", "id": m.get("id"), "text": text}))
+        await ws.send(json.dumps({"type": "answer", "id": m.get("id"), "text": answer, "brain": brain,
+                                  "cost_usd": round(cost, 6)}))

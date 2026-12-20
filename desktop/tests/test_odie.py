@@ -10,6 +10,8 @@ from odie_desktop import account as account_mod
 from odie_desktop import device
 from odie_desktop.account import OdieAccount
 from odie_desktop.config import Config
+from odie_desktop import vault as vault_mod
+from odie_desktop.vault import NoAnswer, Vault
 
 
 class MemoryStore:
@@ -96,32 +98,89 @@ def test_401_signs_out(worker):
     assert store.saved["odysseus_token"] == "ody_x", "the Odysseus token stays"
 
 
+class WS:
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, m):
+        self.sent.append(json.loads(m))
+
+
+def answer(acct, **ask):
+    ws = WS()
+    asyncio.run(acct._answer(ws, json.dumps({"type": "ask", "id": "a1", "text": "hi", **ask})))
+    return ws.sent
+
+
 def test_bridge_answers_with_odysseus(monkeypatch):
-    acct = OdieAccount(Config(), MemoryStore())
+    acct = OdieAccount(Config(), MemoryStore(), Vault(MemoryStore()))
     monkeypatch.setattr(acct, "ask_odysseus", lambda text: "[happy] Odysseus says " + text)
-    sent = []
-
-    class WS:
-        async def send(self, m):
-            sent.append(json.loads(m))
-    asyncio.run(acct._answer(WS(), json.dumps({"type": "ask", "id": "a1", "text": "hi"})))
-    assert sent == [{"type": "answer", "id": "a1", "text": "[happy] Odysseus says hi"}]
+    assert answer(acct) == [{"type": "answer", "id": "a1", "text": "[happy] Odysseus says hi",
+                             "brain": "odysseus", "cost_usd": 0.0}]
 
 
-def test_bridge_stays_quiet_when_odysseus_fails(monkeypatch, tmp_path):
-    monkeypatch.setenv("APPDATA", str(tmp_path))
-    acct = OdieAccount(Config(), MemoryStore())
+def test_bridge_says_no_answer_at_once_when_odysseus_fails(monkeypatch):
+    acct = OdieAccount(Config(), MemoryStore(), Vault(MemoryStore()))
 
     def boom(text):
         raise OSError("not running")
     monkeypatch.setattr(acct, "ask_odysseus", boom)
-    sent = []
+    assert answer(acct) == [{"type": "answer", "id": "a1", "text": None}]  # the Worker falls back without waiting
 
-    class WS:
-        async def send(self, m):
-            sent.append(m)
-    asyncio.run(acct._answer(WS(), json.dumps({"type": "ask", "id": "a1", "text": "hi"})))
-    assert sent == []  # the Worker times out and falls back to Claude
+
+def test_auto_brain_goes_local_then_cheapest_key_and_tracks_spend(monkeypatch):
+    vault = Vault(MemoryStore())
+    acct = OdieAccount(Config(), MemoryStore(), vault)
+    acct.data["odysseus_token"] = "ody_x"
+    monkeypatch.setattr(acct, "ask_odysseus", lambda text: "[happy] local")
+    ask = {"mode": "auto", "system": "You are Odie", "messages": [{"role": "user", "content": "hi"}]}
+    assert answer(acct, **ask)[0]["brain"] == "local"
+
+    def down(text):
+        raise OSError("off")
+    monkeypatch.setattr(acct, "ask_odysseus", down)
+    seen = []
+
+    def fake(name):
+        def call(key, model, system, messages):
+            seen.append((name, key, model, system, messages))
+            return "[happy] from " + name, 1_000_000, 100_000
+        return call
+    monkeypatch.setattr(vault_mod, "CALLS", {p: fake(p) for p in vault_mod.PROVIDERS})
+    assert answer(acct, **ask)[0]["text"] is None, "no keys yet: no paid AI is tried"
+    assert vault.set_key("claude", "sk-ant-" + "x" * 30)["ok"]
+    assert vault.set_key("gemini", "AIza" + "y" * 30)["ok"]
+    got = answer(acct, **ask)[0]
+    assert got["brain"] == "gemini" and got["text"] == "[happy] from gemini"
+    assert got["cost_usd"] == pytest.approx(0.25 + 0.15)  # 1M in at $0.25 + 100k out at $1.50
+    assert seen[-1][2:] == ("gemini-3.1-flash-lite", "You are Odie", [{"role": "user", "content": "hi"}])
+    assert vault.public()["providers"]["gemini"]["key"] == "…" + "y" * 4, "only the last four characters show"
+    assert "AIza" not in json.dumps(vault.public())
+
+    vault.set_options({"providers": {"gemini": {"cap": 0.1}}})
+    assert answer(acct, **ask)[0]["brain"] == "claude", "Gemini is over its own cap, so Claude answers"
+    vault.set_options({"cap_usd": 0.1})
+    assert answer(acct, **ask)[0]["text"] is None, "the overall cap stops every paid AI"
+
+
+def test_vault_pause_pin_and_validation():
+    vault = Vault(MemoryStore())
+    vault.set_key("openai", "sk-" + "z" * 30)
+    vault_mod.CALLS["openai"], real = (lambda *a: ("[happy] hi", 10, 10)), vault_mod.CALLS["openai"]
+    try:
+        assert vault.set_options({"pin": "openai"})["ok"]
+        assert vault.ask("s", [{"role": "user", "content": "hi"}], lambda: "local")[1] == "openai"
+        vault.set_paused(True)
+        with pytest.raises(NoAnswer):
+            vault.ask("s", [], lambda: "local")
+    finally:
+        vault_mod.CALLS["openai"] = real
+    assert not vault.set_key("openai", "short")["ok"]
+    assert not vault.set_key("nope", "x" * 30)["ok"]
+    before = vault.public()
+    assert not vault.set_options({"cap_usd": 5, "providers": {"claude": {"model": "has space"}}})["ok"]
+    assert vault.public() == before, "a bad value changes nothing"
+    assert not vault.test("claude")["ok"]
 
 
 def test_split_image_keeps_nvs_untouched():

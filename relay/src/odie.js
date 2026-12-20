@@ -4,7 +4,8 @@ export const FACES = ["neutral", "happy", "thinking", "confused", "proud"];
 export const VOICES = ["luna", "asteria", "athena", "hera", "stella", "orion", "arcas", "perseus", "angus", "orpheus", "helios", "zeus"];
 
 export const DEFAULT_SETTINGS = {
-  brain: "cloud",               // "cloud" = Claude through Cloudflare, "odysseus" = the PC's local AI
+  brain: "auto",                // "auto" = the PC's AI accounts (local first), "cloud" = Claude through Cloudflare, "odysseus" = the PC's local AI only
+  paused: false,                // emergency stop from the desktop app: only free quick commands answer
   model: "claude-haiku-5-5",
   personality: "",              // extra notes added to Odie's character
   voice: "luna",
@@ -71,13 +72,15 @@ export function costUsd(u, rates) {
     + (u.claude_cache_write || 0) / 1e6 * rates.claude_in_per_mtok * 1.25
     + (u.claude_out || 0) / 1e6 * rates.claude_out_per_mtok
     + (u.stt_seconds || 0) / 60 * rates.stt_per_minute
-    + (u.tts_chars || 0) / 1000 * rates.tts_per_1k_chars;
+    + (u.tts_chars || 0) / 1000 * rates.tts_per_1k_chars
+    + (u.pc_usd || 0);  // what the PC's own AI accounts spent, as it reported
 }
 
 // Only the fields a client may change, each checked; anything else is ignored.
 export function cleanSettings(input, current) {
   const s = { ...current, rates: { ...current.rates } };
-  if (["cloud", "odysseus"].includes(input.brain)) s.brain = input.brain;
+  if (["auto", "cloud", "odysseus"].includes(input.brain)) s.brain = input.brain;
+  if (typeof input.paused === "boolean") s.paused = input.paused;
   if (typeof input.model === "string" && /^claude-[a-z0-9.-]{3,60}$/.test(input.model)) s.model = input.model;
   if (typeof input.personality === "string") s.personality = input.personality.slice(0, 2000);
   if (VOICES.includes(input.voice)) s.voice = input.voice;

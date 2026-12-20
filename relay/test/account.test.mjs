@@ -138,3 +138,52 @@ test("removing a device signs it out", async () => {
   await call(a, "DELETE", "/api/devices/" + id, { token: app });
   assert.equal((await call(a, "GET", "/api/me", { token: phone })).status, 401);
 });
+
+// A desktop app on the brain bridge that answers each question with reply(ask).
+function withPc(reply) {
+  const ctx = fakeCtx();
+  const asks = [];
+  let acct;
+  ctx.getWebSockets = () => [{ send: (raw) => {
+    const m = JSON.parse(raw);
+    asks.push(m);
+    queueMicrotask(() => acct.webSocketMessage(null, JSON.stringify({ type: "answer", id: m.id, ...reply(m) })));
+  } }];
+  acct = new Account(ctx, env);
+  return { a: acct, asks };
+}
+
+test("auto brain asks the PC's AI accounts with the full prompt and counts what they spent", async () => {
+  const { a, asks } = withPc(() => ({ text: "[happy] From Gemini.", brain: "gemini", cost_usd: 0.002 }));
+  const app = await a.issue("session", "Phone");
+  const calls = mockClaude();
+  const r = await (await call(a, "POST", "/odie/ask", { token: app, body: { text: "hello" } })).json();
+  assert.deepEqual(r, { face: "happy", text: "From Gemini.", brain: "gemini", cost_usd: 0.002 });
+  assert.equal(asks[0].mode, "auto");
+  assert.match(asks[0].system, /You are Odie/);
+  assert.deepEqual(asks[0].messages, [{ role: "user", content: "hello" }]);
+  assert.equal(calls.length, 0, "the Worker's own Claude isn't used");
+  const usage = await (await call(a, "GET", "/api/usage", { token: app })).json();
+  assert.equal(usage.months[0].pc_usd, 0.002);
+  assert.equal(usage.months[0].requests, 1);
+});
+
+test("a PC with no answer falls back to the Worker at once", async () => {
+  const { a } = withPc(() => ({ text: null }));
+  const app = await a.issue("session", "Phone");
+  mockClaude("[proud] Cloud here.");
+  const started = Date.now();
+  const r = await (await call(a, "POST", "/odie/ask", { token: app, body: { text: "hello" } })).json();
+  assert.deepEqual(r, { face: "proud", text: "Cloud here.", brain: "cloud-fallback" });
+  assert.ok(Date.now() - started < 5000, "no 30-second wait");
+});
+
+test("emergency stop leaves only free quick commands", async () => {
+  const a = new Account(fakeCtx(), env);
+  const app = await a.issue("session", "Phone");
+  await call(a, "PUT", "/api/settings", { token: app, body: { paused: true } });
+  const calls = mockClaude();
+  assert.equal((await (await call(a, "POST", "/odie/ask", { token: app, body: { text: "tell me a joke" } })).json()).brain, "paused");
+  assert.equal((await (await call(a, "POST", "/odie/ask", { token: app, body: { text: "what time is it" } })).json()).brain, "rule");
+  assert.equal(calls.length, 0);
+});
