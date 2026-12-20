@@ -10,15 +10,17 @@ from typing import Optional
 FIRMWARE_URL = ("https://github.com/nickjcherms-debug/odysseus-companion/"
                 "releases/latest/download/odie-firmware.bin")
 ESPRESSIF_VID = 0x303A
-# firmware/partitions.csv: bootloader + partition table end before NVS (0x9000), the app starts at 0x10000.
-NVS_OFFSET, APP_OFFSET = 0x9000, 0x10000
+# firmware/partitions.csv: bootloader + partition table end before NVS (0x9000); the update-slot
+# record (otadata) is at 0xF000 and the first app slot at 0x20000.
+NVS_OFFSET, OTADATA_OFFSET, OTADATA_SIZE, APP_OFFSET = 0x9000, 0xF000, 0x2000, 0x20000
 
 
-def split_image(merged: bytes) -> tuple[bytes, bytes]:
-    """The merged release image, minus the NVS area that holds Odie's Wi-Fi and link."""
+def split_image(merged: bytes) -> tuple[bytes, bytes, bytes]:
+    """The merged release image, minus the NVS area that holds Odie's Wi-Fi and link.
+    The blank otadata is written too, so Odie boots the freshly flashed first slot."""
     if len(merged) <= APP_OFFSET or merged[:1] != b"\xe9" or merged[APP_OFFSET:APP_OFFSET + 1] != b"\xe9":
         raise OSError("The firmware download isn't an Odie firmware image")
-    return merged[:NVS_OFFSET], merged[APP_OFFSET:]
+    return merged[:NVS_OFFSET], merged[OTADATA_OFFSET:OTADATA_OFFSET + OTADATA_SIZE], merged[APP_OFFSET:]
 
 
 def find_port() -> Optional[str]:
@@ -35,12 +37,14 @@ def flash(port: str, log) -> None:
     path = Path(tempfile.gettempdir()) / "odie-firmware.bin"
     log("Downloading the newest Odie firmware from GitHub")
     urllib.request.urlretrieve(FIRMWARE_URL, path)
-    boot, app = split_image(path.read_bytes())
-    (path.parent / "odie-boot.bin").write_bytes(boot)
-    (path.parent / "odie-app.bin").write_bytes(app)
-    log(f"Flashing {len(app) // 1024} KB to {port}")
+    parts = dict(zip(("boot", "otadata", "app"), split_image(path.read_bytes())))
+    for name, data in parts.items():
+        (path.parent / f"odie-{name}.bin").write_bytes(data)
+    log(f"Flashing {len(parts['app']) // 1024} KB to {port}")
     esptool.main(["--chip", "esp32s3", "--port", port, "-b", "460800", "write-flash",
-                  "0x0", str(path.parent / "odie-boot.bin"), hex(APP_OFFSET), str(path.parent / "odie-app.bin")])
+                  "0x0", str(path.parent / "odie-boot.bin"),
+                  hex(OTADATA_OFFSET), str(path.parent / "odie-otadata.bin"),
+                  hex(APP_OFFSET), str(path.parent / "odie-app.bin")])
     log("Flashed. Odie is restarting")
 
 

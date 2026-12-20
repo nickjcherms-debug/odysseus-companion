@@ -57,7 +57,10 @@ function render(s) {
 
   const v = s.version || {};
   $("ov-version").textContent = v.git ? v.short : "Unknown";
-  $("ov-version-sub").textContent = v.git ? `${v.branch} · ${v.date}` : (v.error || "Not a git install");
+  const au = s.app_update || {};
+  $("ov-version-sub").textContent = (v.git ? `${v.branch} · ${v.date}` : (v.error || "Not a git install"))
+    + (au.build ? ` · desktop app build ${au.build}` : "")
+    + (au.available ? `; build ${au.latest} installs itself shortly` : "");
 
   const st = s.settings;
   const rl = s.relay;

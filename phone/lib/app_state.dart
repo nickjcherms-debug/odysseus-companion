@@ -101,6 +101,8 @@ class AppState extends ChangeNotifier {
       refreshLink();
     }
     checkUpdates(quiet: true);
+    // Looks again every 6 hours while Odie is open; the home screen shows a tap-to-install notice.
+    _updateTimer ??= Timer.periodic(const Duration(hours: 6), (_) => checkUpdates(quiet: true));
   }
 
   /// Saves the pairing as soon as the code is read. It stays until the user
@@ -191,6 +193,8 @@ class AppState extends ChangeNotifier {
   }
 
   /// Looks for a newer Odie build on GitHub. [quiet] skips errors (startup check).
+  Timer? _updateTimer;
+
   Future<String> checkUpdates({bool quiet = false}) async {
     try {
       final (version, build) = await installedVersion();

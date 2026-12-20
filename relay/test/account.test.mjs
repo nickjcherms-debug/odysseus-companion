@@ -187,3 +187,34 @@ test("emergency stop leaves only free quick commands", async () => {
   assert.equal((await (await call(a, "POST", "/odie/ask", { token: app, body: { text: "what time is it" } })).json()).brain, "rule");
   assert.equal(calls.length, 0);
 });
+
+test("voice: Whisper turbo hears base64 audio, the reply is short, and the original Whisper backs it up", async () => {
+  const seen = [];
+  let turboUp = true;
+  const AI = { run: async (model, input) => {
+    seen.push(model);
+    if (model === "@cf/openai/whisper-large-v3-turbo") {
+      if (!turboUp) throw new Error("model busy");
+      const bytes = Uint8Array.from(atob(input.audio), (c) => c.charCodeAt(0));
+      assert.equal(String.fromCharCode(...bytes.subarray(0, 4)), "RIFF");
+      assert.equal(bytes.length, 44 + 32000);
+      assert.equal(input.language, "en");
+      return { text: "tell me a joke" };
+    }
+    if (model === "@cf/openai/whisper") return { text: "tell me a joke" };
+    if (model.includes("bge")) return { data: [new Array(768).fill(0.1)] };
+    throw new Error("no voice in tests");
+  } };
+  const a = new Account(fakeCtx(), { ...env, AI });
+  const dev = await a.issue("device", "Odie");
+  await a.store.put("settings", { brain: "cloud" });
+  const calls = mockClaude("[happy] Why did the robot blush? It saw the motherboard.");
+  const talk = () => a.fetch(new Request("https://odie.test/odie/talk",
+    { method: "POST", headers: { Authorization: "Bearer " + dev }, body: new Uint8Array(32000) }));
+  const r = await talk();
+  assert.match(decodeURIComponent(r.headers.get("x-odie-text")), /motherboard/);
+  assert.equal(calls.at(-1).body.max_tokens, 150);
+  turboUp = false;
+  await talk();
+  assert.ok(seen.includes("@cf/openai/whisper"), "falls back to the original Whisper");
+});

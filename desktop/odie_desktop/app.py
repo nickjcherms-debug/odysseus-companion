@@ -14,7 +14,7 @@ import webview
 
 from . import config as config_mod
 from . import device as odie_device
-from . import system
+from . import self_update, system
 from .account import OdieAccount
 from .relay import RelayConnector
 from .server import ServerManager
@@ -79,6 +79,7 @@ class Api:
         self._guard()
         a = self._app
         return {"server": a.server.status(), "version": a.updater.current(),
+                "app_update": getattr(a, "app_update", {"build": self_update.BUILD}),
                 "updates": a.updater.state, "settings": asdict(a.cfg),
                 "autostart": system.autostart_enabled(), "busy": a.busy,
                 "relay": a.relay.status(),
@@ -548,6 +549,28 @@ class DesktopApp:
         self.tray.run_detached()
 
     # --- nightly update test --------------------------------------------------
+    def self_update_loop(self):
+        """Every 6 hours: is there a newer desktop app? Tell the person, then install it while idle."""
+        time.sleep(120)
+        while not self.quitting:
+            try:
+                latest = self_update.latest_build()
+                self.app_update = {"build": self_update.BUILD, "latest": latest,
+                                   "available": latest > self_update.BUILD}
+                if self.app_update["available"] and self_update.can_install():
+                    if self.tray:
+                        self.tray.notify(f"Odysseus desktop build {latest} is ready. It installs itself "
+                                         "in a moment and restarts; Odysseus keeps running.", "Update ready")
+                    while self.busy or self.device_state.get("busy"):  # never mid-update or mid-flash
+                        time.sleep(60)
+                    new = self_update.download(lambda m: self.updater._set(message=m))
+                    self_update.swap_after_exit(new)
+                    self.quit(False)
+                    return
+            except (OSError, ValueError) as e:
+                self.app_update = {**getattr(self, "app_update", {}), "error": str(e)}
+            time.sleep(6 * 3600)
+
     def nightly_loop(self):
         last_day = None
         while not self.quitting:
@@ -601,6 +624,7 @@ class DesktopApp:
         def after_start():
             self.start_tray()
             threading.Thread(target=self.nightly_loop, daemon=True).start()
+            threading.Thread(target=self.self_update_loop, daemon=True).start()
             if self.cfg.start_server_on_launch:
                 self.background("Starting Odysseus", self.server.start)
             if self.cfg.relay_enabled:

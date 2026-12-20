@@ -68,6 +68,29 @@ PC, and Odie picks up the change within 30 minutes, or right away with "Sync wit
 Odie can only open files it made itself. You can turn auto-saving off on the Odie page or in the
 phone app, and forget single memories there.
 
+### Automatic updates
+
+Every build of `main` publishes a release with `version.txt` (the build number). Each Odie setup
+checks it every 6 hours:
+
+- **Round device:** it says "Update ready", installs the new firmware over Wi-Fi once you haven't
+  talked to it for 2 minutes, and restarts. A build that can't get back online within a minute
+  rolls itself back to the previous one. The first install of this feature needs one USB flash
+  from the desktop app's Round device page, because it adds the two update slots; Wi-Fi and the
+  link are kept.
+- **Desktop app:** it shows a Windows notification, waits until it isn't updating Odysseus or
+  flashing the device, then swaps in the new exe and restarts. Odysseus keeps running.
+- **Phone app:** the home screen shows "Odie build N is ready"; tap it, then tap Install when
+  Android asks. Android doesn't let apps install themselves without that tap.
+- **Worker:** the CI deploys it on every push to `main` once the repository has the
+  `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets.
+
+### Voice speed
+
+The round device opens its connection and streams your words to the Worker while you talk, and
+keeps the connection for the next question. The Worker uses Whisper large-v3 turbo (with the
+original Whisper as a backup), and spoken replies are capped at about two sentences.
+
 ### AI accounts (keys stay on your PC)
 
 The desktop app's **AI accounts** page holds your Claude, Gemini and OpenAI API keys, encrypted
