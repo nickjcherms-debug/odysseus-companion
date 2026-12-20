@@ -28,3 +28,9 @@ binding = "AI"
 #                                      npx wrangler secret put GOOGLE_CLIENT_ID
 #                                      npx wrangler secret put GOOGLE_CLIENT_SECRET
 #                                      npx wrangler secret put ODIE_OWNER_EMAIL   (your Google address)
+
+# Cloudflare Workers Builds runs `wrangler preview` for branches other than main, and that
+# command needs a previews block. Previews get speech AI; they have no Durable Objects (no
+# accounts or relay rooms), so they only show that the Worker builds. Main deploys as normal.
+[previews.ai]
+binding = "AI"

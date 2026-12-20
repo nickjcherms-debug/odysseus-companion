@@ -164,7 +164,7 @@ npx wrangler deploy                       # prints your relay address, e.g. http
 npx wrangler secret put REGISTRATION_KEY  # type a long random phrase and keep it somewhere safe
 ```
 
-To have it redeploy on every push, connect this repository to the Worker in the Cloudflare dashboard (Workers Builds, root directory `relay`).
+To have it redeploy on every push, connect this repository to the Worker in the Cloudflare dashboard (Workers Builds; it uses the root `wrangler.toml`).
 
 **Connect the PC and pair a phone**
 1. Desktop app → **Phone** → paste the relay address and the registration key, tick **Keep this PC connected**, and save. The status should change to **Connected**.
