@@ -11,7 +11,7 @@ class CloudScreen extends StatefulWidget {
 }
 
 class _CloudScreenState extends State<CloudScreen> {
-  final urlCtl = TextEditingController(text: appState.cloud.url.isNotEmpty ? appState.cloud.url : (appState.api?.pairing.relay ?? ''));
+  final urlCtl = TextEditingController(text: appState.cloud.url == defaultWorker ? '' : appState.cloud.url);
   final personalityCtl = TextEditingController();
   final codeCtl = TextEditingController();
   Map<String, dynamic>? settings;
@@ -112,11 +112,6 @@ class _CloudScreenState extends State<CloudScreen> {
           if (busy) const LinearProgressIndicator(),
           _section('Account', [
             if (!cloud.signedIn) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: TextField(controller: urlCtl, keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(labelText: 'Odie Worker address', hintText: 'https://odie-relay.you.workers.dev')),
-              ),
               ListTile(
                 leading: const Icon(Icons.login),
                 title: Text(cloud.signingIn ? 'Finish signing in in your browser…' : 'Sign in with Google'),
@@ -124,9 +119,20 @@ class _CloudScreenState extends State<CloudScreen> {
                 onTap: cloud.signingIn
                     ? null
                     : () => _run(() async {
-                          await appState.signIn(urlCtl.text);
+                          await appState.signIn(urlCtl.text.trim());
                           await _load();
                         }),
+              ),
+              // Odie's own Worker is built in; only someone running their own needs this.
+              ExpansionTile(
+                title: const Text('Advanced: use a different Odie Worker'),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: TextField(controller: urlCtl, keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(labelText: 'Worker address (leave blank for Odie\'s own)', hintText: defaultWorker)),
+                  ),
+                ],
               ),
             ] else
               ListTile(

@@ -150,7 +150,7 @@ class AppState extends ChangeNotifier {
 
   /// Google sign-in through the Odie Worker. Defaults to the relay address the phone was paired with.
   Future<void> signIn(String url) async {
-    await cloud.setUrl(url.isNotEmpty ? url : (api?.pairing.relay ?? ''));
+    await cloud.setUrl(url.isNotEmpty ? url : defaultWorker);  // Odie's own Worker unless someone chose another
     notifyListeners();
     try {
       await cloud.signIn();

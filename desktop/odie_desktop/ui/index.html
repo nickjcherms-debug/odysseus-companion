@@ -69,13 +69,17 @@
         <p class="muted">Sign in with Google to link this PC, your phone and the round device. Odie also gets your Gmail (read and draft), Calendar and the Drive files it makes.</p></div></header>
       <div class="card form">
         <h2>Account</h2>
-        <label class="field">Odie Worker address <input id="od-url" placeholder="https://odie-relay.you.workers.dev"></label>
         <p class="muted" id="od-account">Not signed in.</p>
         <div class="row">
-          <button class="btn" id="od-url-save">Save address</button>
           <button class="btn primary" id="od-signin">Sign in with Google</button>
           <button class="btn" id="od-signout" hidden>Sign out</button>
         </div>
+        <!-- Odie's own Worker is built in; only someone running their own needs this. -->
+        <details class="adv">
+          <summary>Advanced: use a different Odie Worker</summary>
+          <label class="field" for="od-url">Worker address (leave blank for Odie's own) <input id="od-url" placeholder="https://odie-relay.nickjcherms.workers.dev"></label>
+          <button class="btn" id="od-url-save">Save address</button>
+        </details>
       </div>
       <div id="od-signedin" hidden>
         <div class="card form">

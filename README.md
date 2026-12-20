@@ -34,8 +34,8 @@ account you name below can sign in.
    npx wrangler secret put ANTHROPIC_API_KEY
    npx wrangler deploy
    ```
-3. **Desktop app:** on the **Odie** page, enter the Worker address and choose **Sign in with Google**.
-4. **Phone:** choose **Sign in with Google** (Settings → Odie account) and enter the same address.
+3. **Desktop app:** on the **Odie** page, choose **Sign in with Google**. Odie's Worker is built into the desktop app, the phone app and the round device's firmware, so there's no address to enter. (Running your own Worker? Set its address under **Advanced** on the same page.)
+4. **Phone:** tap **Sign in with Google** on the first screen. Nothing else to enter.
 5. **Round device:** plug it in, then on the **Round device** page choose **Flash newest firmware** and
    **Send to Odie** (Wi-Fi). It shows a 6-letter code; enter it on the Odie page or on the phone.
 
