@@ -15,6 +15,7 @@ async function odieRefresh() {
   let s;
   try { s = await api.odie_status(); } catch (e) { return; }
   odie.status = s;
+  renderChecklist();
   if (document.activeElement !== $("od-url") && !$("od-url").value) $("od-url").value = s.url;
   $("od-account").textContent = s.signed_in ? `Signed in as ${s.email}.`
     : s.signing_in ? "Finish signing in in your browser…" : "Not signed in.";
@@ -60,6 +61,7 @@ async function odieLoad() {
   $("rt-stt").value = st.rates.stt_per_minute;
   $("rt-tts").value = st.rates.tts_per_1k_chars;
   renderDevices(r.devices);
+  renderChecklist();
   renderTools(r.tools);
   renderUsage(r.usage);
   loadMemory();
@@ -140,6 +142,8 @@ function renderUsage(u) {
 async function loadFamily() {
   const r = await api.family_load();
   const list = $("fm-list");
+  odie.familyCount = r && r.ok ? (r.data || []).length : 0;
+  renderChecklist();
   if (!r || !r.ok) {
     list.replaceChildren(el("p", "card muted", "Sign in on the Odie page to manage your family."));
     return;
@@ -180,6 +184,8 @@ const money = (v) => "$" + (v || 0).toFixed(2);
 async function loadVault() {
   const v = await api.vault_load();
   if (!v || !v.ok) return;
+  odie.vault = v;
+  renderChecklist();
   $("ai-pause").textContent = v.paused ? "Resume Odie" : "Emergency stop";
   $("ai-pause").onclick = async () => {
     if (!v.paused && !confirm("Stop all AI answers for everyone until you resume?")) return;
@@ -196,22 +202,26 @@ async function loadVault() {
 
 function vaultCard(p, o) {
   const card = el("div", "card form");
-  const field = (label, value, attrs = {}) => {
+  const field = (label, value, attrs = {}, parent = card) => {
     const l = el("label", "field", label + " ");
     const i = el("input");
     Object.assign(i, attrs);
     i.value = value ?? "";
     l.append(i);
-    card.append(l);
+    parent.append(l);
     return i;
   };
   card.append(el("h2", "", AI_NAMES[p]));
   card.append(el("p", "muted", (o.key ? `Key saved (ends ${o.key.slice(1)}).` : "No key yet.") + ` Spent this month: ${money(o.spent_usd)}.`));
   const key = field("API key", "", { type: "password", autocomplete: "off", placeholder: o.key ? "Paste a new key to replace it" : "Paste your key" });
-  const model = field("Model", o.model);
-  const rin = field("Input, US$ per million tokens", o.in, { type: "number", step: "0.01", min: "0" });
-  const rout = field("Output, US$ per million tokens", o.out, { type: "number", step: "0.01", min: "0" });
   const cap = field("Monthly limit for this AI (US$, blank for none)", o.cap, { type: "number", step: "1", min: "0" });
+  // Most people never change these; they stay folded away.
+  const adv = el("details", "adv");
+  adv.append(el("summary", "", "Advanced: model and prices"));
+  card.append(adv);
+  const model = field("Model", o.model, {}, adv);
+  const rin = field("Input, US$ per million tokens", o.in, { type: "number", step: "0.01", min: "0" }, adv);
+  const rout = field("Output, US$ per million tokens", o.out, { type: "number", step: "0.01", min: "0" }, adv);
   const row = el("div", "row");
   const btn = (label, cls, fn) => { const b = el("button", "btn " + cls, label); b.onclick = fn; row.append(b); };
   btn("Save", "primary", async () => {
@@ -221,12 +231,44 @@ function vaultCard(p, o) {
       model: model.value.trim(), in: rin.value, out: rout.value, cap: cap.value === "" ? null : cap.value } } });
     if (r && r.ok) loadVault();
   });
-  btn("Test", "", () => odieCall("vault_test", p));
+  const result = el("p", "muted small", "");
+  result.setAttribute("role", "status");
+  btn("Test", "", async () => {
+    const r = await odieCall("vault_test", p);
+    if (r) result.textContent = r.ok ? `Works (checked ${new Date().toLocaleTimeString()})` : r.error;
+  });
   if (o.key) btn("Remove key", "danger", async () => {
     if (confirm(`Remove the ${AI_NAMES[p]} key from this PC?`)) { await odieCall("vault_remove_key", p); loadVault(); }
   });
-  card.append(row);
+  card.append(row, result);
   return card;
+}
+
+// ---- setup checklist on Overview: what's done, and one button to the next step ----
+odie.vault = null;
+function renderChecklist() {
+  const s = odie.status;
+  if (!s) return;
+  const keys = odie.vault ? Object.values(odie.vault.providers).some((p) => p.key) : false;
+  const device = (odie.data?.devices || []).some((d) => d.kind === "device");
+  const steps = [
+    ["Sign in with Google", s.signed_in, "odie"],
+    ["Give Odie a brain: link Odysseus or add an AI key", s.has_odysseus_token || keys, "ai"],
+    ["Set up the round device (plug it in with USB-C)", device, "device"],
+    ["Invite family (optional)", (odie.familyCount || 0) > 0, "family"],
+  ];
+  $("setup-card").hidden = steps.slice(0, 3).every((x) => x[1]);
+  $("setup-list").replaceChildren(...steps.map(([label, done, page]) => {
+    const li = el("li");
+    li.append(el("span", done ? "done" : "", (done ? "✓ Done: " : "To do: ") + label));
+    if (!done) {
+      const b = el("button", "btn", "Go");
+      b.setAttribute("aria-label", "Go to: " + label);
+      b.onclick = () => document.querySelector(`.nav[data-page="${page}"]`).click();
+      li.append(b);
+    }
+    return li;
+  }));
 }
 
 async function saveOdieSettings(values) {

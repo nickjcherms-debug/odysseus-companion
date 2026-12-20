@@ -56,3 +56,7 @@ h1:focus{outline:none}
 @media (prefers-contrast: more){:root{--muted:#C3CCDA;--line:#5B6E8F;--line2:#9AA6B8}.nav{color:var(--text)}}
 @media (forced-colors: active){.btn,.nav,.card,input,select{border:1px solid ButtonText}.nav.active{outline:2px solid Highlight}}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+.checklist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.checklist li{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.checklist .done{color:var(--ok)}
+details.adv summary{cursor:pointer;color:var(--muted);min-height:32px}
