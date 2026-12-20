@@ -32,6 +32,8 @@ async function odieRefresh() {
     : s.bridge !== "connected" ? "This PC isn't connected to Odie right now, so phones use Claude through Cloudflare."
     : s.has_odysseus_token ? "Odysseus on this PC answers first, free." : "Odysseus isn't linked yet, so Auto skips it and goes straight to the paid AIs.";
   $("ai-link-ody").hidden = !s.signed_in || s.has_odysseus_token;
+  $("ai-ody-pick").hidden = !s.has_odysseus_token;
+  if (s.odysseus_model) $("ai-local").textContent += ` Right now: ${s.odysseus_model}.`;
   const d = s.device;
   $("dv-status").textContent = d.busy ? d.busy + "… " + d.message : d.message;
   $("dv-flash").disabled = $("dv-setup").disabled = !!d.busy;
@@ -328,6 +330,17 @@ function wireOdie() {
     if (r && r.ok) loadVault();
   };
   $("ai-link-ody").onclick = () => odieCall("odie_link_odysseus");
+  // The model list is filled when the AI accounts page opens (Odysseus has to be running).
+  document.querySelector('[data-page="ai"]').addEventListener("click", async () => {
+    if ($("ai-ody-pick").hidden) return;
+    const r = await api.odysseus_models();
+    $("ai-ody-model").replaceChildren(...(r && r.ok ? r.models : []).map((m) => {
+      const o = el("option", "", `${m[1]} · ${m[2]}`);
+      o.value = JSON.stringify(m);
+      return o;
+    }));
+  });
+  $("ai-ody-save").onclick = () => $("ai-ody-model").value && odieCall("odysseus_pick", JSON.parse($("ai-ody-model").value));
   document.querySelector('[data-page="family"]').addEventListener("click", loadFamily);
   $("fm-add").onclick = async () => {
     const r = await odieCall("family_save", { email: $("fm-email").value, name: $("fm-name").value, cap_usd: $("fm-cap").value });

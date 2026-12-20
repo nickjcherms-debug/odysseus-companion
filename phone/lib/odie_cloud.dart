@@ -102,8 +102,17 @@ class OdieCloud {
       data = jsonDecode(utf8.decode(r.bodyBytes));
     } catch (_) {}
     if (r.statusCode == 401 && auth) {
-      await signOut();
-      throw OdieCloudException('Odie signed this phone out. Sign in again.', status: 401);
+      // Sign out only when the Worker really doesn't know this phone: one stray 401 isn't enough.
+      final check = path == '/api/me'
+          ? r
+          : await _http.get(Uri.parse('$url/api/me'), headers: {'Authorization': 'Bearer $_token'})
+              .timeout(const Duration(seconds: 15))
+              .catchError((_) => http.Response('', 0));
+      if (check.statusCode == 401) {
+        await signOut();
+        throw OdieCloudException('Odie signed this phone out. Sign in again.', status: 401);
+      }
+      throw OdieCloudException("Odie couldn't do that just now. Try again.");
     }
     if (r.statusCode >= 400) {
       throw OdieCloudException(data is Map && data['error'] != null ? '${data['error']}' : 'Odie answered with error ${r.statusCode}.',

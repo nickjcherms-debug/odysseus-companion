@@ -1,3 +1,5 @@
+import urllib.error
+import urllib.request
 import os
 from pathlib import Path
 """Odie account (sign-in against a stand-in Worker, brain bridge) and the USB device helpers."""
@@ -230,3 +232,65 @@ def test_self_update_rejects_a_bad_download_and_swaps_only_after_exit(tmp_path, 
     script = (tmp_path / "odie-update.cmd").read_text()
     assert f"PID eq {os.getpid()}" in script and "move /y" in script and started
     assert not self_update.can_install(), "a run from source never replaces itself"
+
+
+def test_odie_picks_a_working_odysseus_model_local_first(monkeypatch):
+    import urllib.error
+    acct = OdieAccount(Config(), MemoryStore(), Vault(MemoryStore()))
+    acct.data["odysseus_token"] = "ody_x"
+    eps = {"endpoints": [{"endpoint_id": "gh", "name": "GitHub Copilot", "models": ["gpt-x"]},
+                         {"endpoint_id": "nv", "name": "NVIDIA", "models": ["nem"]},
+                         {"endpoint_id": "ol", "name": "Ollama", "models": ["llama3.1:8b"]},
+                         {"endpoint_id": "an", "name": "Anthropic", "models": ["claude"]}]}
+    broken = {"gh", "nv"}
+    tried = []
+    sessions = {}
+
+    def fake(path, data=None, ctype=None, timeout=15):
+        if path == "/api/companion/models":
+            return eps
+        if path == "/api/session":
+            form = urllib.parse.parse_qs(data.decode())
+            sessions["s" + str(len(sessions))] = form["endpoint_id"][0]
+            return {"id": "s" + str(len(sessions) - 1)}
+        ep = sessions[json.loads(data)["session"]]
+        tried.append(ep)
+        if ep in broken:
+            raise urllib.error.HTTPError(path, 400, "model not supported", {}, None)
+        return {"response": f"[happy] from {ep}"}
+    monkeypatch.setattr(acct, "_ody_req", fake)
+
+    assert acct.ask_odysseus("hi") == "[happy] from ol", "the model on this PC is tried first"
+    assert tried == ["ol"]
+    broken.add("ol")  # Ollama stops working: the next model that works is used and remembered
+    assert acct.ask_odysseus("hi") == "[happy] from an"
+    assert acct.data["odysseus_model"][0] == "an"
+    tried.clear()
+    assert acct.ask_odysseus("hi") == "[happy] from an" and tried == ["an"], "the working one goes first next time"
+    broken.add("an")
+    with pytest.raises(RuntimeError):
+        acct.ask_odysseus("hi")
+    assert len(tried) <= 4, "a few tries per question, not the whole list"
+
+
+def test_one_stray_401_keeps_the_pc_signed_in(monkeypatch):
+    import io
+    acct = OdieAccount(Config(), MemoryStore(), Vault(MemoryStore()))
+    acct.data.update(token="t", email="me@example.com")
+    known = {"me": True}
+
+    class Resp(io.BytesIO):
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def urlopen(req, timeout=20):
+        if req.full_url.endswith("/api/me") and known["me"]:
+            return Resp(b'{"email":"me@example.com"}')
+        raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b'{"error":"Sign in again"}'))
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    assert acct.call("GET", "/api/usage")[0] == 401
+    assert acct.signed_in, "/api/me still knows this PC"
+    known["me"] = False
+    acct.call("GET", "/api/usage")
+    assert not acct.signed_in
