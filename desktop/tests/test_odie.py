@@ -159,8 +159,8 @@ def test_auto_brain_goes_local_then_cheapest_key_and_tracks_spend(monkeypatch):
 
     vault.set_options({"providers": {"gemini": {"cap": 0.1}}})
     assert answer(acct, **ask)[0]["brain"] == "claude", "Gemini is over its own cap, so Claude answers"
-    vault.set_options({"cap_usd": 0.1})
-    assert answer(acct, **ask)[0]["text"] is None, "the overall cap stops every paid AI"
+    vault.set_options({"providers": {"claude": {"cap": 0.1}}})
+    assert answer(acct, **ask)[0]["text"] is None, "every AI over its limit: nothing paid is tried"
 
 
 def test_vault_pause_pin_and_validation():
@@ -178,7 +178,7 @@ def test_vault_pause_pin_and_validation():
     assert not vault.set_key("openai", "short")["ok"]
     assert not vault.set_key("nope", "x" * 30)["ok"]
     before = vault.public()
-    assert not vault.set_options({"cap_usd": 5, "providers": {"claude": {"model": "has space"}}})["ok"]
+    assert not vault.set_options({"pin": "local", "providers": {"claude": {"model": "has space"}}})["ok"]
     assert vault.public() == before, "a bad value changes nothing"
     assert not vault.test("claude")["ok"]
 

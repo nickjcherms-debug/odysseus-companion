@@ -29,7 +29,8 @@ async function odieRefresh() {
   }[s.bridge] || "";
   $("ai-local").textContent = !s.signed_in ? "Sign in on the Odie page first, so the phone and round device can reach this PC."
     : s.bridge !== "connected" ? "This PC isn't connected to Odie right now, so phones use Claude through Cloudflare."
-    : s.has_odysseus_token ? "Odysseus on this PC answers first, free." : "Odysseus isn't linked yet. Choose the Auto brain on the Odie page to link it.";
+    : s.has_odysseus_token ? "Odysseus on this PC answers first, free." : "Odysseus isn't linked yet, so Auto skips it and goes straight to the paid AIs.";
+  $("ai-link-ody").hidden = !s.signed_in || s.has_odysseus_token;
   const d = s.device;
   $("dv-status").textContent = d.busy ? d.busy + "… " + d.message : d.message;
   $("dv-flash").disabled = $("dv-setup").disabled = !!d.busy;
@@ -150,8 +151,8 @@ async function loadVault() {
   };
   $("ai-paused").hidden = !v.paused;
   $("ai-pin").value = v.pin;
-  $("ai-cap").value = v.cap_usd;
-  $("ai-spent").textContent = `Spent this month: ${money(v.spent_usd)} of ${money(v.cap_usd)}. Estimates from the rates below; your provider bills are exact.`;
+  $("ai-spent").textContent = `This PC's AI accounts spent ${money(v.spent_usd)} this month, an estimate from the rates below. `
+    + "It counts toward the one monthly budget on the Odie page; each AI can also have its own limit.";
   $("ai-cards").replaceChildren(...Object.entries(v.providers).map(([p, o]) => vaultCard(p, o)));
 }
 
@@ -244,9 +245,10 @@ function wireOdie() {
     stt_per_minute: parseFloat($("rt-stt").value), tts_per_1k_chars: parseFloat($("rt-tts").value),
   } });
   $("ai-save").onclick = async () => {
-    const r = await odieCall("vault_save", { pin: $("ai-pin").value, cap_usd: $("ai-cap").value });
+    const r = await odieCall("vault_save", { pin: $("ai-pin").value });
     if (r && r.ok) loadVault();
   };
+  $("ai-link-ody").onclick = () => odieCall("odie_link_odysseus");
   $("dv-flash").onclick = () => {
     if (confirm("Flash the newest Odie firmware? Odie's Wi-Fi and link stay saved.")) odieCall("device_flash");
   };

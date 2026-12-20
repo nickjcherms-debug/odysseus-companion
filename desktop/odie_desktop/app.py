@@ -265,16 +265,16 @@ class Api:
         return self._app.account.vault.test(provider)
 
     def vault_pause(self, paused: bool):
-        """Emergency stop: this PC's AIs stop at once, and the Worker stops using its own Claude."""
         self._guard()
-        acct = self._app.account
-        acct.vault.set_paused(paused)
-        if not acct.signed_in:
-            return {"ok": True, "message": "Paused on this PC" if paused else "Running again"}
-        status, _ = acct.call("PUT", "/api/settings", {"paused": bool(paused)})
-        if status != 200:
-            return {"ok": False, "error": "This PC stopped, but the Worker didn't get the message. Try again."}
-        return {"ok": True, "message": "Odie is paused everywhere" if paused else "Odie is running again"}
+        return self._app.set_paused(paused)
+
+    def odie_link_odysseus(self):
+        self._guard()
+        got = self._app.odysseus_token_for_odie()
+        if got.get("ok"):
+            self._app.account.start_bridge()
+            return {"ok": True, "message": "Odysseus is linked. Odie asks it first, free."}
+        return got
 
     def device_flash(self):
         self._guard()
@@ -490,6 +490,17 @@ class DesktopApp:
             revoked = bool(r and r.get("status") == 200)
         return {"ok": True, "token_revoked": revoked}
 
+    def set_paused(self, paused: bool) -> dict:
+        """Emergency stop: this PC's AIs stop at once, and the Worker stops using its own Claude."""
+        acct = self.account
+        acct.vault.set_paused(paused)
+        if not acct.signed_in:
+            return {"ok": True, "message": "Paused on this PC" if paused else "Running again"}
+        status, _ = acct.call("PUT", "/api/settings", {"paused": bool(paused)})
+        if status != 200:
+            return {"ok": False, "error": "This PC stopped, but the Worker didn't get the message. Try again."}
+        return {"ok": True, "message": "Odie is paused everywhere" if paused else "Odie is running again"}
+
     # --- window and tray --------------------------------------------------------
     def show(self):
         if self.window:
@@ -524,6 +535,11 @@ class DesktopApp:
             pystray.MenuItem("Command center", lambda: self.show_home()),
             pystray.MenuItem("Restart server", lambda: self.background("Restarting Odysseus",
                                                                         self.server.restart)),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem(lambda _: "Resume Odie" if self.account.vault.data.get("paused") else "Emergency stop: pause Odie",
+                             # its own thread: an emergency stop must not wait behind an update or restart
+                             lambda: threading.Thread(target=lambda: self.set_paused(
+                                 not self.account.vault.data.get("paused")), daemon=True).start()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit (keep Odysseus running)", lambda: self.quit(False)),
             pystray.MenuItem("Quit and stop Odysseus", lambda: self.quit(True)),
