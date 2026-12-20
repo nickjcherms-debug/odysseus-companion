@@ -1,5 +1,6 @@
 // Odie: hold the screen to talk, let go to send.
 // The Worker (/odie/talk) turns speech into a reply and streams back speech.
+// Your words stream to the Worker while you talk; new builds install themselves (see "automatic updates").
 // Set-up: the Odie desktop app sends Wi-Fi and the Worker address over USB; then the
 // screen shows a link code that you type into the signed-in desktop or phone app.
 // Board: Waveshare ESP32-S3-Touch-AMOLED-1.75C (its BSP drives screen, touch, mics, speaker).
@@ -15,6 +16,10 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
+#include "esp_https_ota.h"
+#include "esp_ota_ops.h"
+#include "esp_app_desc.h"
+#include "esp_timer.h"
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "cJSON.h"
@@ -217,36 +222,107 @@ static int face_index(const char *name)
     return F_NEUTRAL;
 }
 
-// Sends the recording, shows the reply, plays the spoken answer as it streams in.
-static void ask_worker(const uint8_t *pcm, int len, esp_codec_dev_handle_t spk)
+// ---- the brain connection ----------------------------------------------------
+// One HTTPS connection to /odie/talk, kept open between questions, so the TLS handshake
+// (about a second on this chip) isn't paid on every press.
+static esp_http_client_handle_t brain;
+static char brain_url[200], brain_auth[100];
+
+static void brain_reset(void)
 {
+    if (brain) esp_http_client_cleanup(brain);
+    brain = NULL;
+}
+
+// Starts a POST to /odie/talk; len < 0 streams the body in chunks of unknown total length.
+static esp_http_client_handle_t brain_open(int len)
+{
+    if (!brain) {
+        snprintf(brain_url, sizeof(brain_url), "%s/odie/talk", cfg_url);
+        snprintf(brain_auth, sizeof(brain_auth), "Bearer %s", cfg_token);
+        esp_http_client_config_t cfg = {
+            .url = brain_url,
+            .method = HTTP_METHOD_POST,
+            .crt_bundle_attach = esp_crt_bundle_attach,
+            .event_handler = http_cb,
+            .timeout_ms = 45000,  // the Worker gives the PC 10 s, then falls back and still has to speak
+            .buffer_size = 2048,
+            .keep_alive_enable = true,
+        };
+        brain = esp_http_client_init(&cfg);
+        esp_http_client_set_header(brain, "Authorization", brain_auth);
+        esp_http_client_set_header(brain, "Content-Type", "application/octet-stream");
+    }
     reply_face[0] = reply_text[0] = 0;
     reply_volume = -1;
-    char url[200], auth[100];
-    snprintf(url, sizeof(url), "%s/odie/talk", cfg_url);
-    snprintf(auth, sizeof(auth), "Bearer %s", cfg_token);
-    esp_http_client_config_t cfg = {
-        .url = url,
-        .method = HTTP_METHOD_POST,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .event_handler = http_cb,
-        .timeout_ms = 45000,  // the Worker gives the PC 10 s, then falls back and still has to speak
-        .buffer_size = 2048,
-    };
-    esp_http_client_handle_t h = esp_http_client_init(&cfg);
-    esp_http_client_set_header(h, "Authorization", auth);
-    esp_http_client_set_header(h, "Content-Type", "application/octet-stream");
+    if (esp_http_client_open(brain, len) != ESP_OK) {
+        brain_reset();
+        return NULL;
+    }
+    return brain;
+}
 
-    if (esp_http_client_open(h, len) != ESP_OK) {
-        show(F_CONFUSED, "Can't reach my brain. Is Wi-Fi up?");
-        goto done;
+static bool write_all(esp_http_client_handle_t h, const void *p, int n)
+{
+    for (int sent = 0; sent < n;) {
+        int w = esp_http_client_write(h, (const char *)p + sent, n - sent);
+        if (w <= 0) return false;
+        sent += w;
     }
-    for (int sent = 0; sent < len;) {
-        int n = esp_http_client_write(h, (const char *)pcm + sent, len - sent);
-        if (n <= 0) { show(F_CONFUSED, "Lost the connection. Try again?"); goto done; }
-        sent += n;
+    return true;
+}
+
+static bool write_chunk(esp_http_client_handle_t h, const uint8_t *p, int n)
+{
+    char head[12];
+    int hl = snprintf(head, sizeof(head), "%x\r\n", n);
+    return write_all(h, head, hl) && write_all(h, p, n) && write_all(h, "\r\n", 2);
+}
+
+// ---- sending your words while you talk ----------------------------------------
+// The connection opens the moment you touch the screen and your words go out as you say
+// them, so when you let go only the last fraction of a second is left to send.
+static uint8_t *rec;
+static volatile int rec_len;
+static volatile bool rec_done, up_ok;
+static SemaphoreHandle_t up_done;
+
+static void upload_task(void *arg)
+{
+    int sent = 0, tries = 0;
+    esp_http_client_handle_t h = brain_open(-1);
+    while (h) {
+        int have = rec_len;
+        if (have > sent) {
+            if (write_chunk(h, rec + sent, have - sent)) {
+                sent = have;
+                continue;
+            }
+            // The connection kept from the last question may have been closed by the Worker: reopen once.
+            if (sent == 0 && tries++ == 0) {
+                brain_reset();
+                h = brain_open(-1);
+                continue;
+            }
+            h = NULL;
+            break;
+        }
+        if (rec_done) break;
+        vTaskDelay(pdMS_TO_TICKS(20));
     }
-    esp_http_client_fetch_headers(h);
+    up_ok = h && sent == rec_len && write_all(h, "0\r\n\r\n", 5);
+    xSemaphoreGive(up_done);
+    vTaskDelete(NULL);
+}
+
+// Shows the reply and plays the spoken answer as it streams in.
+// Returns false when the connection can't be reused for the next question.
+static bool play_reply(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
+{
+    if (esp_http_client_fetch_headers(h) < 0) {
+        show(F_CONFUSED, "Lost the connection. Try again?");
+        return false;
+    }
     int status = esp_http_client_get_status_code(h);
     if (status != 200) {
         if (status == 401) {  // unlinked from the app: forget the token and show a new code
@@ -259,7 +335,7 @@ static void ask_worker(const uint8_t *pcm, int len, esp_codec_dev_handle_t spk)
         static char msg[64];
         snprintf(msg, sizeof(msg), "Brain error %d. Try again?", status);
         show(F_CONFUSED, msg);
-        goto done;
+        return false;
     }
     show(face_index(reply_face), reply_text);
     if (reply_volume >= 0 && reply_volume <= 100) esp_codec_dev_set_out_vol(spk, reply_volume);
@@ -279,8 +355,105 @@ static void ask_worker(const uint8_t *pcm, int len, esp_codec_dev_handle_t spk)
         int count = n - (p - buf);
         if (count > 0) esp_codec_dev_write(spk, p, count & ~1);
     }
-done:
+    return n == 0 && esp_http_client_is_complete_data_received(h);
+}
+
+// ---- automatic updates -----------------------------------------------------------
+// CI publishes version.txt (the build number) and odie-app.bin with every build of main.
+// Odie checks every 6 hours, says when an update is ready, and installs it once you
+// haven't talked to it for 2 minutes. A new build that can't reach Wi-Fi rolls itself back.
+#define RELEASES "https://github.com/nickjcherms-debug/odysseus-companion/releases/latest/download/"
+static volatile bool updating;
+static volatile int64_t last_talk_us;
+
+static int my_build(void)
+{
+    return atoi(esp_app_get_description()->version);  // 0 for a local build: any release is newer
+}
+
+static esp_err_t text_cb(esp_http_client_event_t *e)
+{
+    char *buf = e->user_data;
+    if (e->event_id == HTTP_EVENT_REDIRECT) buf[0] = 0;  // keep only the final page
+    if (e->event_id == HTTP_EVENT_ON_DATA) {
+        size_t have = strlen(buf), n = e->data_len < 31 - have ? e->data_len : 31 - have;
+        memcpy(buf + have, e->data, n);
+        buf[have + n] = 0;
+    }
+    return ESP_OK;
+}
+
+static int latest_build(void)
+{
+    static char buf[32];
+    buf[0] = 0;
+    esp_http_client_config_t cfg = {
+        .url = RELEASES "version.txt", .crt_bundle_attach = esp_crt_bundle_attach, .event_handler = text_cb,
+        .user_data = buf, .timeout_ms = 15000, .buffer_size = 4096, .buffer_size_tx = 2048,
+    };
+    esp_http_client_handle_t h = esp_http_client_init(&cfg);
+    int build = esp_http_client_perform(h) == ESP_OK && esp_http_client_get_status_code(h) == 200 ? atoi(buf) : 0;
     esp_http_client_cleanup(h);
+    return build;
+}
+
+static void install_update(int build)
+{
+    static char msg[80];
+    esp_http_client_config_t http = {
+        .url = RELEASES "odie-app.bin", .crt_bundle_attach = esp_crt_bundle_attach,
+        .timeout_ms = 30000, .buffer_size = 4096, .buffer_size_tx = 2048, .keep_alive_enable = true,
+    };
+    esp_https_ota_config_t ota = {.http_config = &http};
+    esp_https_ota_handle_t o = NULL;
+    esp_app_desc_t desc;
+    if (esp_https_ota_begin(&ota, &o) != ESP_OK) goto failed;
+    // Never install the same or an older build, even if the files were mid-publish.
+    if (esp_https_ota_get_img_desc(o, &desc) != ESP_OK || atoi(desc.version) <= my_build()) {
+        esp_https_ota_abort(o);
+        return;
+    }
+    int total = esp_https_ota_get_image_size(o), shown = -1;
+    esp_err_t err;
+    while ((err = esp_https_ota_perform(o)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
+        int pct = total > 0 ? esp_https_ota_get_image_len_read(o) * 100 / total : 0;
+        if (pct / 10 != shown) {
+            shown = pct / 10;
+            snprintf(msg, sizeof(msg), "Updating to build %d... %d%%", build, pct);
+            show(F_THINKING, msg);
+        }
+    }
+    if (err != ESP_OK || !esp_https_ota_is_complete_data_received(o)) {
+        esp_https_ota_abort(o);
+        goto failed;
+    }
+    if (esp_https_ota_finish(o) != ESP_OK) goto failed;  // finish frees the handle either way
+    show(F_PROUD, "Update installed. Restarting...");
+    vTaskDelay(pdMS_TO_TICKS(2000));
+    esp_restart();
+failed:
+    show(F_CONFUSED, "The update didn't install. I'll try again later.\nHold the screen to talk");
+}
+
+static void update_task(void *arg)
+{
+    vTaskDelay(pdMS_TO_TICKS(60 * 1000));  // let Wi-Fi and the first question settle
+    for (;;) {
+        int latest = latest_build();
+        ESP_LOGI(TAG, "build %d, newest published %d", my_build(), latest);
+        if (latest > my_build()) {
+            if (!holding && esp_timer_get_time() - last_talk_us > 30LL * 1000000) {
+                static char msg[96];
+                snprintf(msg, sizeof(msg), "Update ready: build %d.\nI'll install it when you're not talking to me.", latest);
+                show(F_HAPPY, msg);
+            }
+            while (holding || esp_timer_get_time() - last_talk_us < 2LL * 60 * 1000000) vTaskDelay(pdMS_TO_TICKS(5000));
+            updating = true;
+            install_update(latest);
+            updating = false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(6 * 3600 * 1000));
+    }
 }
 
 // Small JSON POST to the Worker, no auth. Returns HTTP status, body in out.
@@ -349,36 +522,71 @@ static void talk_task(void *arg)
     esp_codec_dev_set_out_vol(spk, 75);
     esp_codec_dev_set_in_gain(mic, 30.0);  // tune on the real board if speech is too quiet or clips
 
-    uint8_t *rec = heap_caps_malloc(MAX_REC, MALLOC_CAP_SPIRAM);
-    assert(rec);
+    rec = heap_caps_malloc(MAX_REC, MALLOC_CAP_SPIRAM);
+    up_done = xSemaphoreCreateBinary();
+    assert(rec && up_done);
     if (!cfg_ssid[0]) {
         show(F_NEUTRAL, "Plug me into your PC and open the Odie desktop app to set up Wi-Fi");
         vTaskDelete(NULL);
     }
     show(F_NEUTRAL, "Connecting to Wi-Fi...");
     // Keeps trying, but says so after 20 s instead of looking stuck (usually a wrong password).
-    while (!(xEventGroupWaitBits(wifi_events, 1, pdFALSE, pdTRUE, pdMS_TO_TICKS(20000)) & 1)) {
+    esp_ota_img_states_t ota_state = ESP_OTA_IMG_VALID;
+    esp_ota_get_state_partition(esp_ota_get_running_partition(), &ota_state);
+    bool just_updated = ota_state == ESP_OTA_IMG_PENDING_VERIFY;
+    for (int tries = 1; !(xEventGroupWaitBits(wifi_events, 1, pdFALSE, pdTRUE, pdMS_TO_TICKS(20000)) & 1); tries++) {
+        // A new build that can't get online in a minute goes back to the one that could.
+        if (just_updated && tries >= 3) esp_ota_mark_app_invalid_rollback_and_reboot();
         char msg[120];
         snprintf(msg, sizeof(msg), "Can't join %s.\nCheck the Wi-Fi name and password in the desktop app.", cfg_ssid);
         show(F_CONFUSED, msg);
     }
+    if (just_updated) esp_ota_mark_app_valid_cancel_rollback();
+    xTaskCreatePinnedToCore(update_task, "update", 8192, NULL, 3, NULL, 0);
     if (!cfg_token[0]) link_device();
-    else show(F_NEUTRAL, "Hold the screen to talk");
+    else if (just_updated) {
+        static char msg[80];
+        snprintf(msg, sizeof(msg), "I updated myself to build %d.\nHold the screen to talk", my_build());
+        show(F_PROUD, msg);
+    } else show(F_NEUTRAL, "Hold the screen to talk");
 
     for (;;) {
         xSemaphoreTake(press_sem, portMAX_DELAY);
+        last_talk_us = esp_timer_get_time();
+        if (updating) {
+            show(F_THINKING, "Installing an update, one moment...");
+            continue;
+        }
         show(F_LISTENING, "Listening...");
+        rec_len = 0;
+        rec_done = false;
+        xTaskCreatePinnedToCore(upload_task, "upload", 8192, NULL, 4, NULL, 0);
         int len = 0;
         while (holding && len + CHUNK <= MAX_REC) {
             esp_codec_dev_read(mic, rec + len, CHUNK);
             len += CHUNK;
+            rec_len = len;
         }
+        rec_done = true;
+        if (len >= MIN_REC) show(F_THINKING, "Thinking...");
+        xSemaphoreTake(up_done, portMAX_DELAY);
         if (len < MIN_REC) {
+            brain_reset();  // the half-sent question is abandoned with its connection
             show(F_NEUTRAL, "Hold the screen while you talk");
             continue;
         }
-        show(F_THINKING, "Thinking...");
-        ask_worker(rec, len, spk);
+        esp_http_client_handle_t h = up_ok ? brain : NULL;
+        if (!h) {  // streaming didn't work: send the whole recording on a fresh connection
+            brain_reset();
+            h = brain_open(len);
+            if (!h || !write_all(h, rec, len)) {
+                brain_reset();
+                show(F_CONFUSED, "Can't reach my brain. Is Wi-Fi up?");
+                continue;
+            }
+        }
+        if (!play_reply(h, spk)) brain_reset();
+        last_talk_us = esp_timer_get_time();
         xSemaphoreTake(press_sem, 0);  // ignore taps made while Odie was talking
     }
 }

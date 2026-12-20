@@ -45,6 +45,7 @@ const GOOGLE_SCOPES = [
 const MAX_PCM = 16000 * 2 * 20;
 const PC_WAIT_MS = 30_000;       // phone chat: the phone waits patiently
 const PC_WAIT_VOICE_MS = 10_000;  // round device: leaves time for the fallback and speech before it gives up at 45 s
+const VOICE_MAX_TOKENS = 150;     // spoken replies are a sentence or two; fewer tokens, sooner speech
 const HISTORY = 12;  // messages of recent conversation Claude sees
 const SUMMARIZE_AT = 12;  // older messages are summarized into memory in batches this size
 const RECALL = 6;  // memories given to the brain with each question
@@ -335,6 +336,7 @@ export class Account {
           mode: "auto",
           system: [systemPrompt(s, await this.tools()), memoryPrompt(recalled)].filter(Boolean).join("\n\n"),
           messages: [...history, { role: "user", content: text }],
+          voice,
         });
       }
       const pc = await this.askPc(ask, voice ? PC_WAIT_VOICE_MS : PC_WAIT_MS).catch(() => null);
@@ -351,7 +353,7 @@ export class Account {
       if (notes) system.push({ type: "text", text: notes });
       const messages = [...history, { role: "user", content: text }];
       try {
-        raw = await this.claude(s, system, messages);
+        raw = await this.claude(s, system, messages, voice ? VOICE_MAX_TOKENS : 300);
       } catch (e) {  // Claude down, out of credit or bad key: the free small model, then a plain apology
         console.error("claude:", e.message);
         raw = await this.small(system, messages).catch((e2) => (console.error("small model:", e2.message), null));
@@ -612,6 +614,20 @@ export class Account {
   }
 
   // ---- the round device ----------------------------------------------------------
+  // Whisper turbo takes base64 and can trim silence first (vad_filter), so it starts sooner than the
+  // original model, which needs the audio as a 100k-element number array. The original stays as a fallback.
+  async transcribe(wav) {
+    try {
+      let bin = "";
+      for (let i = 0; i < wav.length; i += 0x8000) bin += String.fromCharCode(...wav.subarray(i, i + 0x8000));
+      const r = await this.env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: btoa(bin), language: "en", vad_filter: true });
+      return r.text || "";
+    } catch (e) {
+      console.error("whisper turbo:", e.message);
+      return (await this.env.AI.run("@cf/openai/whisper", { audio: [...wav] })).text || "";
+    }
+  }
+
   async talk(request) {
     const pcm = new Uint8Array(await request.arrayBuffer());
     if (pcm.length < 8000 || pcm.length > MAX_PCM) return new Response("Audio must be 0.25 to 20 seconds", { status: 400 });
@@ -622,7 +638,7 @@ export class Account {
     let out = { face: "confused", text: "Sorry, I couldn't hear you. Try again?" };
     let heard = null;
     try {
-      heard = ((await this.env.AI.run("@cf/openai/whisper", { audio: [...wav] })).text || "").trim();
+      heard = (await this.transcribe(wav)).trim();
       await this.addUsage({ stt_seconds: pcm.length / 32000 });
     } catch (e) {  // usually today's free Workers AI allowance is used up
       console.error("odie listen:", e.message);

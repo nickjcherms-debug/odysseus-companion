@@ -19,6 +19,8 @@ from .config import Config, log_dir
 from .secret_store import SecretStore
 from .vault import NoAnswer, Vault
 
+DEFAULT_WORKER = "https://odie-relay.nickjcherms.workers.dev"  # the Odie Worker on Cloudflare
+
 
 class OdieAccount:
     def __init__(self, cfg: Config, store: Optional[SecretStore] = None, vault: Optional[Vault] = None):
@@ -38,7 +40,7 @@ class OdieAccount:
     # ---- basics -------------------------------------------------------------
     @property
     def url(self) -> str:
-        return (self.cfg.extra.get("odie_url") or self.cfg.relay_url or "").rstrip("/")
+        return (self.cfg.extra.get("odie_url") or self.cfg.relay_url or DEFAULT_WORKER).rstrip("/")
 
     @property
     def signed_in(self) -> bool:
@@ -209,7 +211,7 @@ class OdieAccount:
                             if isinstance(x, dict) and x.get("role") in ("user", "assistant") and isinstance(x.get("content"), str)]
                 answer, brain, cost = await asyncio.to_thread(
                     self.vault.ask, str(m.get("system", ""))[:20000], messages or [{"role": "user", "content": text}],
-                    local if self.data.get("odysseus_token") else None)
+                    local if self.data.get("odysseus_token") else None, m.get("voice") is True)
             else:
                 answer, brain, cost = await asyncio.to_thread(local), "odysseus", 0.0
         except (NoAnswer, Exception) as e:  # noqa: BLE001 - tell the Worker at once so it can fall back

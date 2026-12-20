@@ -21,6 +21,7 @@ PROVIDERS = {
 AUTO_ORDER = ("local", "gemini", "claude", "openai")
 PINS = ("auto", "local", *PROVIDERS)
 MAX_TOKENS = 400  # replies are spoken aloud, so they are short
+VOICE_MAX_TOKENS = 150  # the round device: a sentence or two, so speech starts sooner
 
 
 class NoAnswer(Exception):
@@ -42,30 +43,30 @@ def _http(url: str, headers: dict, body=None, timeout: float = 60):
         raise RuntimeError(f"HTTP {e.code}: {e.read()[:200].decode(errors='replace')}") from None
 
 
-def _claude(key, model, system, messages):
+def _claude(key, model, system, messages, max_tokens=MAX_TOKENS):
     d = _http("https://api.anthropic.com/v1/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"},
-              {"model": model, "max_tokens": MAX_TOKENS, "system": system, "messages": messages})
+              {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages})
     u = d.get("usage") or {}
     text = "".join(c.get("text", "") for c in d.get("content") or [] if c.get("type") == "text")
     return text, u.get("input_tokens", 0), u.get("output_tokens", 0)
 
 
-def _gemini(key, model, system, messages):
+def _gemini(key, model, system, messages, max_tokens=MAX_TOKENS):
     d = _http(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
               {"x-goog-api-key": key},
               {"systemInstruction": {"parts": [{"text": system}]},
                "contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
                             for m in messages],
-               "generationConfig": {"maxOutputTokens": MAX_TOKENS}})
+               "generationConfig": {"maxOutputTokens": max_tokens}})
     parts = (((d.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or []
     u = d.get("usageMetadata") or {}
     text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
     return text, u.get("promptTokenCount", 0), u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0)
 
 
-def _openai(key, model, system, messages):
+def _openai(key, model, system, messages, max_tokens=MAX_TOKENS):
     d = _http("https://api.openai.com/v1/chat/completions", {"Authorization": "Bearer " + key},
-              {"model": model, "max_completion_tokens": MAX_TOKENS,
+              {"model": model, "max_completion_tokens": max_tokens,
                "messages": [{"role": "system", "content": system}, *messages]})
     u = d.get("usage") or {}
     text = (((d.get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
@@ -184,7 +185,7 @@ class Vault:
         m[p] = m.get(p, 0.0) + cost
         self._save()
 
-    def ask(self, system: str, messages: list, ask_local: Optional[Callable[[], str]]):
+    def ask(self, system: str, messages: list, ask_local: Optional[Callable[[], str]], voice: bool = False):
         """Returns (text, which AI answered, cost in US$). Raises NoAnswer when nothing could answer."""
         if self.data.get("paused"):
             raise NoAnswer("Odie is paused")
@@ -201,7 +202,7 @@ class Vault:
                 if not key or not self._has_room(p):
                     continue
                 o = self.setting(p)
-                text, tin, tout = CALLS[p](key, o["model"], system, messages)
+                text, tin, tout = CALLS[p](key, o["model"], system, messages, VOICE_MAX_TOKENS if voice else MAX_TOKENS)
                 cost = tin / 1e6 * o["in"] + tout / 1e6 * o["out"]
                 self._record(p, cost)
                 if text.strip():

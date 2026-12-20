@@ -1,3 +1,5 @@
+import os
+from pathlib import Path
 """Odie account (sign-in against a stand-in Worker, brain bridge) and the USB device helpers."""
 import asyncio
 import json
@@ -142,8 +144,8 @@ def test_auto_brain_goes_local_then_cheapest_key_and_tracks_spend(monkeypatch):
     seen = []
 
     def fake(name):
-        def call(key, model, system, messages):
-            seen.append((name, key, model, system, messages))
+        def call(key, model, system, messages, max_tokens=400):
+            seen.append((name, key, model, system, messages, max_tokens))
             return "[happy] from " + name, 1_000_000, 100_000
         return call
     monkeypatch.setattr(vault_mod, "CALLS", {p: fake(p) for p in vault_mod.PROVIDERS})
@@ -153,7 +155,9 @@ def test_auto_brain_goes_local_then_cheapest_key_and_tracks_spend(monkeypatch):
     got = answer(acct, **ask)[0]
     assert got["brain"] == "gemini" and got["text"] == "[happy] from gemini"
     assert got["cost_usd"] == pytest.approx(0.25 + 0.15)  # 1M in at $0.25 + 100k out at $1.50
-    assert seen[-1][2:] == ("gemini-3.1-flash-lite", "You are Odie", [{"role": "user", "content": "hi"}])
+    assert seen[-1][2:] == ("gemini-3.1-flash-lite", "You are Odie", [{"role": "user", "content": "hi"}], 400)
+    answer(acct, **ask, voice=True)
+    assert seen[-1][-1] == 150, "spoken questions ask for a short reply"
     assert vault.public()["providers"]["gemini"]["key"] == "…" + "y" * 4, "only the last four characters show"
     assert "AIza" not in json.dumps(vault.public())
 
@@ -184,9 +188,12 @@ def test_vault_pause_pin_and_validation():
 
 
 def test_split_image_keeps_nvs_untouched():
-    merged = b"\xe9" + b"\x00" * (device.NVS_OFFSET - 1) + b"\x55" * (device.APP_OFFSET - device.NVS_OFFSET) + b"\xe9APP"
-    boot, app = device.split_image(merged)
-    assert len(boot) == device.NVS_OFFSET and app == b"\xe9APP"
+    merged = bytearray(b"\xe9" + b"\x00" * (device.APP_OFFSET - 1) + b"\xe9APP")
+    merged[device.NVS_OFFSET:device.OTADATA_OFFSET] = b"\x55" * (device.OTADATA_OFFSET - device.NVS_OFFSET)
+    merged[device.OTADATA_OFFSET:device.OTADATA_OFFSET + device.OTADATA_SIZE] = b"\xff" * device.OTADATA_SIZE
+    boot, otadata, app = device.split_image(bytes(merged))
+    assert len(boot) == device.NVS_OFFSET and b"\x55" not in boot + otadata + app
+    assert otadata == b"\xff" * device.OTADATA_SIZE and app == b"\xe9APP"
     with pytest.raises(OSError):
         device.split_image(b"<html>not found</html>")
 
@@ -206,3 +213,20 @@ def test_set_up_sends_commands(monkeypatch):
     monkeypatch.setattr(device, "send_commands", lambda port, lines: got.extend(lines))
     device.set_up("COM3", "Home Wifi", "", "https://odie.example.workers.dev")
     assert got == ["ssid Home Wifi", "pass", "url https://odie.example.workers.dev", "restart"]
+
+
+def test_self_update_rejects_a_bad_download_and_swaps_only_after_exit(tmp_path, monkeypatch):
+    from odie_desktop import self_update
+    exe = tmp_path / "OdysseusDesktop.exe"
+    exe.write_bytes(b"MZ old")
+    monkeypatch.setattr(self_update.sys, "executable", str(exe))
+    monkeypatch.setattr(self_update.urllib.request, "urlretrieve", lambda url, p: Path(p).write_bytes(b"<html>404</html>"))
+    with pytest.raises(OSError):
+        self_update.download(lambda m: None)
+    assert not (tmp_path / "OdysseusDesktop.new.exe").exists() and exe.read_bytes() == b"MZ old"
+    started = []
+    monkeypatch.setattr(self_update.subprocess, "Popen", lambda args, **kw: started.append(args))
+    self_update.swap_after_exit(tmp_path / "OdysseusDesktop.new.exe")
+    script = (tmp_path / "odie-update.cmd").read_text()
+    assert f"PID eq {os.getpid()}" in script and "move /y" in script and started
+    assert not self_update.can_install(), "a run from source never replaces itself"

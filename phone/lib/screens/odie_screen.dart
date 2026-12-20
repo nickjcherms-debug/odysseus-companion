@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../main.dart';
+import '../updates.dart';
 import '../widgets/odie_character.dart';
 
 class OdieScreen extends StatefulWidget {
@@ -94,10 +95,19 @@ class _OdieScreenState extends State<OdieScreen> {
                 ],
               ),
               if (appState.update?.available == true)
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text('A new Odie build is ready: Settings → App updates',
-                      textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: accent)),
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Material(
+                    color: accent.withValues(alpha: .14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: accent)),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.system_update, color: accent),
+                      title: Text('Odie build ${appState.update!.latest} is ready'),
+                      subtitle: const Text('Tap to download. Android then asks you to tap Install.'),
+                      onTap: () => openUpdate(appState.update!),
+                    ),
+                  ),
                 ),
               const SizedBox(height: 8),
               OdieCharacter(face: face, size: 210),

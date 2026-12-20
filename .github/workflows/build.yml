@@ -32,6 +32,8 @@ jobs:
         run: python -m pytest -q tests
       - name: Build exe
         run: |
+          # The build number tells the installed app (self_update.py) whether a release is newer.
+          "BUILD = ${{ github.run_number }}" | Out-File -Encoding ascii odie_desktop\_build.py
           python -m PyInstaller --noconfirm --clean --onefile --windowed `
             --name OdysseusDesktop --icon odie_desktop\ui\icon.ico `
             --add-data "odie_desktop\ui;ui" --collect-data esptool run_odysseus.py
@@ -178,11 +180,14 @@ jobs:
           esp_idf_version: v5.5.5
           target: esp32s3
           path: firmware
-          command: idf.py build && idf.py merge-bin -o odie-firmware.bin
+          # version.txt sets the firmware's version: the device compares it with the release's to update itself.
+          command: echo ${{ github.run_number }} > version.txt && idf.py build && idf.py merge-bin -o odie-firmware.bin && cp build/odie.bin build/odie-app.bin
       - uses: actions/upload-artifact@v4
         with:
           name: Odie-firmware
-          path: firmware/build/odie-firmware.bin
+          path: |
+            firmware/build/odie-firmware.bin
+            firmware/build/odie-app.bin
 
   release:
     name: Publish release
@@ -203,6 +208,9 @@ jobs:
           fi
       - uses: actions/download-artifact@v4
         if: steps.newest.outputs.skip != 'true'
+      # Every Odie setup (desktop app, phone app, round device) reads this to spot a newer build.
+      - run: echo ${{ github.run_number }} > version.txt
+        if: steps.newest.outputs.skip != 'true'
       - uses: softprops/action-gh-release@v2
         if: steps.newest.outputs.skip != 'true'
         with:
@@ -217,8 +225,11 @@ jobs:
             - **app-release.apk**: Odie for Android (uninstall the previous Odie first)
             - **odysseus-github-mcp.exe**: GitHub connector for Odysseus (see odysseus-kit/README.md)
             - **odie-firmware.bin**: Odie round-screen firmware. Flash it from the desktop app's Round device page.
+            - **odie-app.bin** and **version.txt**: what the round device and desktop app download to update themselves.
           files: |
             OdysseusDesktop-exe/OdysseusDesktop.exe
             Odie-apk/app-release.apk
             odysseus-github-mcp-exe/odysseus-github-mcp.exe
             Odie-firmware/odie-firmware.bin
+            Odie-firmware/odie-app.bin
+            version.txt

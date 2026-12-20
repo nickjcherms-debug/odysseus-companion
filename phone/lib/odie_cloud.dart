@@ -7,6 +7,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
+/// The Odie Worker on Cloudflare, used until someone enters another address.
+const defaultWorker = 'https://odie-relay.nickjcherms.workers.dev';
+
 class OdieCloudException implements Exception {
   OdieCloudException(this.message, {this.status});
   final String message;
@@ -31,7 +34,7 @@ class OdieCloud {
   bool get signedIn => _token.isNotEmpty;
 
   Future<void> load() async {
-    url = await _secure.read(key: 'odie_url') ?? '';
+    url = await _secure.read(key: 'odie_url') ?? defaultWorker;
     _token = await _secure.read(key: 'odie_token') ?? '';
     email = await _secure.read(key: 'odie_email') ?? '';
   }
