@@ -144,7 +144,7 @@ async function loadFamily() {
     list.replaceChildren(el("p", "card muted", "Sign in on the Odie page to manage your family."));
     return;
   }
-  if (!r.data.length) {
+  if (!(r.data || []).length) {
     list.replaceChildren(el("p", "card muted", "No one invited yet."));
     return;
   }

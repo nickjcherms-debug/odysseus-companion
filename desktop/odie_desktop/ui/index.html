@@ -34,7 +34,7 @@
     <section class="page" id="page-overview">
       <header class="page-head">
         <div>
-          <h1>Overview</h1>
+          <h1 tabindex="-1">Overview</h1>
           <p class="muted">Odysseus runs in the background. Closing this window keeps it in the tray.</p>
         </div>
         <div class="row">
@@ -61,7 +61,7 @@
 
     <!-- ODIE -->
     <section class="page" id="page-odie" hidden>
-      <header class="page-head"><div><h1>Odie</h1>
+      <header class="page-head"><div><h1 tabindex="-1">Odie</h1>
         <p class="muted">Sign in with Google to link this PC, your phone and the round device. Odie also gets your Gmail (read and draft), Calendar and the Drive files it makes.</p></div></header>
       <div class="card form">
         <h2>Account</h2>
@@ -113,7 +113,7 @@
 
     <!-- FAMILY -->
     <section class="page" id="page-family" hidden aria-labelledby="family-title">
-      <header class="page-head"><div><h1 id="family-title">Family</h1>
+      <header class="page-head"><div><h1 id="family-title" tabindex="-1">Family</h1>
         <p class="muted">Invite the adults in your house. Each person signs in to the Odie phone app with their own Google account and gets a private Odie: their own chat and memory (kept in their own Google Drive), and a monthly limit you set here. They use this PC's AI when it's on, and Claude through Cloudflare when it's off. Only you can change AI keys, tools, the round device and these settings.</p></div></header>
       <div class="card form">
         <h2>Invite someone</h2>
@@ -127,7 +127,7 @@
 
     <!-- AI ACCOUNTS -->
     <section class="page" id="page-ai" hidden>
-      <header class="page-head"><div><h1>AI accounts</h1>
+      <header class="page-head"><div><h1 tabindex="-1">AI accounts</h1>
         <p class="muted">Keys are encrypted on this PC and never leave it. With the Auto brain, Odie tries the local AI first, then Gemini, Claude and OpenAI, skipping any without a key or over its cap.</p></div>
         <button class="btn danger" id="ai-pause">Emergency stop</button></header>
       <p class="card muted" id="ai-paused" hidden>Odie is paused. Only free quick commands (time, timers, volume) answer until you press Resume.</p>
@@ -146,7 +146,7 @@
 
     <!-- TOOLS -->
     <section class="page" id="page-tools" hidden>
-      <header class="page-head"><div><h1>Tools</h1>
+      <header class="page-head"><div><h1 tabindex="-1">Tools</h1>
         <p class="muted">Custom commands Odie follows. They work on the device and phone as soon as you save.</p></div></header>
       <div class="card form">
         <h2 id="tl-title">New tool</h2>
@@ -160,7 +160,7 @@
 
     <!-- USAGE -->
     <section class="page" id="page-usage" hidden>
-      <header class="page-head"><div><h1>Usage and costs</h1>
+      <header class="page-head"><div><h1 tabindex="-1">Usage and costs</h1>
         <p class="muted">Estimates from the rates below. Check your Anthropic and Cloudflare bills for exact amounts.</p></div></header>
       <div class="grid4">
         <div class="card stat"><span class="label">This month</span><strong id="us-cost">…</strong><span class="sub" id="us-cap"></span></div>
@@ -181,7 +181,7 @@
 
     <!-- ROUND DEVICE -->
     <section class="page" id="page-device" hidden>
-      <header class="page-head"><div><h1>Round device</h1>
+      <header class="page-head"><div><h1 tabindex="-1">Round device</h1>
         <p class="muted">Plug Odie into this PC with a USB-C data cable.</p></div></header>
       <div class="card form">
         <h2>1. Install or update the firmware</h2>
@@ -201,7 +201,7 @@
 
     <!-- PHONE -->
     <section class="page" id="page-phone" hidden>
-      <header class="page-head"><div><h1>Phone</h1>
+      <header class="page-head"><div><h1 tabindex="-1">Phone</h1>
         <p class="muted">Connect the Odie app on your Android phone, at home or on cellular.</p></div></header>
 
       <div class="card">
@@ -244,7 +244,7 @@
     <!-- UPDATES -->
     <section class="page" id="page-updates" hidden>
       <header class="page-head">
-        <div><h1>Updates</h1>
+        <div><h1 tabindex="-1">Updates</h1>
           <p class="muted">New versions run in a separate test copy first. Your working Odysseus keeps running until you approve.</p></div>
         <button class="btn" id="up-check">Check GitHub now</button>
       </header>
@@ -282,7 +282,13 @@
 
     <!-- SETTINGS -->
     <section class="page" id="page-settings" hidden>
-      <header class="page-head"><div><h1>Settings</h1></div></header>
+      <header class="page-head"><div><h1 tabindex="-1">Settings</h1></div></header>
+      <div class="card form">
+        <h2>Display</h2>
+        <label class="field" for="st-text-size">Text size
+          <select id="st-text-size"><option value="normal">Normal</option><option value="large">Large</option><option value="xlarge">Extra large</option></select></label>
+        <p class="muted small">Windows high-contrast themes and screen readers (Narrator, NVDA) work throughout.</p>
+      </div>
       <div class="card form">
         <label class="field">Odysseus folder
           <div class="row"><input id="st-dir" class="grow"><button class="btn" id="st-browse">Browse</button></div></label>

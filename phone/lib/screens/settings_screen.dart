@@ -79,6 +79,20 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () => _pickModel(context),
               ),
             ]),
+            _section('Accessibility', [
+              SwitchListTile(
+                title: const Text('Simple mode'),
+                subtitle: const Text('Bigger text and fewer buttons: just Odie and Settings.'),
+                value: appState.simpleMode,
+                onChanged: appState.setSimpleMode,
+              ),
+              SwitchListTile(
+                title: const Text('Hands-free conversation'),
+                subtitle: const Text('After you ask by voice and Odie answers out loud, it listens again. Stay quiet to stop.'),
+                value: appState.handsFree,
+                onChanged: appState.setHandsFree,
+              ),
+            ]),
             _section('Voice', [
               SwitchListTile(
                 title: const Text('Read replies aloud'),
