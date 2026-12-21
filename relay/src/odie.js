@@ -202,6 +202,27 @@ export const CODE_TOOLS = {
     description: "Ask the owner to approve sending a Gmail draft you saved (its draft_id). It waits in the Needs you list on their phone and is sent only if they tap Approve.",
     inputSchema: { type: "object", properties: { draft_id: { type: "string" } }, required: ["draft_id"] },
   },
+  weather: {
+    description: "Current weather and today's high and low for a place name (e.g. \"Fresno\"). Temperatures in Fahrenheit.",
+    inputSchema: { type: "object", properties: { place: { type: "string" } }, required: ["place"] },
+  },
+  makeWidget: {
+    description: "Add a widget to the owner's phone right away, or change one (pass replace_id; its saved counts are kept). "
+      + "title (max 40 chars); reset: \"daily\" or \"never\"; blocks (1-12), each one of: "
+      + "{type:\"text\",text} | {type:\"live\",label,ask,every_min} (you answer `ask` later with your tools and it shows on the widget; every_min 60-1440) | "
+      + "{type:\"counter\",label,step,goal,unit} | {type:\"check\",label} | {type:\"button\",label,ask} (asks you `ask` when tapped). Labels must differ. "
+      + "Returns {id, title}.",
+    inputSchema: {
+      type: "object",
+      properties: { title: { type: "string" }, reset: { type: "string" }, blocks: { type: "array" }, replace_id: { type: "string" } },
+      required: ["title", "blocks"],
+    },
+  },
+  listWidgets: { description: "The owner's widgets: id, title and blocks.", inputSchema: { type: "object", properties: {} } },
+  removeWidget: {
+    description: "Remove one of the owner's widgets by id (like uninstalling an app).",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
   askToAddEvent: {
     description: "Ask the owner to approve adding an event to their Google Calendar. start and end are ISO 8601 date-times with a UTC offset. It waits in the Needs you list on their phone and is added only if they tap Approve.",
     inputSchema: {
@@ -212,11 +233,13 @@ export const CODE_TOOLS = {
   },
 };
 
-export const CODE_TOOL_GUIDE = "Run JavaScript to use your tools: the owner's calendar, Gmail, your memories and Magic cards. "
+export const CODE_TOOL_GUIDE = "Run JavaScript to use your tools: the owner's calendar, Gmail, weather, widgets, your memories and Magic cards. "
   + "Write one async arrow function that calls the tools below as codemode.<name>(input), chains everything the question "
   + "needs in a single script, and returns only what you need for your answer. The script has no internet access except "
   + "through these tools. Use it only when the question needs one of them. You can never send email or change the calendar yourself: "
-  + "save a draft, then use askToSend, or use askToAddEvent, and say it's waiting for their OK in the Needs you list on their phone.";
+  + "save a draft, then use askToSend, or use askToAddEvent, and say it's waiting for their OK in the Needs you list on their phone. "
+  + "When they ask for a widget, tracker, checklist or panel, build it with makeWidget (call listWidgets first to change or remove one) "
+  + "and tell them it's on their phone and that they can say \"remove it\" or tap Undo.";
 
 // An event the model proposed, checked before it waits for approval. Returns the Google Calendar body.
 export function cleanEvent({ title, start, end, location } = {}, now = Date.now()) {
@@ -253,4 +276,50 @@ export function gmailRaw(to, subject, body) {
   const msg = `To: ${addr}\r\nSubject: =?UTF-8?B?${b64(subj)}?=\r\nContent-Type: text/plain; charset=UTF-8\r\n`
     + `Content-Transfer-Encoding: base64\r\n\r\n${b64(cleanText(body, 10000))}`;
   return b64(msg).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// ---- widgets: small panels Odie builds on request, drawn by the phone (and later the round screen) ----
+// A widget is a description, never code: each app draws these block types with its own parts.
+//   text    {text}                          words that don't change
+//   live    {label, ask, every_min}         Odie answers `ask` and shows the answer, refreshed every 60-1440 min
+//   counter {label, step, goal, unit}       a number you tap up or down (water, pages graded, laps)
+//   check   {label}                         a box you tick (one item of a checklist)
+//   button  {label, ask}                    asks Odie `ask` when tapped and shows the reply
+// reset "daily" clears counters and ticks each morning (owner's time zone); "never" keeps them.
+export const MAX_WIDGETS = 20;
+
+export function cleanWidget(input = {}, old = null) {
+  const opt = (v, max) => (v == null || String(v).trim() === "" ? undefined : cleanText(v, max));
+  const blocks = Array.isArray(input.blocks) ? input.blocks : [];
+  if (!blocks.length || blocks.length > 12) throw new Error("a widget needs 1 to 12 blocks");
+  const labels = new Set();
+  const clean = blocks.map((b = {}) => {
+    const label = (max) => {
+      const l = cleanText(b.label, max);
+      if (labels.has(l.toLowerCase())) throw new Error(`two blocks are both called "${l}"`);  // labels key the saved values
+      labels.add(l.toLowerCase());
+      return l;
+    };
+    if (b.type === "text") return { type: "text", text: cleanText(b.text, 300) };
+    if (b.type === "live") return { type: "live", label: label(40), ask: cleanText(b.ask, 300), every_min: clampInt(b.every_min, 60, 1440, 180) };
+    if (b.type === "counter") {
+      return { type: "counter", label: label(40), step: clampInt(b.step, 1, 1000, 1),
+        ...(Number.isInteger(b.goal) && b.goal > 0 ? { goal: Math.min(b.goal, 1e6) } : {}),
+        ...(opt(b.unit, 12) ? { unit: opt(b.unit, 12) } : {}) };
+    }
+    if (b.type === "check") return { type: "check", label: label(60) };
+    if (b.type === "button") return { type: "button", label: label(30), ask: cleanText(b.ask, 300) };
+    throw new Error(`unknown block type "${b.type}"; use text, live, counter, check or button`);
+  });
+  const keep = new Set(clean.filter((b) => b.label).map((b) => b.label));
+  return {
+    id: old?.id || crypto.randomUUID().replace(/-/g, "").slice(0, 12),
+    title: cleanText(input.title, 40),
+    reset: input.reset === "daily" ? "daily" : "never",
+    blocks: clean,
+    values: Object.fromEntries(Object.entries(old?.values || {}).filter(([k]) => keep.has(k))),  // edits keep your counts
+    live: {},
+    day: old?.day || "",
+    created: old?.created || Date.now(),
+  };
 }
