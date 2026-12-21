@@ -112,3 +112,11 @@ test("\"show my water\" makes the round screen and phone jump to it", async () =
   assert.equal(a.shown, id);
   await assert.rejects(tools.showWidget({ id: "nope" }), /no widget/);
 });
+
+test("\"add a cup\" by voice changes the count like a tap", async () => {
+  fakeGoogle();
+  const { tools } = await setup();
+  const { id } = await tools.makeWidget({ title: "Water", blocks: [{ type: "counter", label: "Cups", step: 1 }] });
+  assert.deepEqual((await tools.tapWidget({ id, block: 0, op: "inc" })).values, { Cups: 1 });
+  await assert.rejects(tools.tapWidget({ id, block: 0, op: "ask" }), /op must be/);
+});

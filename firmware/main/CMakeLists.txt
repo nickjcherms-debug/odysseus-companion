@@ -1,7 +1,9 @@
 idf_component_register(
-    SRCS "main.c"
+    SRCS "main.c" "widgets.c" "fonts/font_big.c" "fonts/font_mid.c"
     INCLUDE_DIRS "."
     REQUIRES esp_wifi esp_netif nvs_flash esp_http_client esp-tls json esp_driver_usb_serial_jtag
              esp_https_ota app_update esp_timer
     EMBED_FILES faces/neutral.png faces/listening.png faces/thinking.png
-                faces/happy.png faces/confused.png faces/proud.png)
+                faces/happy.png faces/confused.png faces/proud.png
+                icons/drop.png icons/cup.png icons/check.png icons/clock.png icons/card.png
+                icons/note.png icons/sun.png icons/book.png icons/heart.png icons/star.png)

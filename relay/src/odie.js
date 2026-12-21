@@ -231,6 +231,15 @@ export const CODE_TOOLS = {
     description: "Show one of the owner's widgets now: the round screen and phone jump to it. Use for \"show my ...\".",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
+  tapWidget: {
+    description: "Change a widget's saved value, like a tap: op \"inc\" or \"dec\" a counter (by its step; call it more than once "
+      + "for more), \"toggle\" a check. block is the part's index from listWidgets. Use for \"add a cup\" or \"tick off lunch\".",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, block: { type: "integer" }, op: { type: "string" } },
+      required: ["id", "block", "op"],
+    },
+  },
   listWidgets: { description: "The owner's widgets: id, title and blocks.", inputSchema: { type: "object", properties: {} } },
   removeWidget: {
     description: "Remove one of the owner's widgets by id (like uninstalling an app).",

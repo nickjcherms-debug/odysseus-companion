@@ -660,6 +660,12 @@ export class Account {
         this.shown = w.id;
         return { showing: w.title };
       },
+      tapWidget: async ({ id, block, op } = {}) => {
+        if (!["inc", "dec", "toggle"].includes(op)) throw new Error('op must be "inc", "dec" or "toggle"');
+        const r = await (await this.widgetAct(cleanText(id, 40), { block, op })).json();
+        if (r.error) throw new Error(r.error);
+        return { title: r.widget.title, values: r.widget.values };
+      },
       listWidgets: async () => (await this.widgets()).map(({ id, title, reset, icon, color, pin, blocks }) => ({ id, title, reset, icon, color, pin, blocks })),
       removeWidget: async ({ id } = {}) => this.removeWidget(cleanText(id, 40)),
       askToAddEvent: async (input = {}) => {

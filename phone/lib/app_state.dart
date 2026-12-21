@@ -62,6 +62,7 @@ class AppState extends ChangeNotifier {
   List<dynamic> needsYou = [];  // actions Odie proposed that wait for an Approve tap
   List<dynamic> widgets = [];  // panels Odie built on request (Widgets tab)
   Map<String, dynamic>? justAdded;  // the widget Odie just made, offered with Undo
+  String? showWidget;  // "show my water tracker": the widget to slide to
   String sharedText = '';  // text from Android's share menu, waiting in the chat box
   String? sessionId;
   String? modelLabel;
@@ -273,6 +274,7 @@ class AppState extends ChangeNotifier {
         await refreshWidgets();
         final fresh = widgets.where((w) => !known.contains(w['id']));
         if (fresh.isNotEmpty) justAdded = Map<String, dynamic>.from(fresh.last);
+        if (r['widget'] != null) showWidget = '${r['widget']}';
       } else {
         try {
           reply = await api!.chat(await _ensureSession(), outgoing);

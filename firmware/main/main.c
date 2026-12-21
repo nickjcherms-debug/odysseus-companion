@@ -31,6 +31,7 @@
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev.h"
 #include "lvgl.h"
+#include "widgets.h"
 
 static const char *TAG = "odie";
 
@@ -57,8 +58,12 @@ static void face_init(int i, const uint8_t *start, const uint8_t *end)
     };
 }
 
+// Settings saved on the device (NVS), set over USB by the desktop app (see cfg_load).
+static char cfg_ssid[33], cfg_pass[65], cfg_url[160], cfg_token[80];
+
 // ---- UI --------------------------------------------------------------------
-static lv_obj_t *face_img, *caption;
+// Odie's face is the first page; widgets Odie built are the pages to its right (widgets.c).
+static lv_obj_t *tileview, *home_tile, *face_img, *caption;
 static volatile bool holding;
 static SemaphoreHandle_t press_sem;
 
@@ -73,10 +78,13 @@ static void show(int face, const char *text)
     bsp_display_unlock();
 }
 
+// Hold anywhere to talk. A long press, so a swipe between pages doesn't start listening.
 static void touch_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_PRESSED) {
+        last_activity_us = esp_timer_get_time();
+    } else if (code == LV_EVENT_LONG_PRESSED) {
         last_activity_us = esp_timer_get_time();
         holding = true;
         xSemaphoreGive(press_sem);
@@ -92,24 +100,28 @@ static void ui_init(void)
     bsp_display_lock(0);
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
-    lv_obj_set_clickable(scr, true);
-    lv_obj_add_event_cb(scr, touch_cb, LV_EVENT_ALL, NULL);
+    lv_indev_set_long_press_time(lv_indev_get_next(NULL), 300);
+    tileview = lv_tileview_create(scr);
+    lv_obj_set_style_bg_color(tileview, lv_color_black(), 0);
+    lv_obj_set_scrollbar_mode(tileview, LV_SCROLLBAR_MODE_OFF);
+    home_tile = lv_tileview_add_tile(tileview, 0, 0, LV_DIR_RIGHT);
+    lv_obj_add_event_cb(home_tile, touch_cb, LV_EVENT_ALL, NULL);
 
-    face_img = lv_image_create(scr);
+    face_img = lv_image_create(home_tile);
     lv_obj_align(face_img, LV_ALIGN_CENTER, 0, -50);
 
-    caption = lv_label_create(scr);
+    caption = lv_label_create(home_tile);
     lv_obj_set_width(caption, 330);  // stays inside the round edge
     lv_label_set_long_mode(caption, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(caption, lv_color_hex(0xF4EEF6), 0);
     lv_obj_set_style_text_font(caption, &lv_font_montserrat_20, 0);
     lv_obj_align(caption, LV_ALIGN_CENTER, 0, 130);
+    widgets_init(tileview, home_tile, cfg_url, cfg_token, touch_cb, &last_activity_us);
     bsp_display_unlock();
 }
 
 // ---- settings saved on the device (NVS), set over USB by the desktop app ----
-static char cfg_ssid[33], cfg_pass[65], cfg_url[160], cfg_token[80];
 
 static void cfg_load(void)
 {
@@ -194,6 +206,8 @@ static void wifi_init(void)
 // ---- talking to the Worker -------------------------------------------------
 static char reply_face[16];
 static char reply_text[512];
+static char reply_widget[16];  // "show my water tracker": the widget page to slide to
+static char showing[16];       // the widget on screen when you started talking ("add one to this")
 static int reply_volume = -1;
 
 static void url_decode(char *dst, const char *src, size_t cap)
@@ -217,6 +231,7 @@ static esp_err_t http_cb(esp_http_client_event_t *e)
         if (!strcasecmp(e->header_key, "x-odie-face")) strlcpy(reply_face, e->header_value, sizeof(reply_face));
         if (!strcasecmp(e->header_key, "x-odie-text")) url_decode(reply_text, e->header_value, sizeof(reply_text));
         if (!strcasecmp(e->header_key, "x-odie-volume")) reply_volume = atoi(e->header_value);
+        if (!strcasecmp(e->header_key, "x-odie-widget")) strlcpy(reply_widget, e->header_value, sizeof(reply_widget));
     }
     return ESP_OK;
 }
@@ -258,7 +273,9 @@ static esp_http_client_handle_t brain_open(int len)
         esp_http_client_set_header(brain, "Authorization", brain_auth);
         esp_http_client_set_header(brain, "Content-Type", "application/octet-stream");
     }
-    reply_face[0] = reply_text[0] = 0;
+    reply_face[0] = reply_text[0] = reply_widget[0] = 0;
+    if (showing[0]) esp_http_client_set_header(brain, "X-Odie-Showing", showing);
+    else esp_http_client_delete_header(brain, "X-Odie-Showing");
     reply_volume = -1;
     if (esp_http_client_open(brain, len) != ESP_OK) {
         brain_reset();
@@ -508,6 +525,7 @@ static void link_device(void)
             if (token && strlen(token) < sizeof(cfg_token)) {
                 strlcpy(cfg_token, token, sizeof(cfg_token));
                 cfg_set("token", cfg_token);
+                widgets_refresh();
                 cJSON_Delete(r);
                 show(F_HAPPY, "Linked! Hold the screen to talk");
                 return;
@@ -596,6 +614,8 @@ static void talk_task(void *arg)
             show(F_THINKING, "Installing an update, one moment...");
             continue;
         }
+        widgets_showing(showing, sizeof(showing));
+        if (showing[0]) widgets_go_home();  // Odie listens on its own page, then slides back
         show(F_LISTENING, "Listening...");
         chirp(spk, 660, 990);
         rec_len = 0;
@@ -629,6 +649,9 @@ static void talk_task(void *arg)
             }
         }
         if (!play_reply(h, spk)) brain_reset();
+        widgets_refresh();  // Odie may have just made, changed or removed one
+        if (reply_widget[0]) widgets_show(reply_widget);
+        else if (showing[0]) widgets_show(showing);
         last_talk_us = esp_timer_get_time();
         xSemaphoreTake(press_sem, 0);  // ignore taps made while Odie was talking
     }
