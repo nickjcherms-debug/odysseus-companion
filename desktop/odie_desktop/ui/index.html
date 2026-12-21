@@ -18,6 +18,7 @@
     <button class="nav" data-page="ai">AI accounts</button>
     <button class="nav" data-page="family">Family</button>
     <button class="nav" data-page="tools">Tools</button>
+    <button class="nav" data-page="widgets">Widgets</button>
     <button class="nav" data-page="usage">Usage</button>
     <button class="nav" data-page="device">Round device</button>
     <button class="nav" data-page="phone">Phone</button>
@@ -169,6 +170,12 @@
         <div class="row"><button class="btn primary" id="tl-save">Save tool</button><button class="btn" id="tl-new">Clear</button></div>
       </div>
       <div class="card"><h2>Your tools</h2><ul id="tl-list" class="devices"></ul></div>
+    </section>
+
+    <section class="page" id="page-widgets" hidden aria-labelledby="widgets-title">
+      <header class="page-head"><div><h1 id="widgets-title" tabindex="-1">Widgets</h1>
+        <p class="muted">Panels Odie built when you asked, like "make me a water tracker". They show in the Widgets tab of the phone app. Ask Odie to change one, or remove it here like uninstalling an app.</p></div></header>
+      <div id="wg-list" aria-live="polite"></div>
     </section>
 
     <!-- USAGE -->

@@ -241,6 +241,15 @@ class Api:
         return self._odie("DELETE", "/api/members/" + urllib.parse.quote(str(member_id), safe=""),
                           done="Removed. Their Odie memory here is deleted and they're signed out.")
 
+    # Widgets Odie built on request; removing one is like uninstalling an app
+    def widgets_load(self):
+        self._guard()
+        return self._odie("GET", "/api/widgets", done=None)
+
+    def widgets_remove(self, widget_id: str):
+        self._guard()
+        return self._odie("DELETE", "/api/widgets/" + urllib.parse.quote(str(widget_id), safe=""), done="Removed")
+
     def odie_memory(self):
         self._guard()
         return self._odie("GET", "/api/memory", done=None)

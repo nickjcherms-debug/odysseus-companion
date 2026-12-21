@@ -153,6 +153,10 @@ class OdieCloud {
   Future<List<dynamic>> approvals() async => List<dynamic>.from(await _send('GET', '/api/approvals'));
   Future<String> decide(String id, bool approve) async =>
       '${(await _send('POST', '/api/approvals/${Uri.encodeComponent(id)}', body: {'approve': approve}))['message'] ?? ''}';
+  Future<List<dynamic>> widgets() async => List<dynamic>.from(await _send('GET', '/api/widgets'));
+  Future<Map<String, dynamic>> widgetAct(String id, int block, String op) async =>
+      Map<String, dynamic>.from(await _send('POST', '/api/widgets/${Uri.encodeComponent(id)}', body: {'block': block, 'op': op}));
+  Future<void> removeWidget(String id) => _send('DELETE', '/api/widgets/${Uri.encodeComponent(id)}');
   Future<Map<String, dynamic>> usage() async => Map<String, dynamic>.from(await _send('GET', '/api/usage'));
   Future<List<dynamic>> devices() async => List<dynamic>.from(await _send('GET', '/api/devices'));
   Future<void> removeDevice(String id) => _send('DELETE', '/api/devices/${Uri.encodeComponent(id)}');

@@ -6,6 +6,7 @@ import 'screens/chat_screen.dart';
 import 'screens/odie_screen.dart';
 import 'screens/pair_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/widgets_screen.dart';
 
 // The approved pink design: Odie's body color on a near-black, faintly plum ground.
 const accent = Color(0xFFFF4FA3);
@@ -88,7 +89,20 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    appState.addListener(_offerUndo);
     _takeShared();
+  }
+
+  // Widgets go live at once; Undo is the safety net.
+  void _offerUndo() {
+    final w = appState.justAdded;
+    if (w == null || !mounted) return;
+    appState.justAdded = null;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Added "${w['title']}" to Widgets'),
+      duration: const Duration(seconds: 8),
+      action: SnackBarAction(label: 'Undo', onPressed: () => appState.removeWidget('${w['id']}')),
+    ));
   }
 
   // Text shared to Odie from another app: it waits in the chat box for your question.
@@ -116,6 +130,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    appState.removeListener(_offerUndo);
     super.dispose();
   }
 
@@ -135,7 +150,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       builder: (context, _) {
         // Simple mode: just talk to Odie, and Settings.
         final simple = appState.simpleMode;
-        final pages = [const OdieScreen(), if (!simple) const ChatScreen(), const SettingsScreen()];
+        final pages = [const OdieScreen(), if (!simple) const ChatScreen(), const WidgetsScreen(), const SettingsScreen()];
         final shown = tab.clamp(0, pages.length - 1);
         return Scaffold(
           body: SafeArea(child: IndexedStack(index: shown, children: pages)),
@@ -145,6 +160,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             destinations: [
               const NavigationDestination(icon: Icon(Icons.face_outlined), label: 'Odie'),
               if (!simple) const NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Chat'),
+              const NavigationDestination(icon: Icon(Icons.dashboard_customize_outlined), label: 'Widgets'),
               const NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),
             ],
           ),

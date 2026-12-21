@@ -20,6 +20,8 @@
 //   GET  /api/memory, DELETE /api/memory/<id>, POST /api/memory/sync
 //   GET  /api/approvals, POST /api/approvals/<id> {approve}   the Needs you list: sending a draft or adding
 //        an event that Odie proposed happens only when the person taps Approve in an app
+//   GET  /api/widgets, DELETE /api/widgets/<id>, POST /api/widgets/<id> {block, op}
+//        op: "inc" | "dec" (counter), "toggle" (check), "ask" (button), "refresh" (live)
 //
 // Family (owner only): GET /api/members, PUT /api/members {email, name, cap_usd, paused},
 //   DELETE /api/members/<id>. Members sign in with their own Google account and get their own
@@ -40,7 +42,7 @@
 import {
   DEFAULT_SETTINGS, OLD_DEFAULT_RATES, systemPrompt, memoryPrompt, wavHeader, splitFace, costUsd, cleanSettings, cleanTool, jwtPayload,
   extractMemories, cosine, renderMemoryFile, parseMemoryFile, diffMemories,
-  CODE_TOOLS, CODE_TOOL_GUIDE, cleanText, clampInt, gmailRaw, cleanEvent,
+  CODE_TOOLS, CODE_TOOL_GUIDE, cleanText, clampInt, gmailRaw, cleanEvent, cleanWidget, MAX_WIDGETS,
 } from "./odie.js";
 import { matchRule, sayTime, sayDate, sayCard } from "./rules.js";
 
@@ -148,6 +150,9 @@ export class Account {
         if (!app) return json({ error: "Approve from the phone or desktop app" }, 403);
         return await this.decide(p.slice(15), (await request.json()).approve === true);
       }
+      if (p === "/api/widgets" && request.method === "GET") return json(await this.widgets());
+      if (p.startsWith("/api/widgets/") && request.method === "DELETE") return json(await this.removeWidget(p.slice(13)));
+      if (p.startsWith("/api/widgets/") && request.method === "POST") return await this.widgetAct(p.slice(13), await request.json());
       if (p === "/api/members" && request.method === "GET") return json(await this.memberReport());
       if (p === "/api/members" && request.method === "PUT") return await this.saveMember(await request.json());
       if (p.startsWith("/api/members/") && request.method === "DELETE") return await this.removeMember(p.slice(13));
@@ -477,7 +482,8 @@ export class Account {
     const history = (await this.store.get("history")) || [];
     const recalled = await this.recall(text).catch((e) => (console.error("recall:", e.message), []));
     let raw, brain = s.brain, cost;
-    if (s.brain === "odysseus" || s.brain === "auto") {
+    const widgetTalk = this.env.LOADER && s.brain === "auto" && await this.aboutWidgets(text);
+    if (s.brain === "odysseus" || (s.brain === "auto" && !widgetTalk)) {
       const notes = recalled.length ? `\n\n(What you remember about me: ${recalled.map((m) => m.text).join("; ")})` : "";
       const ask = { text: text + notes };
       if (s.brain === "auto") {
@@ -617,6 +623,30 @@ export class Account {
         const h = Object.fromEntries((d.message?.payload?.headers || []).map((x) => [x.name.toLowerCase(), x.value]));
         return this.propose({ kind: "send", draft_id: id, summary: `Send the email "${h.subject || "(no subject)"}" to ${h.to || "?"}` });
       },
+      weather: async ({ place } = {}) => {
+        const g = await (await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name="
+          + encodeURIComponent(cleanText(place, 80)))).json();
+        const at = g?.results?.[0];
+        if (!at) throw new Error("no place called " + place);
+        const q = new URLSearchParams({ latitude: at.latitude, longitude: at.longitude, timezone: "auto", forecast_days: "1",
+          current: "temperature_2m,weather_code", daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+          temperature_unit: "fahrenheit" });
+        const w = await (await fetch("https://api.open-meteo.com/v1/forecast?" + q)).json();
+        return { place: `${at.name}, ${at.admin1 || at.country || ""}`, now_f: w?.current?.temperature_2m,
+          weather_code: w?.current?.weather_code, high_f: w?.daily?.temperature_2m_max?.[0], low_f: w?.daily?.temperature_2m_min?.[0],
+          rain_chance: w?.daily?.precipitation_probability_max?.[0] };
+      },
+      makeWidget: async (input = {}) => {
+        const list = await this.widgets();
+        const old = input.replace_id ? list.find((w) => w.id === input.replace_id) : null;
+        if (input.replace_id && !old) throw new Error("no widget with that id; call listWidgets");
+        if (!old && list.length >= MAX_WIDGETS) throw new Error(`the owner already has ${MAX_WIDGETS} widgets; ask which to remove`);
+        const w = cleanWidget(input, old);
+        await this.store.put("widgets", old ? list.map((x) => (x.id === old.id ? w : x)) : [...list, w]);
+        return { id: w.id, title: w.title };
+      },
+      listWidgets: async () => (await this.widgets()).map(({ id, title, reset, blocks }) => ({ id, title, reset, blocks })),
+      removeWidget: async ({ id } = {}) => this.removeWidget(cleanText(id, 40)),
       askToAddEvent: async (input = {}) => {
         const event = cleanEvent(input);
         const { timezone } = await this.settings();
@@ -625,6 +655,73 @@ export class Account {
           summary: `Add "${event.summary}" to your calendar on ${sayDate(when, timezone)} at ${sayTime(when, timezone)}` });
       },
     };
+  }
+
+  // ---- widgets --------------------------------------------------------------------
+  async widgets() {
+    const list = (await this.store.get("widgets")) || [];
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: (await this.settings()).timezone }).format(new Date());
+    let changed = false;
+    for (const w of list) {
+      if (w.reset !== "daily" || w.day === today) continue;
+      Object.assign(w, { values: {}, day: today });
+      changed = true;
+    }
+    if (changed) await this.store.put("widgets", list);
+    return list;
+  }
+
+  async removeWidget(id) {
+    const list = await this.widgets();
+    const w = list.find((x) => x.id === id);
+    if (!w) return { removed: false };
+    await this.store.put("widgets", list.filter((x) => x.id !== id));
+    return { removed: true, title: w.title };
+  }
+
+  async aboutWidgets(text) {
+    if (/\b(widgets?|tracker|checklist)\b/i.test(text)) return true;
+    const t = text.toLowerCase();
+    return ((await this.store.get("widgets")) || []).some((w) => t.includes(w.title.toLowerCase()));
+  }
+
+  async widgetAct(id, { block, op } = {}) {
+    const find = async () => {
+      const list = await this.widgets();
+      return [list, list.find((x) => x.id === id)];
+    };
+    let [list, w] = await find();
+    const b = w?.blocks[Number.isInteger(block) ? block : -1];
+    if (!b) return json({ error: "That widget has changed. Pull down to refresh." }, 404);
+    if (b.type === "button" && op === "ask") return json({ widget: w, reply: await this.reply(b.ask) });
+    if (b.type === "counter" && (op === "inc" || op === "dec")) {
+      w.values[b.label] = Math.max(0, (w.values[b.label] || 0) + (op === "inc" ? b.step : -b.step));
+    } else if (b.type === "check" && op === "toggle") {
+      w.values[b.label] = !w.values[b.label];
+    } else if (b.type === "live" && op === "refresh") {
+      const last = w.live?.[block];
+      if (last && Date.now() - last.at < b.every_min * 60_000) return json({ widget: w });  // fresh enough: no AI cost
+      const text = await this.liveAnswer(b.ask);
+      [list, w] = await find();  // the answer takes seconds; save onto the latest copy so no tap is lost
+      if (w?.blocks[block]?.ask !== b.ask) return json({ error: "That widget has changed. Pull down to refresh." }, 404);
+      w.live = { ...w.live, [block]: { text, at: Date.now() } };
+    } else return json({ error: "That doesn't work on this part of the widget" }, 400);
+    await this.store.put("widgets", list);
+    return json({ widget: w });
+  }
+
+  // A live block's text: one short line from Claude with its tools, kept out of the chat history.
+  async liveAnswer(ask) {
+    const s = await this.settings();
+    if (s.paused) return "Odie is paused.";
+    if (costUsd((await this.store.get("usage:" + month())) || {}, s.rates) >= s.monthly_cap_usd) return "This month's budget is used up.";
+    const system = [{ type: "text", text: systemPrompt(s, []) + "\nThis answer is shown as text on a small widget, not spoken: one short line, no face tag." }];
+    try {
+      return splitFace(extractMemories(await this.claude(s, system, [{ role: "user", content: ask }], 200)).text).text.slice(0, 200);
+    } catch (e) {
+      console.error("widget live:", e.message);
+      return "Couldn't check just now.";
+    }
   }
 
   // ---- the Needs you list -----------------------------------------------------------

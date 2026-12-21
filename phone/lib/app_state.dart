@@ -60,6 +60,8 @@ class AppState extends ChangeNotifier {
   bool simpleMode = false;  // bigger text, just the Odie and Settings tabs
   VoidCallback? listenAgain;  // set by the Odie screen while it's showing
   List<dynamic> needsYou = [];  // actions Odie proposed that wait for an Approve tap
+  List<dynamic> widgets = [];  // panels Odie built on request (Widgets tab)
+  Map<String, dynamic>? justAdded;  // the widget Odie just made, offered with Undo
   String sharedText = '';  // text from Android's share menu, waiting in the chat box
   String? sessionId;
   String? modelLabel;
@@ -176,6 +178,7 @@ class AppState extends ChangeNotifier {
         link = Link.online;
         linkDetail = '';
         needsYou = await cloud.approvals().catchError((_) => needsYou);  // never marks the link down
+        await refreshWidgets();
       } on OdieCloudException catch (e) {
         link = e.status == 401 ? Link.signInProblem : Link.offline;
         linkDetail = e.message;
@@ -266,6 +269,10 @@ class AppState extends ChangeNotifier {
         reply = '${r['text'] ?? ''}';
         tag = brainTag(r);
         needsYou = await cloud.approvals().catchError((_) => needsYou);
+        final known = widgets.map((w) => w['id']).toSet();
+        await refreshWidgets();
+        final fresh = widgets.where((w) => !known.contains(w['id']));
+        if (fresh.isNotEmpty) justAdded = Map<String, dynamic>.from(fresh.last);
       } else {
         try {
           reply = await api!.chat(await _ensureSession(), outgoing);
@@ -307,6 +314,47 @@ class AppState extends ChangeNotifier {
     } finally {
       needsYou = await cloud.approvals().catchError((_) => needsYou);
       notifyListeners();
+    }
+  }
+
+  Future<void> refreshWidgets() async {
+    if (!cloud.signedIn) return;
+    try {
+      widgets = await cloud.widgets();
+    } on OdieCloudException {
+      return;  // keep what's on screen
+    }
+    notifyListeners();
+    // Live parts ask the Worker, which only asks Odie again once an answer is older than the widget allows.
+    for (final w in List<dynamic>.from(widgets)) {
+      final blocks = w['blocks'] as List;
+      for (var i = 0; i < blocks.length; i++) {
+        if (blocks[i]['type'] == 'live') await widgetAct('${w['id']}', i, 'refresh');
+      }
+    }
+  }
+
+  /// A tap on part of a widget. Returns Odie's reply for a button, or an error to show.
+  Future<String?> widgetAct(String id, int block, String op) async {
+    try {
+      final r = await cloud.widgetAct(id, block, op);
+      final i = widgets.indexWhere((w) => w['id'] == id);
+      if (i >= 0 && r['widget'] != null) widgets[i] = r['widget'];
+      notifyListeners();
+      final reply = r['reply'];
+      return reply is Map ? '${reply['text'] ?? ''}' : null;
+    } on OdieCloudException catch (e) {
+      return e.message;
+    }
+  }
+
+  Future<void> removeWidget(String id) async {
+    widgets = widgets.where((w) => w['id'] != id).toList();
+    notifyListeners();
+    try {
+      await cloud.removeWidget(id);
+    } on OdieCloudException {
+      await refreshWidgets();  // put it back on screen if the Worker still has it
     }
   }
 

@@ -179,6 +179,45 @@ async function loadFamily() {
   }));
 }
 
+// ---- Widgets ----
+const BLOCK_TEXT = {
+  text: (b) => b.text,
+  live: (b) => `${b.label}: Odie checks "${b.ask}" every ${b.every_min >= 120 ? b.every_min / 60 + " hours" : b.every_min + " minutes"}`,
+  counter: (b, w) => `${b.label}: ${w.values[b.label] || 0}${b.goal ? " of " + b.goal : ""}${b.unit ? " " + b.unit : ""}`,
+  check: (b, w) => `${w.values[b.label] ? "Done" : "Not done"}: ${b.label}`,
+  button: (b) => `Button "${b.label}" asks Odie "${b.ask}"`,
+};
+
+async function loadWidgets() {
+  const r = await api.widgets_load();
+  const list = $("wg-list");
+  if (!r || !r.ok) {
+    list.replaceChildren(el("p", "card muted", "Sign in on the Odie page to see your widgets."));
+    return;
+  }
+  if (!(r.data || []).length) {
+    list.replaceChildren(el("p", "card muted", "No widgets yet. On your phone, ask Odie for one."));
+    return;
+  }
+  list.replaceChildren(...r.data.map((w) => {
+    const card = el("div", "card form");
+    card.append(el("h2", "", w.title + (w.reset === "daily" ? " (resets daily)" : "")));
+    const ul = el("ul", "");
+    for (const b of w.blocks) ul.append(el("li", "", (BLOCK_TEXT[b.type] || (() => b.type))(b, w)));
+    card.append(ul);
+    const remove = el("button", "btn danger", "Remove");
+    remove.setAttribute("aria-label", `Remove the ${w.title} widget`);
+    remove.onclick = async () => {
+      if (confirm(`Remove "${w.title}"? Its saved counts and ticks go with it.`)) {
+        await odieCall("widgets_remove", w.id);
+        loadWidgets();
+      }
+    };
+    card.append(remove);
+    return card;
+  }));
+}
+
 // ---- AI accounts (the key vault on this PC) ----
 const AI_NAMES = { claude: "Claude (Anthropic)", gemini: "Gemini (Google)", openai: "OpenAI" };
 const money = (v) => "$" + (v || 0).toFixed(2);
@@ -342,6 +381,7 @@ function wireOdie() {
   });
   $("ai-ody-save").onclick = () => $("ai-ody-model").value && odieCall("odysseus_pick", JSON.parse($("ai-ody-model").value));
   document.querySelector('[data-page="family"]').addEventListener("click", loadFamily);
+  document.querySelector('[data-page="widgets"]').addEventListener("click", loadWidgets);
   $("fm-add").onclick = async () => {
     const r = await odieCall("family_save", { email: $("fm-email").value, name: $("fm-name").value, cap_usd: $("fm-cap").value });
     if (r && r.ok) { $("fm-email").value = $("fm-name").value = ""; loadFamily(); }
