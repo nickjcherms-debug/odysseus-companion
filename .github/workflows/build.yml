@@ -62,6 +62,7 @@ jobs:
         run: |
           flutter create --platforms=android --org com.odysseus.companion --project-name odie .
           rm -f test/widget_test.dart
+          python3 -m pip install --quiet pillow
           python3 tool/patch_android.py .
       - name: Use the permanent signing key (when its secrets are set)
         env:
