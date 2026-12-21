@@ -63,22 +63,44 @@ class OdieCloud {
       throw OdieCloudException("Couldn't open the browser.");
     }
     signingIn = true;
+    // Kept so the sign-in still finishes if Android closes the app while the browser is open.
+    await _secure.write(key: 'odie_pending', value: '$verifier|${DateTime.now().millisecondsSinceEpoch}');
     try {
       for (var i = 0; i < 200; i++) {
         await Future.delayed(const Duration(seconds: 3));
-        final r = await _send('POST', '/auth/token', body: {'verifier': verifier}, auth: false);
-        if (r is Map && r['token'] != null) {
-          _token = '${r['token']}';
-          email = '${r['email'] ?? ''}';
-          await _secure.write(key: 'odie_token', value: _token);
-          await _secure.write(key: 'odie_email', value: email);
-          return;
-        }
+        if (await _collect(verifier)) return;
       }
       throw OdieCloudException('Sign-in timed out. Try again.');
     } finally {
       signingIn = false;
     }
+  }
+
+  /// Finishes a sign-in that was started before the app was closed or paused.
+  Future<bool> resumeSignIn() async {
+    final saved = (await _secure.read(key: 'odie_pending'))?.split('|');
+    if (saved == null || saved.length != 2 || signedIn) return signedIn;
+    if (DateTime.now().millisecondsSinceEpoch - (int.tryParse(saved[1]) ?? 0) > 600000) {
+      await _secure.delete(key: 'odie_pending');  // the Worker keeps a finished sign-in for 10 minutes
+      return false;
+    }
+    return _collect(saved[0]);
+  }
+
+  Future<bool> _collect(String verifier) async {
+    final dynamic r;
+    try {
+      r = await _send('POST', '/auth/token', body: {'verifier': verifier}, auth: false);
+    } on OdieCloudException {
+      return false;  // a dropped connection while switching apps isn't the end of the sign-in
+    }
+    if (r is! Map || r['token'] == null) return false;
+    _token = '${r['token']}';
+    email = '${r['email'] ?? ''}';
+    await _secure.write(key: 'odie_token', value: _token);
+    await _secure.write(key: 'odie_email', value: email);
+    await _secure.delete(key: 'odie_pending');
+    return true;
   }
 
   static String _hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
