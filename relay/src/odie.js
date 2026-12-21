@@ -168,6 +168,10 @@ export function validTimeZone(tz) {
 }
 
 // ---- Code Mode: what Claude's run_code scripts can call, as codemode.<name>(input) --------
+// Widget looks (see cleanWidget below).
+export const WIDGET_ICONS = ["drop", "cup", "check", "clock", "card", "note", "sun", "book", "heart", "star"];
+export const WIDGET_COLORS = ["pink", "violet", "teal", "amber", "green", "sky"];
+
 export const CODE_TOOLS = {
   now: { description: "Current date and time in the owner's time zone.", inputSchema: { type: "object", properties: {} } },
   recall: {
@@ -211,11 +215,29 @@ export const CODE_TOOLS = {
       + "title (max 40 chars); reset: \"daily\" or \"never\"; blocks (1-12), each one of: "
       + "{type:\"text\",text} | {type:\"live\",label,ask,every_min} (you answer `ask` later with your tools and it shows on the widget; every_min 60-1440) | "
       + "{type:\"counter\",label,step,goal,unit} | {type:\"check\",label} | {type:\"button\",label,ask} (asks you `ask` when tapped). Labels must differ. "
-      + "Returns {id, title}.",
+      + "The first counter, checklist or live block is drawn big on a round face with a progress ring, so put the main thing first. "
+      + `Look: icon (the shape you fold into: ${WIDGET_ICONS.join(", ")}), color (${WIDGET_COLORS.join(", ")}), `
+      + "pin: true to show its main number around your face on the round screen (2 widgets at most). Returns {id, title}.",
     inputSchema: {
       type: "object",
-      properties: { title: { type: "string" }, reset: { type: "string" }, blocks: { type: "array" }, replace_id: { type: "string" } },
+      properties: {
+        title: { type: "string" }, reset: { type: "string" }, blocks: { type: "array" }, replace_id: { type: "string" },
+        icon: { type: "string" }, color: { type: "string" }, pin: { type: "boolean" },
+      },
       required: ["title", "blocks"],
+    },
+  },
+  showWidget: {
+    description: "Show one of the owner's widgets now: the round screen and phone jump to it. Use for \"show my ...\".",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
+  tapWidget: {
+    description: "Change a widget's saved value, like a tap: op \"inc\" or \"dec\" a counter (by its step; call it more than once "
+      + "for more), \"toggle\" a check. block is the part's index from listWidgets. Use for \"add a cup\" or \"tick off lunch\".",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, block: { type: "integer" }, op: { type: "string" } },
+      required: ["id", "block", "op"],
     },
   },
   listWidgets: { description: "The owner's widgets: id, title and blocks.", inputSchema: { type: "object", properties: {} } },
@@ -239,7 +261,8 @@ export const CODE_TOOL_GUIDE = "Run JavaScript to use your tools: the owner's ca
   + "through these tools. Use it only when the question needs one of them. You can never send email or change the calendar yourself: "
   + "save a draft, then use askToSend, or use askToAddEvent, and say it's waiting for their OK in the Needs you list on their phone. "
   + "When they ask for a widget, tracker, checklist or panel, build it with makeWidget (call listWidgets first to change or remove one) "
-  + "and tell them it's on their phone and that they can say \"remove it\" or tap Undo.";
+  + "and tell them it's on their phone and round screen and that they can say \"remove it\" or tap Undo. "
+  + "Pick an icon and color that fit (a cup for water, a book for reading). For \"show my ...\" use showWidget.";
 
 // An event the model proposed, checked before it waits for approval. Returns the Google Calendar body.
 export function cleanEvent({ title, start, end, location } = {}, now = Date.now()) {
@@ -286,6 +309,8 @@ export function gmailRaw(to, subject, body) {
 //   check   {label}                         a box you tick (one item of a checklist)
 //   button  {label, ask}                    asks Odie `ask` when tapped and shows the reply
 // reset "daily" clears counters and ticks each morning (owner's time zone); "never" keeps them.
+// Look: Odie folds into `icon` (a shape both apps draw), `color` tints the ring and controls,
+// and `pin` shows the widget's main number around Odie's face on the round screen (2 at most).
 export const MAX_WIDGETS = 20;
 
 export function cleanWidget(input = {}, old = null) {
@@ -316,6 +341,9 @@ export function cleanWidget(input = {}, old = null) {
     id: old?.id || crypto.randomUUID().replace(/-/g, "").slice(0, 12),
     title: cleanText(input.title, 40),
     reset: input.reset === "daily" ? "daily" : "never",
+    icon: WIDGET_ICONS.includes(input.icon) ? input.icon : "drop",
+    color: WIDGET_COLORS.includes(input.color) ? input.color : "pink",
+    pin: input.pin === true,
     blocks: clean,
     values: Object.fromEntries(Object.entries(old?.values || {}).filter(([k]) => keep.has(k))),  // edits keep your counts
     live: {},

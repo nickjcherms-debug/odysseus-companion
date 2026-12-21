@@ -12,7 +12,7 @@ import 'package:odie/screens/widgets_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('draws a widget Odie made: counter with goal, checkbox, button and remove', (tester) async {
+  testWidgets('draws a widget Odie made as a round face, with the rest underneath', (tester) async {
     FlutterSecureStorage.setMockInitialValues({'odie_url': 'https://o.test', 'odie_token': 'T'});
     await appState.cloud.load();
     appState.widgets = [
@@ -28,14 +28,25 @@ void main() {
         'live': {'3': {'text': 'Sunny, 61°F', 'at': 0}},
       }
     ];
+    final semantics = tester.ensureSemantics();
+    await tester.binding.setSurfaceSize(const Size(420, 1400));
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: WidgetsScreen())));
-    expect(find.text('Water'), findsOneWidget);
-    expect(find.text('3 / 8 cups'), findsOneWidget);
+    // The face: the first counter drawn big with its goal, like the round screen.
+    expect(find.bySemanticsLabel('Water: 3 of 8 cups'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('of 8 cups'), findsOneWidget);
+    expect(find.byTooltip('More Cups'), findsOneWidget);
+    // Underneath: the rest of the widget and Remove.
     expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value, isTrue);
     expect(find.text('How am I doing?'), findsOneWidget);
     expect(find.text('Sunny, 61°F'), findsOneWidget);
     expect(find.byTooltip('Remove Water'), findsOneWidget);
-    expect(find.byTooltip('More Cups'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  test('the big part is the first counter, checklist or live answer', () {
+    expect(heroIndex([{'type': 'text'}, {'type': 'button'}, {'type': 'check'}, {'type': 'counter'}]), 2);
+    expect(heroIndex([{'type': 'text'}]), -1);
   });
 
   test('a tap goes to the Worker with the part and what to do', () async {

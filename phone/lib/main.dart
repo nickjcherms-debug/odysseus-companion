@@ -93,8 +93,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _takeShared();
   }
 
-  // Widgets go live at once; Undo is the safety net.
+  // Widgets go live at once; Undo is the safety net. A new or asked-for widget opens its tab.
   void _offerUndo() {
+    if ((appState.showWidget != null || appState.justAdded != null) && mounted) {
+      final widgetsTab = appState.simpleMode ? 1 : 2;
+      if (tab != widgetsTab) setState(() => tab = widgetsTab);
+      appState.showWidget ??= appState.justAdded?['id'] as String?;
+    }
     final w = appState.justAdded;
     if (w == null || !mounted) return;
     appState.justAdded = null;
