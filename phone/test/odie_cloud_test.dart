@@ -72,4 +72,24 @@ void main() {
     await expectLater(cloud.usage(), throwsA(isA<OdieCloudException>()));
     expect(cloud.signedIn, isFalse);
   });
+
+  test('finishes a sign-in that Android interrupted, once the app comes back', () async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    FlutterSecureStorage.setMockInitialValues({'odie_url': 'https://o.test', 'odie_pending': '${'v' * 40}|$now'});
+    final cloud = OdieCloud(client: MockClient((r) async {
+      expect(jsonDecode(r.body), {'verifier': 'v' * 40});
+      return http.Response(jsonEncode({'token': 'NEW', 'email': 'me@example.com'}), 200);
+    }));
+    await cloud.load();
+    expect(await cloud.resumeSignIn(), isTrue);
+    expect(cloud.signedIn, isTrue);
+    expect(await const FlutterSecureStorage().read(key: 'odie_pending'), isNull);
+  });
+
+  test('keeps waiting through a dropped connection while signing in', () async {
+    FlutterSecureStorage.setMockInitialValues({'odie_url': 'https://o.test', 'odie_pending': '${'v' * 40}|${DateTime.now().millisecondsSinceEpoch}'});
+    final cloud = OdieCloud(client: MockClient((r) async => throw Exception('offline')));
+    await cloud.load();
+    expect(await cloud.resumeSignIn(), isFalse);  // no throw: the next try can still finish it
+  });
 }

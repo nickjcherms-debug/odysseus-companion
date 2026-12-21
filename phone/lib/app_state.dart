@@ -169,6 +169,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshLink() async {
+    if (!cloud.signedIn && !cloud.signingIn && await cloud.resumeSignIn()) _startRetries();
     if (cloud.signedIn) {
       try {
         await cloud.me();

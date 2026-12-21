@@ -294,3 +294,10 @@ def test_one_stray_401_keeps_the_pc_signed_in(monkeypatch):
     known["me"] = False
     acct.call("GET", "/api/usage")
     assert not acct.signed_in
+
+
+def test_worker_calls_do_not_use_the_identity_cloudflare_blocks():
+    # Cloudflare answers "Python-urllib" with 403 error 1010, which broke desktop sign-in.
+    import odie_desktop  # noqa: F401  installs the app's opener
+    agents = [v for k, v in urllib.request._opener.addheaders if k == "User-Agent"]
+    assert agents and not agents[0].startswith("Python-urllib")
