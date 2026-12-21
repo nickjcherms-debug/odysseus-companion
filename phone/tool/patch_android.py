@@ -259,3 +259,30 @@ if 'android:label="Ask Odie"' not in m:
     end = m.index("</activity>", start)
     manifest.write_text(m[:end] + SHARE + "        " + m[end:], encoding="utf-8")
     print("Added Ask Odie share targets to", manifest)
+
+# Odie's app icon (drawn by tool/make_icons.py) in place of Flutter's: the full icon for
+# older Android, and Odie on the dark ground as an adaptive icon for Android 8 and later.
+from PIL import Image  # noqa: E402
+
+icon_dir = Path(__file__).resolve().parent.parent / "assets" / "icon"
+res = root / "android/app/src/main/res"
+full = Image.open(icon_dir / "odie_icon.png")
+fore = Image.open(icon_dir / "odie_foreground.png")
+for density, px in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+    d = res / f"mipmap-{density}"
+    d.mkdir(parents=True, exist_ok=True)
+    full.resize((px, px), Image.LANCZOS).save(d / "ic_launcher.png")
+    fore.resize((px * 9 // 4, px * 9 // 4), Image.LANCZOS).save(d / "ic_launcher_foreground.png")  # 108 dp of 48
+adaptive = res / "mipmap-anydpi-v26"
+adaptive.mkdir(parents=True, exist_ok=True)
+(adaptive / "ic_launcher.xml").write_text(
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+    '    <background android:drawable="@color/odie_icon_ground"/>\n'
+    '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
+    '</adaptive-icon>\n', encoding="utf-8")
+(res / "values").mkdir(parents=True, exist_ok=True)
+(res / "values/odie_icon.xml").write_text(
+    '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="odie_icon_ground">#0C0A10</color>\n</resources>\n',
+    encoding="utf-8")
+print("Added Odie's app icon to", res)
