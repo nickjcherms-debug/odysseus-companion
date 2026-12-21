@@ -130,6 +130,9 @@ export class Account {
 
       if (p === "/odie/talk" && request.method === "POST") return await this.talk(request);
       if (p === "/api/settings" && request.method === "GET") return json(await this.settings());
+      // The round screen shows and taps widgets; removing one is done by voice or in an app.
+      if (p === "/api/widgets" && request.method === "GET") return json(await this.widgets());
+      if (p.startsWith("/api/widgets/") && request.method === "POST") return await this.widgetAct(p.slice(13), await request.json());
       if (!app) return json({ error: "Not allowed from the round device" }, 403);
 
       if (p === "/link/approve" && request.method === "POST") return await this.linkApprove(request);
@@ -150,9 +153,7 @@ export class Account {
         if (!app) return json({ error: "Approve from the phone or desktop app" }, 403);
         return await this.decide(p.slice(15), (await request.json()).approve === true);
       }
-      if (p === "/api/widgets" && request.method === "GET") return json(await this.widgets());
       if (p.startsWith("/api/widgets/") && request.method === "DELETE") return json(await this.removeWidget(p.slice(13)));
-      if (p.startsWith("/api/widgets/") && request.method === "POST") return await this.widgetAct(p.slice(13), await request.json());
       if (p === "/api/members" && request.method === "GET") return json(await this.memberReport());
       if (p === "/api/members" && request.method === "PUT") return await this.saveMember(await request.json());
       if (p.startsWith("/api/members/") && request.method === "DELETE") return await this.removeMember(p.slice(13));
@@ -464,7 +465,8 @@ export class Account {
 
   // ---- the brain ----------------------------------------------------------------
   // voice: the round device is waiting on the line, so the PC gets less time before the Worker answers itself.
-  async reply(text, { voice = false } = {}) {
+  async reply(text, { voice = false, showing = "" } = {}) {
+    this.shown = null;  // set by the showWidget tool during this answer
     const quick = matchRule(text);
     if (quick) {
       const out = await this.runRule(quick).catch((e) => (console.error("rule:", quick.rule, e.message), null));
@@ -482,7 +484,9 @@ export class Account {
     const history = (await this.store.get("history")) || [];
     const recalled = await this.recall(text).catch((e) => (console.error("recall:", e.message), []));
     let raw, brain = s.brain, cost;
-    const widgetTalk = this.env.LOADER && s.brain === "auto" && await this.aboutWidgets(text);
+    const onScreen = showing && (await this.widgets()).find((w) => w.id === showing);
+    const widgetTalk = this.env.LOADER && s.brain === "auto"
+      && (await this.aboutWidgets(text) || (onScreen && /\b(this|it|that|here)\b/i.test(text)));
     if (s.brain === "odysseus" || (s.brain === "auto" && !widgetTalk)) {
       const notes = recalled.length ? `\n\n(What you remember about me: ${recalled.map((m) => m.text).join("; ")})` : "";
       const ask = { text: text + notes };
@@ -506,6 +510,7 @@ export class Account {
       const system = [{ type: "text", text: systemPrompt(s, await this.tools()), cache_control: { type: "ephemeral" } }];
       const notes = memoryPrompt(recalled);
       if (notes) system.push({ type: "text", text: notes });
+      if (onScreen) system.push({ type: "text", text: `The round screen is showing the widget "${onScreen.title}" (id ${onScreen.id}); "this" or "it" probably means it.` });
       const messages = [...history, { role: "user", content: text }];
       try {
         raw = await this.claude(s, system, messages, voice ? VOICE_MAX_TOKENS : 300);
@@ -527,6 +532,7 @@ export class Account {
       await this.store.put("history:older", pending);
       if (pending.length >= SUMMARIZE_AT) this.ctx.waitUntil(this.summarize().catch((e) => console.error("summarize:", e.message)));
     }
+    if (this.shown) out.widget = this.shown;
     return cost === undefined ? { ...out, brain } : { ...out, brain, cost_usd: cost };
   }
 
@@ -642,10 +648,19 @@ export class Account {
         if (input.replace_id && !old) throw new Error("no widget with that id; call listWidgets");
         if (!old && list.length >= MAX_WIDGETS) throw new Error(`the owner already has ${MAX_WIDGETS} widgets; ask which to remove`);
         const w = cleanWidget(input, old);
+        if (w.pin && list.filter((x) => x.pin && x.id !== w.id).length >= 2) {
+          throw new Error("two widgets are already around your face; unpin one first (makeWidget with pin: false)");
+        }
         await this.store.put("widgets", old ? list.map((x) => (x.id === old.id ? w : x)) : [...list, w]);
         return { id: w.id, title: w.title };
       },
-      listWidgets: async () => (await this.widgets()).map(({ id, title, reset, blocks }) => ({ id, title, reset, blocks })),
+      showWidget: async ({ id } = {}) => {
+        const w = (await this.widgets()).find((x) => x.id === id);
+        if (!w) throw new Error("no widget with that id; call listWidgets");
+        this.shown = w.id;
+        return { showing: w.title };
+      },
+      listWidgets: async () => (await this.widgets()).map(({ id, title, reset, icon, color, pin, blocks }) => ({ id, title, reset, icon, color, pin, blocks })),
       removeWidget: async ({ id } = {}) => this.removeWidget(cleanText(id, 40)),
       askToAddEvent: async (input = {}) => {
         const event = cleanEvent(input);
@@ -1018,7 +1033,7 @@ export class Account {
     }
     if (heard) {
       try {
-        out = await this.reply(heard, { voice: true });
+        out = await this.reply(heard, { voice: true, showing: (request.headers.get("x-odie-showing") || "").slice(0, 40) });
       } catch (e) {
         console.error("odie talk:", e.message);
         out = { face: "confused", text: "My brain hiccuped. Try again in a moment." };
@@ -1044,6 +1059,7 @@ export class Account {
         "x-odie-face": out.face,
         "x-odie-text": encodeURIComponent(out.text).slice(0, 4000),
         "x-odie-volume": String(after.volume),
+        "x-odie-widget": out.widget || "",
       },
     });
   }

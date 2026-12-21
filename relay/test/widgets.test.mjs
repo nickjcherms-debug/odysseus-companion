@@ -55,7 +55,10 @@ test("Odie adds a water tracker; taps count up, the round device can't touch it,
   const after = (await (await call("POST", "/api/widgets/" + id, app, { block: 1, op: "toggle" })).json()).widget;
   assert.deepEqual(after.values, { Cups: 2, Vitamins: true });
   assert.equal((await call("POST", "/api/widgets/" + id, app, { block: 0, op: "toggle" })).status, 400);
-  assert.equal((await call("GET", "/api/widgets", dev)).status, 403, "not yet on the round screen");
+  assert.equal((await call("GET", "/api/widgets", dev)).status, 200, "the round screen shows widgets");
+  assert.equal((await call("POST", "/api/widgets/" + id, dev, { block: 0, op: "inc" })).status, 200, "and taps them");
+  assert.equal((await call("DELETE", "/api/widgets/" + id, dev)).status, 403, "but removes them only by voice or in an app");
+  await call("POST", "/api/widgets/" + id, app, { block: 0, op: "dec" });
 
   // Changing the goal by chat keeps today's count.
   await tools.makeWidget({ replace_id: id, title: "Water", reset: "daily", blocks: [{ type: "counter", label: "Cups", goal: 10 }] });
@@ -85,4 +88,27 @@ test("widget descriptions are checked before they're saved", () => {
   assert.throws(() => cleanWidget({ title: "x", blocks: [{ type: "check", label: "A" }, { type: "check", label: "a" }] }), /both called/);
   const w = cleanWidget({ title: "Weather", blocks: [{ type: "live", label: "Now", ask: "weather in Fresno", every_min: 1 }] });
   assert.equal(w.blocks[0].every_min, 60, "refreshes no more than hourly");
+});
+
+test("look: Odie's shape and color are checked, and only two widgets sit around the face", async () => {
+  fakeGoogle();
+  const { tools } = await setup();
+  const w = cleanWidget({ title: "x", icon: "rocket", color: "#f00", blocks: [{ type: "text", text: "hi" }] });
+  assert.deepEqual([w.icon, w.color, w.pin], ["drop", "pink", false]);
+  const blocks = [{ type: "counter", label: "n" }];
+  await tools.makeWidget({ title: "A", pin: true, icon: "cup", color: "teal", blocks });
+  await tools.makeWidget({ title: "B", pin: true, blocks });
+  await assert.rejects(tools.makeWidget({ title: "C", pin: true, blocks }), /two widgets are already/);
+  const [a] = await tools.listWidgets();
+  assert.deepEqual([a.icon, a.color, a.pin], ["cup", "teal", true]);
+});
+
+test("\"show my water\" makes the round screen and phone jump to it", async () => {
+  fakeGoogle();
+  const { a, tools } = await setup();
+  const { id } = await tools.makeWidget({ title: "Water", blocks: [{ type: "counter", label: "Cups" }] });
+  a.shown = null;
+  await tools.showWidget({ id });
+  assert.equal(a.shown, id);
+  await assert.rejects(tools.showWidget({ id: "nope" }), /no widget/);
 });
