@@ -102,3 +102,5 @@ html[style*="zoom: 1.4"] .chat-app{height:calc(100vh / 1.4)}
 .pc-pick{min-height:44px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--soft);font:inherit;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .pc-pick:hover,.pc-pick[aria-pressed=true]{background:var(--pick);color:var(--text)}
 #pics .pv-title{margin:0;font-size:16px;color:var(--text)}
+/* In a small window the panel floats over the chat, so it leaves the message box free. */
+@media (max-width:1180px){#pics{bottom:190px}.with-pictures .fresh .ct-foot{margin-bottom:0}.with-pictures .starters{display:none!important}}

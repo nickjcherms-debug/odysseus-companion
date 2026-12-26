@@ -9,7 +9,7 @@ function picMode(mode) {
   const chat = mode === "chat";
   for (const id of ["ct-tools-label", "ct-model"]) $(id).hidden = !chat;
   drawNamed();
-  if (!chat) { $("ct-named").hidden = true; picOpen(true); }
+  if (!chat) picOpen(true);
   $("pc-shape").hidden = chat;
   $("ct-input").placeholder = chat ? "Message Morpheus" : mode === "image" ? "Describe a picture, or a change to one" : "Describe a video of about five seconds";
   drawCost();

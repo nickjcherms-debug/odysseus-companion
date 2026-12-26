@@ -301,6 +301,12 @@ def test_pictures(page):
     page.click("#ct-pictures")
     page.wait_for_selector("#pc-stage img")
     assert page.is_visible("text=1024 × 1024, took 12 seconds") and not page.is_visible("#ct-model") and not page.is_visible("#ct-named")
+    page.evaluate("chatStudio([], [{label:'Run a Studio project',name:'x'}])")
+    assert not page.is_visible("#ct-named")
+    page.set_viewport_size({"width": 760, "height": 600})
+    box, panel = page.locator("#ct-form").bounding_box(), page.locator("#pics").bounding_box()
+    assert panel["y"] + panel["height"] <= box["y"] and box["y"] + box["height"] <= 600  # room to type under the panel
+    page.set_viewport_size({"width": 1440, "height": 900})
     page.fill("#ct-input", "a neon moon")
     page.check("#pc-from")
     page.select_option("#pc-shape", "wide")
