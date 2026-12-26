@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import threading
 from typing import Any, Callable
 
 
@@ -13,7 +12,6 @@ class OdyError(Exception):
 class OdyApi:
     def __init__(self, js: Callable[[str, float], Any]):
         self._js = js
-        self._lock = threading.Lock()  # the window hands back one result at a time
 
     def call(self, method: str, path: str, body=None, form: dict | None = None, wait: float = 60, missing_ok: bool = False):
         opts = {"method": method, "credentials": "same-origin", "headers": {"Accept": "application/json"}}
@@ -35,13 +33,16 @@ class OdyApi:
                      "window.__odie={status:r.status,body:j}}).catch(()=>{window.__odie={status:0}})", 60, False)
 
     def _result(self, script: str, wait: float, missing_ok: bool):
-        with self._lock:
-            r = self._js(script, wait)
+        r = self._js(script, wait)
         status = (r or {}).get("status") or 0
+        if r is None:
+            e = OdyError("Odysseus isn't answering. Start it, then try again.")
+            e.slow = True  # it may still have got the request
+            raise e
         if status == 0:
-            raise OdyError("Odysseus isn't answering. Start it on the Overview page, then try again.")
+            raise OdyError("Odysseus isn't answering. Start it, then try again.")
         if status in (401, 403):
-            raise OdyError("Sign in to Odysseus as the admin (Open chat), then try again.")
+            raise OdyError("Sign in to Odysseus as the admin, then try again.")
         if status == 404 and missing_ok:
             return None
         if not 200 <= status < 300:

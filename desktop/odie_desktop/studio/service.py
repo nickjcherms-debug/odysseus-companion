@@ -62,8 +62,20 @@ class Studio:
         def rest():
             self._status = self.workspace.status()
             if self._status["ready"] and self.app.server.wait_running():
+                self._reconnect()
                 self.installer.sweep()
         threading.Thread(target=self._quietly, args=(rest,), daemon=True).start()
+
+    def _reconnect(self):
+        """Odysseus may have been started without this app, so without its connector or without knowing its tools."""
+        if self.app.server.started_env != self.app.server.studio_env:
+            self.error = "Something else started Odysseus, so the AI can't see Studio's tools. Press Repair to restart it."
+            return
+        for s in self.ody.call("GET", "/api/mcp/servers"):
+            if s["id"] == self.data["server_id"] and s["status"] != "connected":
+                r = self.ody.call("POST", f"/api/mcp/servers/{s['id']}/reconnect", wait=120)
+                if not r.get("connected"):
+                    self.error = "Odysseus couldn't connect to Studio. Press Repair."
 
     def _quietly(self, fn):
         try:
@@ -106,10 +118,22 @@ class Studio:
 
     def declare(self):
         """After installing or removing a connector. Odysseus reads its settings when it starts."""
-        before = dict(self.app.server.studio_env)
         self._env()
-        if self.app.server.studio_env != before:
-            self.app.server.restart()
+        server = self.app.server
+        if server.started_env == server.studio_env:
+            return
+        end = time.time() + 600  # never cut an answer off, or restart in the middle of an update
+        while (self.app.busy or self.app.chat.busy()) and time.time() < end:
+            time.sleep(0.5)
+        if self.app.busy or self.app.chat.busy():
+            raise RuntimeError("Odysseus has to restart, but it's still busy. Press Repair on the Studio page when it's done.")
+        self.app.busy = "Restarting Odysseus for Studio"
+        try:
+            ok = server.restart()
+        finally:
+            self.app.busy = ""
+        if not ok:
+            raise RuntimeError("Odysseus didn't start again. Start it on the Overview page, then press Repair.")
 
     def set_up(self):
         """Workspace, connector, and Odysseus's link to it. Safe to press again after fixing what it complains about."""

@@ -91,7 +91,7 @@ function mdTable(lines) {
   return wrap;
 }
 
-function mdText(src) {
+function mdText(src, deep = 0) {
   const out = document.createDocumentFragment(), lines = src.split("\n");
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
@@ -99,7 +99,7 @@ function mdText(src) {
     const upTo = (stop) => { let j = i + 1; while (j < lines.length && !stop(lines[j])) j++; const got = lines.slice(i, j); i = j; return got; };
     if (h) { const e = el("h" + Math.min(6, h[1].length + 1)); e.append(mdInline(h[2])); out.append(e); i++; }
     else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.append(el("hr")); i++; }
-    else if (/^\s*>/.test(line)) { const q = el("blockquote"); q.append(mdText(upTo((l) => !/^\s*>/.test(l)).map((l) => l.replace(/^\s*> ?/, "")).join("\n"))); out.append(q); }
+    else if (deep < 20 && /^\s*>/.test(line)) { const q = el("blockquote"); q.append(mdText(upTo((l) => !/^\s*>/.test(l)).map((l) => l.replace(/^\s*> ?/, "")).join("\n"), deep + 1)); out.append(q); }
     else if (MD_ITEM.test(line)) out.append(...mdList(upTo((l) => /^#{1,6}\s/.test(l))));
     else if (line.includes("|") && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[i + 1] || "")) out.append(mdTable(upTo((l) => !l.includes("|"))));
     else {

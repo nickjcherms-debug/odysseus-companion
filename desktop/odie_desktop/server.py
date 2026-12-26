@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import Optional
 
-from .config import Config, log_dir
+from .config import Config, app_dir, log_dir
 
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
@@ -145,6 +145,8 @@ class ServerManager:
         self.log_path = log_dir() / "odysseus-server.log"
         self.last_error = ""
         self.studio_env: dict = {}  # set by Studio once it's connected
+        self._spawned_env: Optional[dict] = None
+        self._env_file = app_dir() / "server-env.json"  # Odysseus keeps running when this app closes or updates
 
     @property
     def root(self) -> Path:
@@ -152,6 +154,17 @@ class ServerManager:
 
     def extra_env(self) -> dict:
         return dict(self.studio_env)
+
+    @property
+    def started_env(self) -> Optional[dict]:
+        """What the running Odysseus was started with. None if something else started it."""
+        if self.proc is not None and self.proc.poll() is None:
+            return self._spawned_env
+        try:
+            was = json.loads(self._env_file.read_text(encoding="utf-8"))
+            return was["env"] if was["pid"] and was["pid"] == pid_listening_on(self.cfg.port) else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     def status(self) -> dict:
         healthy = is_healthy(self.cfg.port)
@@ -173,15 +186,19 @@ class ServerManager:
         self.last_error = ""
         if is_healthy(self.cfg.port):
             return True
+        env = self.extra_env()
         try:
+            self._spawned_env = env
             self.proc = spawn_uvicorn(self.root, self.cfg.bind_host, self.cfg.port,
-                                      self.log_path, self.extra_env())
+                                      self.log_path, env)
         except Exception as e:  # noqa: BLE001 - shown to the user
             self.last_error = str(e)
             return False
         ok = wait_healthy(self.cfg.port, wait, self.proc)
         if not ok:
             self.last_error = "Odysseus did not start. Open the log for details."
+        else:
+            self._env_file.write_text(json.dumps({"pid": pid_listening_on(self.cfg.port), "env": env}), encoding="utf-8")
         return ok
 
     def stop(self) -> None:

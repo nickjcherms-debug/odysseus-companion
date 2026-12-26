@@ -1,6 +1,6 @@
 "use strict";
 // The chat page. Uses $, el, toast and api from app.js, studioCard from studio.js, and markdown.js and preview.js.
-const ct = { id: null, messages: [], live: {}, models: [], chats: [], opening: 0, stick: true, drawing: false };
+const ct = { id: null, messages: [], live: {}, models: [], chats: [], opening: 0, ends: {}, starting: false, stick: true, drawing: false };
 const STARTERS = [["Web page", "Make a web page for "], ["Image or logo", "Design a logo as an SVG for "],
   ["3D model", "Make a 3D scene I can turn around, showing "], ["Game or engine", "Make a small browser game where "]];
 const VERBS = { read: ["Read", "file"], write: ["Wrote", "file"], edit: ["Edited", "file"], bash: ["Ran", "command"], python: ["Ran", "script"],
@@ -28,8 +28,9 @@ function showChat() {
 // ---- the list of chats ----------------------------------------------------------------------------
 async function loadChats() {
   const r = await api.chat_list();
-  ctProblem(r.ok ? "" : r.error);
-  if (!r.ok) return;
+  if (!r.ok) return ct.starting || ctProblem(r.error);
+  if (ct.starting || !$("ct-start").hidden || !$("ct-link").hidden) ctProblem("");  // solved; other messages stay
+  ct.starting = false;
   ct.chats = r.data;
   drawChats(ct.chats);
 }
@@ -98,9 +99,10 @@ function newChat(text = "") {
   $("ct-input").focus();
 }
 async function openChat(id) {
-  const n = ++ct.opening;
+  const n = ++ct.opening, ends = ct.ends[id];
   const r = await api.chat_open(id);
   if (n !== ct.opening) return;  // another chat was opened meanwhile
+  if (ct.ends[id] !== ends) return openChat(id);  // it finished meanwhile, so this is already old
   if (!r.ok) return ctProblem(r.error);
   ctProblem("");
   if (id !== ct.id) ct.stick = true;
@@ -108,7 +110,7 @@ async function openChat(id) {
   ct.messages = r.data.messages;
   const live = ct.live[id];
   if (!r.data.live) delete ct.live[id];
-  else if (!live || live.seq < r.data.live.seq) ct.live[id] = { ...r.data.live };
+  else if (!live || live.seq <= r.data.live.seq) ct.live[id] = { ...r.data.live };
   $("ct-title").textContent = r.data.name;
   if (r.data.model) pickModel(r.data);
   drawAll();
@@ -236,6 +238,7 @@ window.chatEvent = (e) => {
   let live = ct.live[e.chat];
   if (e.kind === "done") {
     delete ct.live[e.chat];
+    ct.ends[e.chat] = (ct.ends[e.chat] || 0) + 1;
     if (e.chat === ct.id) finished(e, live);
     else drawChats(ct.chats);
     return;
@@ -271,7 +274,7 @@ async function finished(e, live) {
   const r = await api.chat_open(e.chat);  // what Odysseus saved is the truth
   if (n !== ct.opening || e.chat !== ct.id) return;
   if (r.ok) ct.messages = r.data.messages;
-  else if (live) ct.messages.push({ role: "assistant", text: live.text, steps: live.steps, ask: live.ask });
+  if (live && (!r.ok || (e.error && ct.messages.at(-1)?.role === "user" && (live.text || live.steps.length)))) ct.messages.push({ role: "assistant", text: live.text, steps: live.steps, ask: live.ask });
   drawAll();
   ctProblem(e.error);
   const last = ct.messages.at(-1);
@@ -283,7 +286,8 @@ function ctProblem(text) {
   $("ct-problem").hidden = !text;
   $("ct-problem-text").textContent = text || "";
   $("ct-link").hidden = !/^Link Odysseus/.test(text || "");
-  $("ct-start").hidden = !/isn't running/.test(text || "");
+  $("ct-start").hidden = !/isn't (running|answering)/.test(text || "");
+  $("ct-signin").hidden = !/^Sign in to Odysseus/.test(text || "");
 }
 
 // ---- sending ---------------------------------------------------------------------------------------------------
@@ -312,7 +316,7 @@ async function send(said) {
       ct.messages = ct.messages.filter((x) => x !== mine);
       drawAll();
     }
-    if (said === undefined && !box.value) { box.value = text; grow(); }  // never lose what was typed
+    if (said === undefined) { box.value = text + (box.value ? "\n" + box.value : ""); grow(); }  // never lose what was typed
     return ctProblem(r.error);
   }
   if (!id) loadChats();
@@ -372,7 +376,8 @@ function chatWire() {
     grow(); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
   };
   $("ct-link").onclick = async () => { const r = await odieCall("odie_link_odysseus"); if (r && r.ok) showChat(); };
-  $("ct-start").onclick = async () => { ctProblem("Starting Odysseus. This can take a minute…"); await call("start"); };
+  $("ct-signin").onclick = () => call("open_chat");
+  $("ct-start").onclick = async () => { ct.starting = true; ctProblem("Starting Odysseus. This can take a minute…"); await call("start"); };
 
   $("ct-scroll").onscroll = () => {
     const s = $("ct-scroll");
@@ -403,6 +408,6 @@ function chatWire() {
   if (keep.get("startOn", "chat") === "overview") showSettings("overview");
   else { newChat(); showChat(); }
   // Odysseus may still be starting: try again until the list loads.
-  setInterval(() => { if (!$("chat-app").hidden && !$("ct-start").hidden && last && last.server.running) { loadChats(); loadModels(); } }, 2000);
+  setInterval(() => { if (!$("chat-app").hidden && (ct.starting || !$("ct-start").hidden) && last && last.server.running) { loadChats(); loadModels(); } }, 2000);
 }
 window.addEventListener("pywebviewready", chatWire);

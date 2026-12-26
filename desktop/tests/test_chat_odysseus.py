@@ -61,8 +61,10 @@ def test_switch_away_come_back_and_stop(ready):
     other = Chat(c.account, [].append)  # the app was closed and opened again
     time.sleep(0.3)
     assert other.open(cid)["live"] is not None
+    t = time.time()
     c.stop(cid)
     finish(ready.events, 30)
+    assert time.time() - t < 4 and not c._running(cid)  # the whole answer takes 12 seconds
     said = [m["text"] for m in c.open(cid)["messages"] if m["role"] == "assistant"]
     assert len(said) <= 1 and all(s.startswith("Here is the page.") for s in said)
 

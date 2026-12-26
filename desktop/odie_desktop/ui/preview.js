@@ -6,7 +6,8 @@ const CDN = "https://cdnjs.cloudflare.com https://cdn.jsdelivr.net";
 const PV_POLICY = `default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: ${CDN}; style-src 'unsafe-inline' ${CDN} https://fonts.googleapis.com; `
   + `font-src data: ${CDN} https://fonts.gstatic.com; img-src data: blob: ${CDN}; media-src data: blob:; connect-src data: blob: ${CDN}; `
   + "worker-src blob:; form-action 'none'; base-uri 'none'; webrtc 'block'";
-const pv = { list: [], at: -1, closed: false, tab: "preview", drawn: null, chat: "" };
+const PV_BLOCKED = "This preview can't be sealed off on this PC, so it won't run. You can still read the code.";
+const pv = { guard: null, list: [], at: -1, closed: false, tab: "preview", drawn: null, chat: "" };
 
 function previews(messages) {
   const found = [];
@@ -19,9 +20,17 @@ function previews(messages) {
   return found;
 }
 
-function pvFrameHtml(html) {
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${PV_POLICY}"><meta charset="utf-8">`
-    + html.replace(/^\s*<!doctype[^>]*>/i, "");
+// The frame starts with only the policy and the guard. The page goes in once the frame has loaded, because the browser's
+// own guard for frames inside it is in place only then. Writing into it keeps both.
+function pvFrame(html) {
+  const frame = el("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.setAttribute("allow", "");
+  frame.referrerPolicy = "no-referrer";
+  frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${PV_POLICY}"><script>${pv.guard}
+    addEventListener("message", (e) => { document.open(); document.write(e.data); document.close(); }, { once: true });</script>`;
+  frame.onload = () => { frame.onload = null; frame.contentWindow.postMessage(html, "*"); };
+  return frame;
 }
 
 function pvSync(chat, messages) {
@@ -56,13 +65,24 @@ function pvDraw() {
     $("pv-stage").replaceChildren(pre);
     return;
   }
-  const frame = el("iframe");
+  if (!pv.guard) {  // not sealed yet, or it can't be
+    if (pv.guard === "") $("pv-stage").replaceChildren(el("p", "pv-stopped", PV_BLOCKED));
+    else { pv.guard = undefined; pvSeal(); }
+    return;
+  }
+  const frame = pvFrame(p.html);
   frame.title = "Preview: " + p.title;
-  frame.setAttribute("sandbox", "allow-scripts");
-  frame.setAttribute("allow", "");
-  frame.referrerPolicy = "no-referrer";
-  frame.srcdoc = pvFrameHtml(p.html);
   $("pv-stage").replaceChildren(frame);
+}
+
+async function pvSeal() {
+  if (pv.sealing) return;
+  pv.sealing = true;
+  const r = await api.preview_guard();
+  pv.guard = r && r.ok && r.data ? r.data : "";
+  pv.sealing = false;
+  pv.drawn = null;
+  pvDraw();
 }
 
 function pvWire() {
@@ -74,5 +94,8 @@ function pvWire() {
   $("pv-stop").onclick = () => $("pv-stage").replaceChildren(el("p", "pv-stopped", "Stopped. Press Preview to run it again.")) || (pv.drawn = null);
   $("pv-close").onclick = () => { pv.closed = true; pvDraw(); $("ct-show-preview").focus(); };
   $("ct-show-preview").onclick = () => { pv.closed = false; pvDraw(); $("pv-close").focus(); };
-  $("pv-open").onclick = () => api.preview_open(pv.list[pv.at].html);
+  $("pv-open").onclick = () => {
+    if (confirm("Open this page in your normal browser?\n\nIt won't be sealed off there. It can use the internet and reach other devices on your home network."))
+      api.preview_open(pv.list[pv.at].html);
+  };
 }

@@ -16,6 +16,7 @@ START = "Odysseus isn't running. Start it under Settings, then send again."
 LINK = "Link Odysseus on the AI accounts page (under Settings), then send again."
 BATCH = 0.05  # seconds between text events
 OUTPUT = 4000  # characters of a step's output the page gets
+LATE = 240  # seconds to wait for an answer that was accepted but hasn't started
 QUIET = 60  # seconds without even a heartbeat (they come every 10) before the connection counts as dropped
 
 
@@ -28,6 +29,8 @@ class _Live:
 
     def __init__(self):
         self.text, self.steps, self.ask, self.error, self.seq = "", [], None, "", 0
+        self.run = ""  # Odysseus stops an answer only for someone who knows which one
+        self.after = 0  # messages the chat had before, when this one carries on after a permission
 
     def view(self) -> dict:
         return {"text": self.text, "steps": [dict(s) for s in self.steps], "ask": self.ask, "seq": self.seq}
@@ -68,12 +71,13 @@ class Chat:
         self._answered: set[str] = set()
 
     # ---- Odysseus ---------------------------------------------------------------------------------
-    def _open(self, method: str, path: str, form: Optional[dict] = None, timeout: float = 20):
+    def _open(self, method: str, path: str, form: Optional[dict] = None, timeout: float = 20,
+              headers: Optional[dict] = None):
         token = self.account.data.get("odysseus_token")
         if not token:
             raise ChatError(LINK)
         req = urllib.request.Request(
-            self.account.cfg.base_url + path, method=method, headers={"Authorization": "Bearer " + token},
+            self.account.cfg.base_url + path, method=method, headers={"Authorization": "Bearer " + token, **(headers or {})},
             data=None if form is None else urllib.parse.urlencode({k: v for k, v in form.items() if v is not None}).encode())
         try:
             return urllib.request.urlopen(req, timeout=timeout)
@@ -87,11 +91,15 @@ class Chat:
             except (ValueError, AttributeError):
                 why = None
             raise ChatError(why if isinstance(why, str) else f"Odysseus had a problem ({e.code}). Try again.") from None
+        except TimeoutError:
+            e = ChatError("Odysseus is taking very long. Open this chat again in a minute to see if it answered.")
+            e.slow = True
+            raise e from None
         except OSError:
             raise ChatError(START) from None
 
-    def _json(self, method: str, path: str, form: Optional[dict] = None):
-        with self._open(method, path, form) as r:
+    def _json(self, method: str, path: str, form: Optional[dict] = None, headers: Optional[dict] = None):
+        with self._open(method, path, form, headers=headers) as r:
             return json.loads(r.read() or b"null")
 
     @staticmethod
@@ -135,7 +143,7 @@ class Chat:
         with self._lock:
             if chat_id not in self._live:
                 view = None
-        if view and messages and messages[-1]["role"] == "assistant":
+        if view and len(messages) > live.after and messages[-1]["role"] == "assistant":
             messages.pop()  # Odysseus saves as it goes; the running copy is newer
         return {"id": chat_id, "name": h.get("name") or "", "model": h.get("model"), "endpoint_id": h.get("endpoint_id"),
                 "messages": messages, "live": view}
@@ -149,7 +157,18 @@ class Chat:
         self._json("DELETE", "/api/session/" + self._id(chat_id))
 
     def stop(self, chat_id: str) -> None:
-        self._json("POST", "/api/chat/stop/" + self._id(chat_id), {})
+        live = self._live.get(chat_id)
+        if not live:
+            return  # it ended by itself
+        end = time.time() + 5
+        while not live.run and time.time() < end:
+            time.sleep(0.05)
+        r = self._json("POST", "/api/chat/stop/" + self._id(chat_id), {}, {"X-Odysseus-Run-Id": live.run})
+        if not r.get("stopped") and self._running(chat_id):
+            raise ChatError("It didn't stop. Press Stop again.")
+
+    def busy(self) -> bool:
+        return bool(self._live)
 
     # ---- answers --------------------------------------------------------------------------------------
     def send(self, chat_id: Optional[str], text: str, endpoint_id: str, model: str, tools: bool, ody) -> dict:
@@ -176,19 +195,34 @@ class Chat:
             else:
                 stream = self._open("POST", "/api/chat_stream", form, timeout=QUIET)
         except Exception as e:
-            with self._lock:
-                self._live.pop(chat_id, None)
-            e.chat_id = chat_id
-            raise
+            if not self._started_late(chat_id, e):
+                with self._lock:
+                    self._live.pop(chat_id, None)
+                e.chat_id = chat_id
+                raise
+            stream = None
         self._read(chat_id, live, stream)
         return {"id": chat_id}
+
+    def _started_late(self, chat_id: str, e: Exception) -> bool:
+        """Odysseus can work for minutes before it starts, such as when it shortens a long chat. That isn't a failure."""
+        end = time.time() + (LATE if getattr(e, "slow", False) else 0)
+        while time.time() < end:
+            try:
+                if self._running(chat_id):
+                    return True
+            except ChatError:
+                pass
+            time.sleep(1)
+        return False
 
     def answer(self, chat_id: str, approval_id: str, decision: str, ody) -> None:
         """Passes on the owner's click on one of Odysseus's permission cards.
 
         Odysseus takes these only from a signed-in person and refuses the app's token, so this goes through the owner's
         own Odysseus window. Nothing but a click on the app's page may call it."""
-        last = (self.open(chat_id)["messages"] or [{}])[-1]
+        messages = self.open(chat_id)["messages"]
+        last = (messages or [{}])[-1]
         ask = last.get("ask") or {}
         if ask.get("approval_id") != approval_id or decision not in [o.get("value") for o in ask.get("options") or []]:
             raise ChatError("That question was already answered or has expired.")
@@ -200,16 +234,18 @@ class Chat:
             ody.start_stream("/api/chat_stream", {
                 "message": "", "session": chat_id, "mode": "agent", "allow_bash": "false",
                 "tool_approval_id": approval_id, "tool_approval_decision": decision})
-        except Exception:
-            self._answered.discard(approval_id)
-            raise
-        self._follow(chat_id, None)
+        except Exception as e:
+            if not self._started_late(chat_id, e):
+                self._answered.discard(approval_id)
+                raise
+        self._follow(chat_id, None, len(messages))
 
-    def _follow(self, chat_id: str, stream) -> None:
+    def _follow(self, chat_id: str, stream, after: int = 0) -> None:
         with self._lock:
             if chat_id in self._live:
                 return
             live = self._live[chat_id] = _Live()
+            live.after = after
         self._read(chat_id, live, stream)
 
     def _running(self, chat_id: str) -> bool:
@@ -236,6 +272,7 @@ class Chat:
                         with self._lock:
                             live.text, live.steps, live.ask = "", [], None
                         self._event(chat_id, live, "reset")
+                    live.run = stream.headers.get("X-Odysseus-Run-Id") or live.run
                     if self._take(chat_id, live, stream):
                         break
                 except (OSError, ValueError) as e:
@@ -245,10 +282,12 @@ class Chat:
                 stream = None
                 try:
                     if not self._running(chat_id):
-                        if not (live.text or live.steps or live.ask):  # over before it could be joined; the history knows how it went
-                            last = (self._json("GET", "/api/history/" + self._id(chat_id)).get("history") or [{}])[-1]
-                            if last.get("role") == "user":
-                                live.error = "Odysseus stopped without answering. Try again, or pick another model."
+                        # Over before it said so. The history knows whether anything was kept.
+                        last = (self._json("GET", "/api/history/" + self._id(chat_id)).get("history") or [{}])[-1]
+                        if last.get("role") == "user":
+                            live.error = ("Odysseus stopped partway, so this answer isn't finished or saved. Send your message again."
+                                          if live.text or live.steps else
+                                          "Odysseus stopped without answering. Try again, or pick another model.")
                         break
                     fails = 0
                 except ChatError:

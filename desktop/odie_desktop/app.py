@@ -1,6 +1,7 @@
 """Odysseus desktop app: a window and tray icon in place of the PowerShell launcher."""
 from __future__ import annotations
 
+import itertools
 import os
 import socket
 import sys
@@ -16,7 +17,7 @@ import webview
 
 from . import config as config_mod
 from . import device as odie_device
-from . import self_update, system
+from . import preview_guard, self_update, system
 from .account import OdieAccount
 from .chat import Chat
 from .relay import RelayConnector
@@ -25,6 +26,8 @@ from .studio.service import Studio
 from .updater import UpdateError, Updater
 
 SINGLE_INSTANCE_PORT = 47613
+# Previews get their own process, so a page stuck in a loop can't freeze the chat.
+BROWSER_ARGS = "--site-per-process"
 UI_DIR = (Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "ui"
           if getattr(sys, "frozen", False) else Path(__file__).parent / "ui")
 ICON = UI_DIR / "icon.png"
@@ -366,6 +369,11 @@ class Api:
         if urllib.parse.urlsplit(str(url)).scheme in ("http", "https", "mailto"):
             webbrowser.open(str(url))
 
+    def preview_guard(self):
+        """What the page needs to run a preview. Refused until the browser itself guards every frame."""
+        self._guard()
+        return self._app.guard_previews()
+
     def preview_open(self, html: str):
         """Opens a page Odie made in the normal browser."""
         self._guard()
@@ -471,6 +479,9 @@ class DesktopApp:
         self.ody_window = None
         self.home_url = ""
         self.studio = Studio(self)
+        self._calls = itertools.count(1)
+        self._window_lock = threading.Lock()
+        self._previews_guarded = False
         self.chat = Chat(self.account, self.chat_event, self.account.log)
         self.tray = None
         self.quitting = False
@@ -566,8 +577,40 @@ class DesktopApp:
         return {"ok": True}
 
     # --- phone pairing through the relay ---------------------------------------
+    def guard_previews(self) -> dict:
+        with self._window_lock:
+            if not self._previews_guarded:
+                try:
+                    self._previews_guarded = preview_guard.attach(self.window)
+                except Exception as e:  # noqa: BLE001 - without it nothing is previewed
+                    self.account.log(f"Preview guard: {type(e).__name__}: {e}")
+        return {"ok": self._previews_guarded, "data": preview_guard.GUARD if self._previews_guarded else ""}
+
     def odysseus_js(self, script: str, wait: float = 20):
         """Run a fetch on Odysseus's own origin, with your sign-in, in a hidden helper window."""
+        # Each call gets its own place for the answer, so a late one can't be taken for the next one's.
+        slot = f"__odie{next(self._calls)}"
+        script = script.replace("window.__odie", "window." + slot)
+        with self._window_lock:
+            w = self._helper_window()
+        if w is None:
+            return None
+        run = "(function(){" + script + "})(); 1"
+        try:
+            w.evaluate_js(run)
+        except Exception:  # noqa: BLE001 - page still loading
+            time.sleep(2)
+            w.evaluate_js(run)
+        end = time.time() + wait
+        while time.time() < end:
+            result = w.evaluate_js(f"window.{slot}")
+            if result:
+                w.evaluate_js(f"delete window.{slot}; 1")
+                return result
+            time.sleep(0.3)
+        return None
+
+    def _helper_window(self):
         if self.ody_window is None:
             if not self.server.status()["running"]:
                 return None
@@ -578,19 +621,7 @@ class DesktopApp:
                 self.ody_window = None
             self.ody_window.events.closed += closed
             time.sleep(3)
-        w = self.ody_window
-        try:
-            w.evaluate_js("window.__odie = null; (function(){" + script + "})(); 1")
-        except Exception:  # noqa: BLE001 - page still loading
-            time.sleep(2)
-            w.evaluate_js("window.__odie = null; (function(){" + script + "})(); 1")
-        end = time.time() + wait
-        while time.time() < end:
-            result = w.evaluate_js("window.__odie")
-            if result:
-                return result
-            time.sleep(0.3)
-        return None
+        return self.ody_window
 
     def mint_odysseus_token(self):
         return self.odysseus_js(
@@ -783,8 +814,7 @@ class DesktopApp:
                 self.relay.start()
             self.account.start_bridge()
 
-        # Previews get their own process, so a page stuck in a loop can't freeze the chat.
-        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--site-per-process"
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = BROWSER_ARGS
         storage = str(config_mod.app_dir() / "webview")
         webview.start(after_start, private_mode=False, storage_path=storage)
 

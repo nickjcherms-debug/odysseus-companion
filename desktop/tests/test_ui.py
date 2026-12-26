@@ -2,12 +2,15 @@
 import http.server
 import json
 import os
+import socket
 import threading
 import time
 from functools import partial
 from pathlib import Path
 
 import pytest
+
+from odie_desktop.preview_guard import GUARD
 
 sync_api = pytest.importorskip("playwright.sync_api")
 UI = Path(__file__).resolve().parents[1] / "odie_desktop" / "ui"
@@ -18,6 +21,7 @@ window.world = { chats: [{id:'a',name:'Card table',updated:'2'},{id:'b',name:'Lo
   history: {a:[{id:'1',role:'user',text:'hi',steps:[],ask:null},{id:'2',role:'assistant',text:'Hello **there**',steps:[],ask:null}], b:[]},
   models: [{endpoint_id:'o',endpoint:'Ollama',model:'small',local:true},{endpoint_id:'c',endpoint:'Copilot',model:'big',local:false}] };
 window.fns = {
+  preview_guard: () => world.unsealed ? {ok:false,data:""} : {ok:true,data:GUARD},
   vault_load: () => ({ok:true,paused:false,pin:'auto',spent_usd:0,providers:{}}), family_load: () => ({ok:false}), widgets_load: () => ({ok:false}),
   chat_list: () => ({ok:true,data:world.chats}), chat_models: () => ({ok:true,data:world.models}),
   chat_open: (id) => ({ok:true,data:{id,name:(world.chats.find(c=>c.id===id)||{}).name||'New one',messages:structuredClone(world.history[id]||[]),live:world.live[id]||null}}),
@@ -64,7 +68,8 @@ def page(browser, site):
     pg = ctx.new_page()
     pg.problems = []
     pg.on("pageerror", lambda e: pg.problems.append(str(e)))
-    pg.add_init_script(f"if (window === top) {{ {STUB} }}")
+    pg.add_init_script(GUARD)  # as preview_guard.attach does in WebView2
+    pg.add_init_script(f"if (window === top) {{ const GUARD = {json.dumps(GUARD)}; {STUB} }}")
     pg.goto(site)
     pg.wait_for_selector("#ct-chats button")
     yield pg
@@ -336,6 +341,7 @@ def test_preview_opens_steps_and_stays_closed(page):
     assert page.frame_locator("#pv iframe").locator("h1").inner_text() == "one"
     page.click("#pv-tab-code")
     assert "<h1>one</h1>" in page.inner_text(".pv-code")
+    page.once("dialog", lambda d: d.accept())
     page.click("#pv-open")
     assert "<h1>one</h1>" in sent(page, "preview_open")[0][0]
     page.click("#pv-close")
@@ -386,6 +392,111 @@ def test_preview_cannot_reach_anything(page, browser):
     assert hits == []
     assert "index.html" in page.url and len(page.context.pages) == 1
     trap.shutdown()
+
+
+RTC = """(w)=>{const p=new w.RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:@U'},{urls:'turn:127.0.0.1:@T?transport=tcp',username:'u',credential:'c'}]});
+p.createDataChannel('x');p.createOffer().then(o=>p.setLocalDescription(o));w.kept=p}"""
+FRAMES = {
+    "itself": "<script>(RTC)(window)</script>",
+    "a frame": "<iframe srcdoc=\"<script>(RTC)(window)</script>\"></iframe>",
+    "an empty frame": "<iframe id=f></iframe><script>(RTC)(f.contentWindow)</script>",
+    "a script address": "<iframe src=\"javascript:(RTC)(window)\"></iframe>",
+    "a frame made later": "<script>const g=document.createElement('iframe');g.srcdoc='<script>('+`RTC`+')(window)<\\/script>';document.documentElement.append(g)</script>",
+}
+
+
+def test_preview_cannot_use_webrtc(page):
+    hits, kept = [], []
+    udp, tcp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket()
+    for s in (udp, tcp):
+        s.bind(("0.0.0.0", 0))
+    tcp.listen(50)
+    threading.Thread(target=lambda: [hits.append("udp") for _ in iter(lambda: udp.recvfrom(999), None)], daemon=True).start()
+    threading.Thread(target=lambda: [(kept.append(c), hits.append("tcp")) for c in iter(tcp.accept, None)], daemon=True).start()
+
+    def aimed(html):
+        return (html.replace("RTC)", RTC + ")").replace("`RTC`", "`" + RTC + "`")
+                .replace("@U", str(udp.getsockname()[1])).replace("@T", str(tcp.getsockname()[1])))
+    page.evaluate(aimed("(RTC)(window)"))
+    page.wait_for_timeout(2000)
+    assert "tcp" in hits  # the trap works
+    page.evaluate("kept.close()")
+    page.wait_for_timeout(500)
+    hits.clear()
+    for name, html in FRAMES.items():
+        page.evaluate("h => document.body.append(pvFrame(h))", aimed(html))
+        page.wait_for_timeout(2000)
+        assert hits == [], name
+    assert page.problems and all("not a constructor" in p or "cross-origin" in p for p in page.problems)  # the pages ran and found nothing to use
+    page.problems.clear()
+
+
+def test_nothing_is_previewed_if_it_cannot_be_sealed(page):
+    page.evaluate("world.unsealed = true; 1")
+    say(page, "p")
+    page.evaluate("t => finish('n', t)", page_block("<h1>one</h1>"))
+    page.wait_for_selector("#pv-stage :text(\"won't run\")")
+    assert page.locator("#pv iframe").count() == 0
+
+
+def test_open_in_browser_asks_first(page):
+    say(page, "p")
+    page.evaluate("t => finish('n', t)", page_block("<h1>one</h1>"))
+    page.once("dialog", lambda d: d.dismiss())
+    page.click("#pv-open")
+    assert sent(page, "preview_open") == []
+    page.once("dialog", lambda d: d.accept())
+    page.click("#pv-open")
+    assert len(sent(page, "preview_open")) == 1
+
+
+def test_starting_odysseus_from_the_chat_loads_it(page):
+    page.evaluate("""() => { const real = fns.chat_list; window.up = false;
+        fns.chat_list = () => up ? real() : {ok:false, error:"Odysseus isn't running. Start it"}; loadChats(); }""")
+    page.click("#ct-start")
+    page.wait_for_selector("text=This can take a minute")
+    page.wait_for_timeout(2500)
+    assert page.is_visible("text=This can take a minute")
+    page.evaluate("up = true")
+    page.wait_for_selector("#ct-problem", state="hidden")
+
+
+def test_a_reloaded_page_gets_the_whole_running_answer(page):
+    page.evaluate("""() => { world.live.b = {text:'The whole beginning. And the tail', steps:[], ask:null, seq:9};
+        chatEvent({chat:'b', seq:9, kind:'text', text:'And the tail'}); }""")
+    page.click("text=Lobby")
+    page.wait_for_selector("text=The whole beginning. And the tail")
+
+
+def test_an_answer_ending_while_the_chat_opens_does_not_come_back(page):
+    page.evaluate("""() => { const real = fns.chat_open; world.live.b = {text:'half', steps:[], ask:null, seq:3}; let first = true;
+        fns.chat_open = async (id) => { const r = real(id); if (first) { first = false; await new Promise((ok) => setTimeout(ok, 300)); } return r; }; }""")
+    page.click("text=Lobby")
+    page.evaluate("finish('b', 'All of it')")
+    page.wait_for_selector("text=All of it")
+    assert page.is_visible("#ct-send") and not page.is_visible("#ct-stop")
+
+
+def test_an_interrupted_answer_stays_on_screen(page):
+    say(page, "p")
+    page.evaluate("feed('n', [{kind:'text', text:'Half an ans'}]); finish('n', null, 'Odysseus stopped partway')")
+    page.wait_for_selector("text=stopped partway")
+    assert page.is_visible("text=Half an ans")
+
+
+def test_typing_during_a_failed_send_loses_nothing(page):
+    page.evaluate("fns.chat_send = () => new Promise((ok) => setTimeout(() => ok({ok:false, error:'no'}), 300))")
+    page.fill("#ct-input", "first")
+    page.press("#ct-input", "Enter")
+    page.fill("#ct-input", "p.s.")
+    page.wait_for_selector("#ct-problem:visible")
+    assert page.input_value("#ct-input") == "first\np.s."
+
+
+def test_absurd_quoting_still_draws(page):
+    page.evaluate("world.history.b = [{id:'q',role:'assistant',text:'>'.repeat(20000)+' deep\\n\\nafter',steps:[],ask:null}]; 1")
+    page.click("text=Lobby")
+    page.wait_for_selector("p:text-is('after')")
 
 
 def test_preview_with_an_endless_loop_leaves_the_chat_usable(page):

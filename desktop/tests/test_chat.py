@@ -18,7 +18,7 @@ PAGE = [{"delta": "Here "}, {"delta": "is a "}, {"delta": "page"}]
 class Fake:
     def __init__(self):
         self.script, self.drop_after, self.running, self.forms, self.replays, self.code = list(PAGE), None, False, [], 0, None
-        self.hold, self.history = None, []
+        self.hold, self.history, self.deaf, self.slow = None, [], False, 0
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -34,6 +34,7 @@ class Fake:
 
             def _stream(self, drop):
                 self.send_response(200)
+                self.send_header("X-Odysseus-Run-Id", "run-1")
                 self.end_headers()
                 for i, e in enumerate(fake.script):
                     if drop is not None and i == drop:
@@ -71,7 +72,16 @@ class Fake:
                 fake.forms.append((self.path, form))
                 if self.headers.get("Authorization") != "Bearer " + TOKEN or fake.code:
                     return self._json({"detail": "no"}, fake.code or 401)
+                if "/chat/stop/" in self.path:
+                    right = self.headers.get("X-Odysseus-Run-Id") == "run-1" and not fake.deaf
+                    if right:
+                        fake.running = False
+                        fake.hold.set()
+                    return self._json({"stopped": right})
                 if self.path == "/api/chat_stream":
+                    if fake.slow:
+                        fake.running = True
+                        return time.sleep(fake.slow)
                     fake.running = True
                     return self._stream(fake.drop_after)
                 self._json({"id": "made"})
@@ -140,6 +150,38 @@ def test_a_new_chat_is_made_and_named(chat, events, ody):
     path, form = ody.as_owner[0]
     assert path == "/api/chat_stream" and (form["mode"], form["allow_bash"], form["session"]) == ("agent", "false", "made")
     assert form["message"] == "Make a\npage " + "x" * 90 and text(events) == "Here is a page"
+
+
+def test_stop_names_the_answer_and_says_if_it_failed(chat, events, ody):
+    ody.hold = threading.Event()
+    chat.send("c1", "hi", "e", "m", False, ody)
+    assert chat.busy()
+    ody.deaf = True
+    with pytest.raises(ChatError, match="didn't stop"):
+        chat.stop("c1")
+    ody.deaf = False
+    chat.stop("c1")
+    finish(events)
+    assert not ody.running and not chat.busy()
+    chat.stop("c1")  # already over: nothing to say
+
+
+def test_a_restart_mid_answer_says_so(chat, events, ody):
+    ody.history = [{"role": "user", "content": "hi"}]
+    ody.drop_after = 2
+    chat._running = lambda c: False  # Odysseus came back knowing nothing about it
+    chat._open_real = chat._open
+    chat._open = lambda m, p, *a, **k: (_ for _ in ()).throw(ChatError("gone")) if "/resume/" in p else chat._open_real(m, p, *a, **k)
+    chat.send("c1", "hi", "e", "m", False, ody)
+    assert "partway" in finish(events)["error"] and text(events) == "Here is a "
+
+
+def test_a_slow_start_is_not_a_failure(chat, events, ody, monkeypatch):
+    monkeypatch.setattr("odie_desktop.chat.QUIET", 0.5)
+    ody.slow = 1
+    chat.send("c1", "hi", "e", "m", False, ody)
+    ody.slow = 0
+    assert finish(events)["error"] == "" and text(events) == "Here is a page"
 
 
 def test_an_answer_that_died_before_it_could_be_joined_says_so(chat, events, ody):
