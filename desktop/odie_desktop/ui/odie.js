@@ -82,6 +82,9 @@ async function loadMemory() {
     `${m.kind === "fact" ? "Fact" : "Conversation summary"} · ${day(m.created)}`,
     [["Forget", "danger", async () => { if ((await odieCall("odie_forget", m.id)).ok) loadMemory(); }]])));
   if (!items.length) ul.append(el("li", "muted", "Nothing remembered yet."));
+  const replaced = r.data.replaced || [];
+  $("od-replaced").hidden = !replaced.length;
+  $("od-replaced-list").replaceChildren(...replaced.slice().reverse().map((m) => listItem(m.text, `Replaced ${day(m.at)} by: ${m.by}`, [])));
 }
 
 function listItem(title, sub, buttons) {
@@ -135,6 +138,8 @@ function renderUsage(u) {
   $("us-req").textContent = (thisMonth.requests || 0) + (thisMonth.rules || 0);
   $("us-free").textContent = `${thisMonth.rules || 0} answered free, without AI`;
   $("us-tok").textContent = `${(thisMonth.claude_in || 0).toLocaleString()} / ${(thisMonth.claude_out || 0).toLocaleString()}`;
+  const saved = thisMonth.cache_saved_usd || 0;
+  $("us-cache").textContent = saved >= 0.0001 ? `Caching saved about $${saved.toFixed(saved < 0.01 ? 4 : 2)}` : "in / out";
   $("us-speech").textContent = `${Math.round((thisMonth.stt_seconds || 0) / 60)} min / ${(thisMonth.tts_chars || 0).toLocaleString()} chars`;
   $("us-months").replaceChildren(...u.months.map((m) =>
     listItem(m.month, `$${m.cost_usd.toFixed(2)} · ${m.requests || 0} AI answers · ${m.rules || 0} free quick answers`, [])));

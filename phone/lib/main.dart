@@ -144,7 +144,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (s == AppLifecycleState.resumed) {
       appState.pet.tick();
       appState.refreshLink();
+      appState.watchPictures(true);
       _takeShared();
+    } else if (s == AppLifecycleState.paused) {
+      appState.watchPictures(false);
     }
   }
 

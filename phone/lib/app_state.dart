@@ -59,6 +59,7 @@ class AppState extends ChangeNotifier {
   bool handsFree = false;  // after a spoken question, listen again once Morpheus finishes speaking
   bool simpleMode = false;  // bigger text, just the Morpheus and Settings tabs
   VoidCallback? listenAgain;  // set by the Morpheus screen while it's showing
+  Map<String, dynamic>? making;  // the picture or video the PC is working on
   List<dynamic> needsYou = [];  // actions Morpheus proposed that wait for an Approve tap
   List<dynamic> widgets = [];  // panels Morpheus built on request (Widgets tab)
   Map<String, dynamic>? justAdded;  // the widget Morpheus just made, offered with Undo
@@ -129,6 +130,31 @@ class AppState extends ChangeNotifier {
     await refreshLink();
   }
 
+  Timer? _pictures;
+  bool _onScreen = true;
+
+  /// While Morph is on the screen it looks every 15 seconds for a picture the PC is making, and every 3 while there is one.
+  void watchPictures([bool? onScreen]) {
+    _onScreen = onScreen ?? _onScreen;
+    _pictures?.cancel();
+    if (!_onScreen || !cloud.signedIn) return;
+    final busy = making != null && making!['step'] != 'ready' && making!['step'] != 'failed';
+    _pictures = Timer(Duration(seconds: busy ? 3 : 15), () async {
+      await refreshPicture();
+      watchPictures();
+    });
+  }
+
+  Future<void> refreshPicture() async {
+    final was = jsonEncode(making);
+    try {
+      making = await cloud.makingNow();
+    } on OdieCloudException {
+      making = null;  // offline, or a Worker from before this
+    }
+    if (jsonEncode(making) != was) notifyListeners();
+  }
+
   Timer? _retry;
 
   /// Checks the connection every 20 seconds while it's down, so Morpheus
@@ -180,6 +206,8 @@ class AppState extends ChangeNotifier {
         linkDetail = '';
         needsYou = await cloud.approvals().catchError((_) => needsYou);  // never marks the link down
         await refreshWidgets();
+        await refreshPicture();
+        watchPictures();
       } on OdieCloudException catch (e) {
         link = e.status == 401 ? Link.signInProblem : Link.offline;
         linkDetail = e.message;
