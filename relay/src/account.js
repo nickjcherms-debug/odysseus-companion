@@ -40,20 +40,25 @@
 //   POST /odie/talk  body: 16 kHz 16-bit mono PCM -> audio/wav + X-Odie-Face / X-Odie-Text / X-Odie-Volume
 //   GET  /api/settings
 //
+//   GET  /api/speed   how long each step of an answer takes      GET /api/pictures/now   what the PC is drawing
+//
+// Models and optional paid services: wrangler.toml [vars], read through config.js.
 // Secrets: ANTHROPIC_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ODIE_OWNER_EMAIL.
 
 import {
   DEFAULT_SETTINGS, OLD_DEFAULT_RATES, systemPrompt, memoryPrompt, wavHeader, splitFace, costUsd, cleanSettings, cleanTool, jwtPayload,
   extractMemories, cosine, renderMemoryFile, parseMemoryFile, diffMemories,
-  CODE_TOOLS, CODE_TOOL_GUIDE, cleanText, clampInt, gmailRaw, cleanEvent, cleanWidget, MAX_WIDGETS,
+  cacheSavedUsd, FAST_NOTE, CODE_TOOLS, CODE_TOOL_GUIDE, cleanText, clampInt, gmailRaw, cleanEvent, cleanWidget, MAX_WIDGETS,
 } from "./odie.js";
-import { Speaker, readClaudeStream } from "./speak.js";
-import { matchRule, sayTime, sayDate, sayCard } from "./rules.js";
+import { Speaker, readClaudeStream, readChatStream } from "./speak.js";
+import { fastLane, paidVoice } from "./config.js";
+import { matchRule, dueAt, sayTime, sayDate, sayCard } from "./rules.js";
 
 const GOOGLE_SCOPES = [
   "openid", "email",
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.compose",   // drafts; Morpheus never sends without asking
+  "https://www.googleapis.com/auth/gmail.send",      // only the morning report, only to you (dailyReport)
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/drive.file",      // only files Morpheus makes or you pick
 ].join(" ");
@@ -81,8 +86,11 @@ async function loadCodemode() {
 const HISTORY = 12;  // messages of recent conversation Claude sees
 const SUMMARIZE_AT = 12;  // older messages are summarized into memory in batches this size
 const RECALL = 6;  // memories given to the brain with each question
-const EMBED_MODEL = "@cf/baai/bge-base-en-v1.5";
-const SMALL_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";  // free-allowance fallback when Claude can't answer
+const RERANK_FROM = 20;  // the reranker picks those from this many close matches
+const RERANK_WAIT_MS = 800;  // it helps, but not enough to keep the owner waiting
+const FAST_CHARS = 200;  // longer questions go to the usual brain
+const FAST_WAIT_MS = 3_000;  // without a word by then, the usual brain takes over
+const PICTURE_STEPS = ["waiting", "checking", "unloading_ollama", "loading_flux", "loading_wan", "rendering", "ready", "failed"];
 const CARD_TTL = 24 * 3600_000;
 const DRIVE = "https://www.googleapis.com";
 const SYNC_EVERY = 30 * 60_000;
@@ -96,6 +104,12 @@ const page = (title, body) =>
     + `<div><h1 style="color:#FF4FA3">${title}</h1><p>${body}</p></div>`, { headers: { "content-type": "text/html" } });
 const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const month = () => new Date().toISOString().slice(0, 7);
+// Seconds until the next midnight in timeZone. shortcut: on a clock-change night it's an hour off, which only moves one update.
+export function untilMidnight(timeZone, now = new Date()) {
+  const [h, m, s] = new Intl.DateTimeFormat("en-GB", { timeZone, hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    .format(now).split(":").map(Number);
+  return 86400 - ((h % 24) * 3600 + m * 60 + s);
+}
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export async function sha256Hex(text) {
@@ -134,12 +148,17 @@ export class Account {
       }
 
       if (p === "/odie/talk" && request.method === "POST") return await this.talk(request);
-      if (p === "/api/settings" && request.method === "GET") return json(await this.settings());
+      if (p === "/api/settings" && request.method === "GET") return json({ ...(await this.settings()), pc_models: this.env.PC_MODELS, report: (await this.store.get("report:status")) || null });
       if (p === "/api/speed" && request.method === "GET") return json(await this.speed());
+      if (p === "/api/update-wait" && request.method === "GET") return await this.updateWait(url, who);
+      if (p === "/api/device-update" && request.method === "GET") return json((await this.store.get("device:build")) || {});
       // The round screen shows and taps widgets; removing one is done by voice or in an app.
       if (p === "/api/widgets" && request.method === "GET") return json(await this.widgets());
       if (p.startsWith("/api/widgets/") && request.method === "POST") return await this.widgetAct(p.slice(13), await request.json());
       if (!app) return json({ error: "Not allowed from the round device" }, 403);
+      if (p === "/api/changes" && request.method === "POST") {
+        return member ? json({ error: "Only the person who set up this Morpheus can do that" }, 403) : await this.addChanges(await request.json());
+      }
 
       if (p === "/link/approve" && request.method === "POST") return await this.linkApprove(request);
       if (p === "/api/me") {
@@ -150,6 +169,7 @@ export class Account {
         const before = await this.settings();
         if (member) for (const k of ["monthly_cap_usd", "paused", "rates", "model"]) delete input[k];  // the owner's to set
         const s = cleanSettings(input, before);
+        if (s.model === this.env.CLAUDE_MODEL) delete s.model;  // so it follows wrangler.toml when that changes
         await this.store.put("settings", s);
         if (!member && s.paused !== before.paused) await this.pushPolicies();
         return json(await this.settings());
@@ -172,10 +192,10 @@ export class Account {
       }
       if (p === "/api/usage") return json(await this.usageReport());
       if (p === "/api/memory" && request.method === "GET") {
-        return json({ items: await this.memories(), drive: (await this.store.get("drive:status")) || {} });
+        return json({ items: await this.memories(), replaced: (await this.store.get("replaced")) || [], drive: (await this.store.get("drive:status")) || {} });
       }
       if (p.startsWith("/api/memory/") && request.method === "DELETE") {
-        await this.store.delete("mem:" + p.slice("/api/memory/".length));
+        await this.forget([p.slice("/api/memory/".length)]);
         await this.memoryChanged();
         return json({ ok: true });
       }
@@ -219,6 +239,10 @@ export class Account {
       if (p === "/api/memory/sync" && request.method === "POST") {
         await this.syncDrive();
         return json((await this.store.get("drive:status")) || {});
+      }
+      if (p === "/api/pictures/now" && request.method === "GET") {  // what the PC's graphics card is making, for the phone
+        const m = await this.store.get("making");
+        return json({ now: m && Date.now() - m.at < (["ready", "failed"].includes(m.step) ? 60_000 : 15 * 60_000) ? m : null });
       }
       if (p === "/api/devices" && request.method === "GET") return json(await this.devices());
       if (p.startsWith("/api/devices/") && request.method === "DELETE") return await this.removeDevice(p.slice(13));
@@ -339,6 +363,7 @@ export class Account {
       refresh_token: t.refresh_token || old.refresh_token,
       scope: t.scope,
     });
+    this.access = null;
     if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 5_000);
     const token = await this.issue("session", pending.name);
     await this.store.put("pending:" + pending.challenge, { token, email: who.email, exp: Date.now() + 600_000 });
@@ -387,9 +412,13 @@ export class Account {
   // ---- settings, tools, usage --------------------------------------------------
   async settings() {
     const s = (await this.store.get("settings")) || {};
+    if (s.model && s.model === this.env.CLAUDE_MODEL) {  // saved before models moved to wrangler.toml, without ever being chosen
+      delete s.model;
+      await this.store.put("settings", s);
+    }
     const rates = { ...s.rates };
     for (const [k, old] of Object.entries(OLD_DEFAULT_RATES)) if (rates[k] === old) delete rates[k];
-    const out = { ...DEFAULT_SETTINGS, ...s, rates: { ...DEFAULT_SETTINGS.rates, ...rates } };
+    const out = { ...DEFAULT_SETTINGS, model: this.env.CLAUDE_MODEL, ...s, rates: { ...DEFAULT_SETTINGS.rates, ...rates } };
     const policy = await this.store.get("policy");  // a family member: the owner sets these
     if (policy) Object.assign(out, { monthly_cap_usd: policy.cap_usd, paused: policy.paused, rates: policy.rates || out.rates });
     return out;
@@ -409,11 +438,14 @@ export class Account {
     return json(tool);
   }
 
-  async addUsage(delta) {
-    const key = "usage:" + month();
-    const u = (await this.store.get(key)) || {};
-    for (const [k, v] of Object.entries(delta)) u[k] = (u[k] || 0) + v;
-    await this.store.put(key, u);
+  // One at a time: several sentences are spoken at once, and each adds its cost.
+  addUsage(delta) {
+    return (this.adding = (this.adding || Promise.resolve()).catch(() => {}).then(async () => {
+      const key = "usage:" + month();
+      const u = (await this.store.get(key)) || {};
+      for (const [k, v] of Object.entries(delta)) u[k] = (u[k] || 0) + v;
+      await this.store.put(key, u);
+    }));
   }
 
   // ---- family -------------------------------------------------------------------------
@@ -479,6 +511,7 @@ export class Account {
         policy: body.policy,
         google: { email: body.email, refresh_token: body.refresh_token || old.refresh_token, scope: body.scope },
       });
+      this.access = null;
       if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 5_000);
       return json({ token: await this.issue("session", body.name) });
     }
@@ -492,6 +525,7 @@ export class Account {
       await this.ctx.storage.deleteAll();
       return json({ ok: true });
     }
+    if (p === "/internal/pc") return json({ connected: await this.pcConnected() });
     if (p === "/internal/askpc") {
       const answer = await this.askBridge(body.ask, Math.min(Number(body.waitMs) || PC_WAIT_MS, PC_WAIT_MS)).catch(() => null);
       return answer ? json(answer) : json({ error: "PC unavailable" }, 503);
@@ -502,8 +536,12 @@ export class Account {
   async usageReport() {
     const s = await this.settings();
     const months = [...(await this.store.list({ prefix: "usage:", reverse: true, limit: 6 })).entries()]
-      .map(([k, u]) => ({ month: k.slice(6), ...u, cost_usd: Math.round(costUsd(u, s.rates) * 100) / 100 }));
+      .map(([k, u]) => ({ month: k.slice(6), ...u, cost_usd: Math.round(costUsd(u, s.rates) * 100) / 100, cache_saved_usd: Math.round(cacheSavedUsd(u, s.rates) * 1e4) / 1e4 }));
     return { cap_usd: s.monthly_cap_usd, months };
+  }
+
+  async overBudget(s) {
+    return costUsd((await this.store.get("usage:" + month())) || {}, s.rates) >= s.monthly_cap_usd;
   }
 
   // ---- the brain ----------------------------------------------------------------
@@ -522,8 +560,7 @@ export class Account {
     }
     const s = await this.settings();
     if (s.paused) return { face: "confused", text: "I'm paused. Turn me back on from the desktop app.", brain: "paused" };
-    const used = costUsd((await this.store.get("usage:" + month())) || {}, s.rates);
-    if (used >= s.monthly_cap_usd) {
+    if (await this.overBudget(s)) {
       return { face: "confused", text: "I've hit this month's budget. Raise the cap in settings if you need me.", brain: "cap" };
     }
     const history = (await this.store.get("history")) || [];
@@ -535,7 +572,14 @@ export class Account {
     const onScreen = showing && (await this.widgets()).find((w) => w.id === showing);
     const widgetTalk = this.env.LOADER && s.brain === "auto"
       && (await this.aboutWidgets(text) || (onScreen && /\b(this|it|that|here)\b/i.test(text)));
-    if (s.brain === "odysseus" || (s.brain === "auto" && !widgetTalk)) {
+    const lane = voice && s.brain !== "odysseus" && !onScreen && !widgetTalk && text.length <= FAST_CHARS && fastLane(this.env);
+    if (lane) {
+      raw = await this.fast(lane, s, recalled, [...history, { role: "user", content: text }], tell)
+        .catch((e) => (console.error("fast lane:", e.message), said || null));  // a break partway isn't started over
+      if (raw != null) brain = "fast";
+      if (raw != null && !said) say?.(raw);
+    }
+    if (raw == null && (s.brain === "odysseus" || (s.brain === "auto" && !widgetTalk))) {
       const notes = recalled.length ? `\n\n(What you remember about me: ${recalled.map((m) => m.text).join("; ")})` : "";
       const ask = { text: text + notes };
       if (s.brain === "auto") {
@@ -557,7 +601,7 @@ export class Account {
       else brain = "cloud-fallback";  // PC off, or none of its AIs could answer
     }
     if (raw == null) {
-      const system = [{ type: "text", text: systemPrompt(s, await this.tools()), cache_control: { type: "ephemeral" } }];
+      const system = [{ type: "text", text: systemPrompt(s, await this.tools()), cache_control: this.cacheFor() }];
       const notes = memoryPrompt(recalled);
       if (notes) system.push({ type: "text", text: notes });
       if (onScreen) system.push({ type: "text", text: `The round screen is showing the widget "${onScreen.title}" (id ${onScreen.id}); "this" or "it" probably means it.` });
@@ -590,9 +634,50 @@ export class Account {
     return cost === undefined ? { ...out, brain } : { ...out, brain, cost_usd: cost };
   }
 
+  // Stored between questions, so Claude charges a tenth for the part that never changes. Order matters: Claude caches a
+  // request from its start (tools, then system, then messages) up to a mark, so whatever changes goes after the marks.
+  cacheFor() { return { type: "ephemeral", ...(this.env.CLAUDE_CACHE_TTL === "1h" ? { ttl: "1h" } : {}) }; }
+
+  // A short spoken question to a quicker AI. Resolves to null when it hands the question over.
+  async fast(lane, s, recalled, messages, say) {
+    const system = [systemPrompt(s, []), FAST_NOTE, memoryPrompt(recalled), `It's ${sayDate(new Date(), s.timezone)}, ${sayTime(new Date(), s.timezone)}.`].filter(Boolean).join("\n\n");
+    const abort = new AbortController();
+    let timer = setTimeout(() => abort.abort(), FAST_WAIT_MS);
+    let text = "", passed = null, usage = null;
+    const onText = (piece) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => abort.abort(), FAST_WAIT_MS);
+      text += piece;
+      if (passed === false) return say?.(piece);
+      const start = text.trimStart().toLowerCase();
+      if (passed || (start.length < 6 && "[pass]".startsWith(start))) return;
+      passed = start.startsWith("[pass]");
+      if (!passed) say?.(text);
+    };
+    try {
+      const r = await fetch(lane.url, {
+        method: "POST", signal: abort.signal, headers: { authorization: "Bearer " + lane.key, "content-type": "application/json" },
+        body: JSON.stringify({ model: lane.model, stream: true, stream_options: { include_usage: true }, max_tokens: 400,
+          ...(lane.model.includes("gpt-oss") ? { reasoning_effort: "low", include_reasoning: false } : {}),
+          messages: [{ role: "system", content: system }, ...messages] }),
+      });
+      if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 200)}`);
+      usage = await readChatStream(r.body, onText);
+    } finally {
+      clearTimeout(timer);
+      if (text || usage) {  // without the provider's own count, a token is about three letters
+        const tin = usage?.prompt_tokens ?? JSON.stringify([system, messages]).length / 3, tout = usage?.completion_tokens ?? 400;
+        await this.addUsage({ extra_usd: (tin * lane.in_per_mtok + tout * lane.out_per_mtok) / 1e6, fast_requests: 1, requests: passed ? 0 : 1 });
+      }
+    }
+    if (!text.trim()) throw new Error("no answer");
+    return passed ? null : text;
+  }
+
   // With a Worker Loader bound, Claude gets the single run_code tool (Code Mode); without one it just talks.
   async claude(s, system, messages, maxTokens = 300, say = null) {
-    const tools = this.env.LOADER ? [(await loadCodemode()).tool] : null;
+    if (await this.overBudget(s)) throw new Error("this month's budget is used up");
+    const tools = this.env.LOADER ? [(await loadCodemode()).tool].map((t, i, all) => (i === all.length - 1 ? { ...t, cache_control: this.cacheFor() } : t)) : null;
     const convo = [...messages];
     for (let round = 0; ; round++) {
       const body = { ...(say ? { stream: true } : {}), model: s.model, max_tokens: tools ? Math.max(maxTokens, CODE_MAX_TOKENS) : maxTokens, system, messages: convo };
@@ -604,10 +689,10 @@ export class Account {
       });
       if (!r.ok) throw new Error(`Claude ${r.status}: ${(await r.text()).slice(0, 200)}`);
       const data = say ? await readClaudeStream(r.body, say) : await r.json();
-      const u = data.usage || {};
+      const u = data.usage || {}, hour = u.cache_creation?.ephemeral_1h_input_tokens || 0;
       await this.addUsage({
         claude_in: u.input_tokens || 0, claude_out: u.output_tokens || 0,
-        claude_cache_read: u.cache_read_input_tokens || 0, claude_cache_write: u.cache_creation_input_tokens || 0,
+        claude_cache_read: u.cache_read_input_tokens || 0, claude_cache_write: (u.cache_creation_input_tokens || 0) - hour, claude_cache_write_1h: hour,
         requests: round ? 0 : 1, code_runs: round ? 1 : 0,
       });
       const text = data.content.filter((c) => c.type === "text").map((c) => c.text).join(" ").trim();
@@ -791,7 +876,7 @@ export class Account {
   async liveAnswer(ask) {
     const s = await this.settings();
     if (s.paused) return "Morpheus is paused.";
-    if (costUsd((await this.store.get("usage:" + month())) || {}, s.rates) >= s.monthly_cap_usd) return "This month's budget is used up.";
+    if (await this.overBudget(s)) return "This month's budget is used up.";
     const system = [{ type: "text", text: systemPrompt(s, []) + "\nThis answer is shown as text on a small widget, not spoken: one short line, no face tag." }];
     try {
       return splitFace(extractMemories(await this.claude(s, system, [{ role: "user", content: ask }], 200)).text).text.slice(0, 200);
@@ -847,7 +932,7 @@ export class Account {
   }
 
   async small(system, messages) {
-    const r = await this.env.AI.run(SMALL_MODEL, {
+    const r = await this.env.AI.run(this.env.SMALL_MODEL, {
       messages: [{ role: "system", content: system.map((b) => b.text).join("\n\n") }, ...messages],
       max_tokens: 200,
     });
@@ -878,6 +963,21 @@ export class Account {
         + `over ${u.requests || 0} AI answers and ${u.rules || 0} quick ones.` };
     }
     if (q.rule === "card") return this.card(q.name);
+    if (q.rule === "pc") {
+      return await this.pcConnected() ? { face: "happy", text: "Your PC is connected and ready." }
+        : { face: "neutral", text: "Your PC isn't connected right now. I can still answer from the cloud." };
+    }
+    if (q.rule === "remind") {
+      const due = dueAt(q, s.timezone, now);
+      if (!due) return null;
+      if (!(await this.googleToken().catch(() => null))) return { face: "confused", text: "I need your Google Calendar for that. Sign in again from the Morph app." };
+      const task = q.task && q.task.replace(/\bmy\b/gi, "your");
+      await this.drive("POST", "/calendar/v3/calendars/primary/events", { type: "application/json", body: JSON.stringify({
+        summary: q.task ? q.task[0].toUpperCase() + q.task.slice(1) : "Timer", start: due.start, end: due.end, transparency: "transparent",
+        reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 0 }] },
+      }) });
+      return { face: "proud", text: task ? `Okay. Your calendar will remind you ${due.say}: ${task}.` : `Timer set. Your calendar will alert you ${due.say}.` };
+    }
     return null;
   }
 
@@ -897,7 +997,7 @@ export class Account {
 
   // ---- memory ------------------------------------------------------------------------
   async embed(text) {
-    const r = await this.env.AI.run(EMBED_MODEL, { text: [text] });
+    const r = await this.env.AI.run(this.env.EMBED_MODEL, { text: [text] });
     return r.data[0];
   }
 
@@ -909,32 +1009,99 @@ export class Account {
 
   // shortcut: compares against every memory in turn; fine for thousands, move to Vectorize past ~20k.
   async recall(text) {
-    const all = [...(await this.store.list({ prefix: "mem:" })).values()];
+    const all = await this.vectors();
     if (!all.length) return [];
     const q = await this.embed(text);
-    return all.map((m) => ({ m, score: cosine(q, m.vec) }))
+    const close = all.map((m) => ({ m, score: cosine(q, m.vec) }))
       .filter((x) => x.score > 0.5)
       .sort((a, b) => b.score - a.score)
+      .slice(0, RERANK_FROM);
+    return (await this.rerank(text, close))
       .slice(0, RECALL)
       .map(({ m }) => ({ ...m, text: `(${new Date(m.created).toISOString().slice(0, 10)}) ${m.text}` }));
   }
 
-  // Saves a memory; a fact that says nearly the same as one already saved replaces it.
-  async remember(kind, text, { sync = true } = {}) {
-    const vec = await this.embed(text);
-    if (kind === "fact" && sync) {  // lines you add in Drive are kept as written
-      for (const m of (await this.store.list({ prefix: "mem:" })).values()) {
-        if (m.kind === "fact" && cosine(vec, m.vec) > 0.93) await this.store.delete("mem:" + m.id);
-      }
+  // Every memory with its embedding. Another model's embeddings can't be compared, so a new EMBED_MODEL re-reads them all once.
+  async vectors() {
+    const all = [...(await this.store.list({ prefix: "mem:" })).values()];
+    const made = await this.store.get("embed:model");
+    if (made === this.env.EMBED_MODEL) return all;
+    if (made) for (const m of all) await this.store.put("mem:" + m.id, Object.assign(m, { vec: await this.embed(m.text) }));
+    await this.store.put("embed:model", this.env.EMBED_MODEL);
+    return all;
+  }
+
+  // Embeddings find what's near; the reranker reads the question and each memory together and puts the useful ones first.
+  async rerank(query, close) {
+    if (!this.env.RERANK_MODEL || close.length <= RECALL) return close;  // they'd all be used anyway
+    let timer;
+    try {
+      const r = await Promise.race([
+        this.env.AI.run(this.env.RERANK_MODEL, { query, contexts: close.map(({ m }) => ({ text: m.text })) }),
+        new Promise((_, no) => { timer = setTimeout(() => no(new Error("too slow")), RERANK_WAIT_MS); }),
+      ]);
+      const best = [...r.response].sort((a, b) => b.score - a.score).map(({ id }) => close[id]).filter(Boolean);
+      return best.length ? best : close;
+    } catch (e) {
+      console.error("rerank:", e.message);
+      return close;
+    } finally {
+      clearTimeout(timer);
     }
+  }
+
+  // Saves a memory. A fact replaces an older one that says nearly the same, or that it makes out of date.
+  // `beside`: facts added together with this one, which stay whatever they say.
+  async remember(kind, text, { sync = true, supersede = sync, beside = new Set() } = {}) {
+    const all = kind === "fact" && supersede ? await this.vectors() : [];
+    const vec = await this.embed(text);
+    const near = all.filter((m) => m.kind === "fact" && !beside.has(m.id)).map((m) => ({ m, score: cosine(vec, m.vec) }))
+      .filter((x) => x.score > 0.7).sort((a, b) => b.score - a.score);
+    const same = near.filter((x) => x.score > 0.93).map((x) => x.m);
+    const stale = same.length ? null : await this.outOfDate(text, near.slice(0, 5).map((x) => x.m));
+    const old = stale ? [stale] : same;
     const id = randomHex(8);
     await this.store.put("mem:" + id, { id, kind, text, vec, created: Date.now() });
+    if (old.length) {
+      await this.store.delete(old.map((m) => "mem:" + m.id));
+      const kept = old.filter((m) => m.text !== text).map((m) => ({ text: m.text, by: text, at: Date.now() }));
+      if (kept.length) await this.store.put("replaced", [...((await this.store.get("replaced")) || []), ...kept].slice(-50));
+    }
     if (sync) await this.memoryChanged();
+    return id;
+  }
+
+  // What it had replaced goes too, so nothing about a forgotten fact is left behind.
+  async forget(ids) {
+    const texts = (await Promise.all(ids.map((id) => this.store.get("mem:" + id)))).filter(Boolean).map((m) => m.text);
+    await this.store.delete(ids.map((id) => "mem:" + id));
+    const gone = new Set(texts), all = (await this.store.get("replaced")) || [];
+    for (const r of [...all].reverse()) if (gone.has(r.by)) gone.add(r.text);  // A replaced by B replaced by C: forgetting C forgets all three
+    const kept = all.filter((r) => !gone.has(r.by));
+    if (kept.length !== all.length) await this.store.put("replaced", kept);
+  }
+
+  // Which of these facts can't be true any more now that the new one is? Similar wording alone can't tell
+  // ("my dentist is Dr. Lee" and "my dentist is Dr. Park" clash; two favorite movies don't), so the free small model judges.
+  async outOfDate(text, olds) {
+    if (!olds.length) return null;
+    try {
+      const r = await this.env.AI.run(this.env.SMALL_MODEL, { max_tokens: 5, temperature: 0, messages: [
+        { role: "system", content: "You keep a list of facts about one person. Decide whether a new fact makes one old fact out of date: both are about the "
+          + "same thing and can't both be true now. Facts that can both be true don't count. Reply with only that old fact's number, or 0 for none." },
+        { role: "user", content: olds.map((m, i) => `${i + 1}. ${m.text}`).join("\n") + `\n\nNew fact: ${text}` },
+      ] });
+      const n = /^\D{0,3}(\d)\b/.exec(String(r?.response ?? "").trim());
+      return (n && olds[Number(n[1]) - 1]) || null;
+    } catch (e) {  // both stay
+      console.error("out of date:", e.message);
+      return null;
+    }
   }
 
   async summarize() {
     const older = (await this.store.get("history:older")) || [];
-    if (older.length < SUMMARIZE_AT) return;
+    if (older.length < SUMMARIZE_AT || await this.overBudget(await this.settings())) return;  // they wait for next month's budget
     await this.store.delete("history:older");
     const transcript = older.map((m) => `${m.role === "user" ? "Owner" : "Morpheus"}: ${m.content}`).join("\n");
     const summary = await this.claude(await this.settings(),
@@ -952,12 +1119,76 @@ export class Account {
 
   async alarm() {
     await this.syncDrive();
+    await this.dailyReport().catch((e) => console.error("daily report:", e.message));
     if ((await this.store.get("google"))?.refresh_token) await this.ctx.storage.setAlarm(Date.now() + SYNC_EVERY);
   }
 
+  // ---- nightly device updates and the morning report ------------------------------------------
+  // The round device asks how long to wait before installing a new build, and says which build it runs.
+  async updateWait(url, who) {
+    if (who.kind !== "device") return json({ error: "Round device only" }, 403);
+    const build = Number(url.searchParams.get("build"));
+    const was = (await this.store.get("device:build")) || {};
+    if (Number.isInteger(build) && build >= 0 && build !== was.build) {
+      await this.store.put("device:build", { build, at: Date.now(), ...(was.build !== undefined ? { from: was.build } : {}) });
+    }
+    return new Response(String(untilMidnight((await this.settings()).timezone)));
+  }
+
+  // What changed on the PC overnight (new skills and tools, and later Morpheus's own improvements), for the report.
+  async addChanges(input) {
+    const items = Array.isArray(input?.items) ? input.items : [];
+    if (!items.length || items.length > 50) return json({ error: "Say what changed" }, 400);
+    const clean = items.map((c) => ({ what: String(c?.what ?? "").slice(0, 300).trim(), why: String(c?.why ?? "").slice(0, 300).trim(),
+      undo: String(c?.undo ?? "").slice(0, 200).trim(), at: Date.now() })).filter((c) => c.what);
+    if (!clean.length) return json({ error: "Say what changed" }, 400);
+    await this.store.put("changes", [...((await this.store.get("changes")) || []), ...clean].slice(-200));
+    return json({ ok: true });
+  }
+
+  // Once a day after 7 AM where the owner is: what changed, sent from their own Gmail to themselves.
+  async dailyReport(now = new Date()) {
+    if (await this.store.get("member")) return;
+    const s = await this.settings();
+    const [day, time] = new Intl.DateTimeFormat("sv-SE", { timeZone: s.timezone, dateStyle: "short", timeStyle: "short" }).format(now).split(" ");
+    if (time < "07:00" || (await this.store.get("report:day")) === day) return;
+    const g = await this.store.get("google");
+    if (!g?.refresh_token || !g.email) return;
+    const since = (await this.store.get("report:at")) || now.getTime() - 86400_000;
+    const changes = ((await this.store.get("changes")) || []).filter((c) => c.at > since);
+    const device = (await this.store.get("device:build")) || {};
+    const u = (await this.store.get("usage:" + month())) || {}, speed = await this.speed();
+    const replaced = ((await this.store.get("replaced")) || []).filter((r) => r.at > since);
+    const lines = [`Good morning. Here's what changed in Morpheus since yesterday's report.`, "",
+      "WHAT CHANGED",
+      ...(changes.length ? changes.map((c) => `- ${c.what}${c.why ? ` (${c.why})` : ""}${c.undo ? `\n  To undo: ${c.undo}` : ""}`) : ["- Nothing new."]),
+      "", "ROUND DEVICE",
+      device.at > since ? `- Updated itself to build ${device.build}${device.from !== undefined ? ` (from ${device.from})` : ""}.`
+        : device.build !== undefined ? `- Still on build ${device.build}. No new build, or it couldn't install one (it keeps the old one if so).` : "- Hasn't checked in yet.",
+      ...(replaced.length ? ["", "MEMORY", ...replaced.map((r) => `- Replaced "${r.text}" with "${r.by}".`)] : []),
+      "", "THIS MONTH",
+      `- About $${costUsd(u, s.rates).toFixed(2)} of your $${s.monthly_cap_usd} budget, ${u.requests || 0} AI answers, ${u.rules || 0} free quick ones.`,
+      ...(speed.speaking_ms != null ? [`- Typical time until it starts talking: ${(speed.speaking_ms / 1000).toFixed(1)} seconds.`] : []),
+      "", "Morpheus sends this only to you. Turn it off on the desktop app's Morpheus page."];
+    if (!s.daily_report) return void (await this.store.put("report:day", day));
+    try {
+      await this.drive("POST", "/gmail/v1/users/me/messages/send", { type: "application/json",
+        body: JSON.stringify({ raw: gmailRaw(g.email, `Morpheus daily report, ${sayDate(now, s.timezone)}`, lines.join("\n")) }) });
+      await this.store.put({ "report:day": day, "report:at": now.getTime(), "report:status": { ok: true, at: now.getTime() } });
+    } catch (e) {  // usually the sign-in from before the report existed, without permission to send
+      await this.store.put({ "report:day": day, "report:status": { ok: false, at: now.getTime(),
+        error: /403|insufficient/i.test(e.message) ? "Sign in with Google again on the Morpheus page to allow the morning report." : e.message.slice(0, 200) } });
+    }
+  }
+
   // ---- Google Drive mirror -------------------------------------------------------------
+  // The desktop app, phone and round device often ask at once. They share one refresh, and its answer until it expires.
   async googleToken() {
     if (this.access && this.access.exp > Date.now()) return this.access.token;
+    return (this.refreshing ??= this.refreshGoogle().finally(() => { this.refreshing = null; }));
+  }
+
+  async refreshGoogle() {
     const g = await this.store.get("google");
     if (!g?.refresh_token) return null;
     const r = await fetch("https://oauth2.googleapis.com/token", {
@@ -970,8 +1201,9 @@ export class Account {
     });
     const t = await r.json();
     if (!r.ok || !t.access_token) throw new Error(`Google refused the saved sign-in (${t.error || r.status}). Sign in again.`);
-    this.access = { token: t.access_token, exp: Date.now() + (t.expires_in - 60) * 1000 };
-    return this.access.token;
+    // Someone may have signed in again meanwhile; then this one is good for this request but isn't kept.
+    if ((await this.store.get("google"))?.refresh_token === g.refresh_token) this.access = { token: t.access_token, exp: Date.now() + (t.expires_in - 60) * 1000 };
+    return t.access_token;
   }
 
   async drive(method, path, { body, type } = {}) {
@@ -1023,8 +1255,9 @@ export class Account {
             const lines = parseMemoryFile(await this.drive("GET", `/drive/v3/files/${rec.id}?alt=media`));
             const mine = (await this.memories()).filter((m) => m.kind === kind);
             const { add, remove } = diffMemories(mine, lines);
-            await this.store.delete(remove.map((id) => "mem:" + id));
-            for (const t of add) await this.remember(kind, t, { sync: false });
+            await this.forget(remove);
+            const beside = new Set();  // lines added in one edit don't replace each other
+            for (const t of add) beside.add(await this.remember(kind, t, { sync: false, supersede: true, beside }));
             pulled = true;
           }
         }
@@ -1043,6 +1276,16 @@ export class Account {
     } finally {
       await this.store.put("drive:status", status);
     }
+  }
+
+  async pcConnected() {
+    if (await this.store.get("member")) {
+      const r = await this.ownerStub().fetch("https://odie/internal/pc", { method: "POST" });
+      return r.ok && (await r.json()).connected;
+    }
+    const ws = this.ctx.getWebSockets("pc")[0];
+    const ping = ws && this.ctx.getWebSocketAutoResponseTimestamp?.(ws);  // it pings every 30 seconds; none yet when it has just connected
+    return !!ws && (!ping || Date.now() - ping.getTime() < 120_000);
   }
 
   async askPc(ask, waitMs = PC_WAIT_MS, onPart = null) {
@@ -1071,6 +1314,9 @@ export class Account {
     let m;
     try { m = JSON.parse(msg); } catch { return; }
     if (m.type === "part") return void (typeof m.text === "string" && this.parts.get(m.id)?.(m.text.slice(0, 4000)));
+    if (m.type === "picture" && PICTURE_STEPS.includes(m.step)) {  // how far along, never what's being drawn
+      return this.store.put("making", { kind: m.kind === "video" ? "video" : "image", step: m.step, progress: Math.min(1, Math.max(0, Number(m.progress) || 0)), at: Date.now() });
+    }
     if (m.type !== "answer") return;
     const cost = Number(m.cost_usd);
     this.waiting.get(m.id)?.(typeof m.text === "string" && m.text.trim()
@@ -1087,11 +1333,11 @@ export class Account {
     try {
       let bin = "";
       for (let i = 0; i < wav.length; i += 0x8000) bin += String.fromCharCode(...wav.subarray(i, i + 0x8000));
-      const r = await this.env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: btoa(bin), language: "en", vad_filter: true });
+      const r = await this.env.AI.run(this.env.STT_MODEL, { audio: btoa(bin), language: "en", vad_filter: true });
       return r.text || "";
     } catch (e) {
       console.error("whisper turbo:", e.message);
-      return (await this.env.AI.run("@cf/openai/whisper", { audio: [...wav] })).text || "";
+      return (await this.env.AI.run(this.env.STT_FALLBACK_MODEL, { audio: [...wav] })).text || "";
     }
   }
 
@@ -1131,7 +1377,7 @@ export class Account {
     let body = wavHeader(0);  // no voice: the device still shows the words
     try {
       const audio = await this.env.AI.run(
-        "@cf/deepgram/aura-1",
+        this.env.TTS_MODEL,
         { text: out.text, speaker: after.voice, encoding: "linear16", container: "wav", sample_rate: 16000 },
         { returnRawResponse: true },
       );
@@ -1158,11 +1404,22 @@ export class Account {
     const { readable, writable } = new TransformStream();
     const writer = writable.getWriter();
     const s = await this.settings();
+    let better = (await this.overBudget(s)) ? null : paidVoice(this.env);
     const speaker = new Speaker({
       volume: s.volume,
       write: (bytes) => writer.write(bytes),
       tts: async (text) => {
-        const r = await this.env.AI.run("@cf/deepgram/aura-1", { text, speaker: s.voice, encoding: "linear16", container: "none", sample_rate: 16000 }, { returnRawResponse: true });
+        if (better) {
+          try {
+            const sound = await better.run(text, s.voice);
+            await this.addUsage({ extra_usd: text.length / 1000 * better.usd_per_1k, paid_tts_chars: text.length });
+            return sound;
+          } catch (e) {
+            console.error("paid voice:", e.message);
+            better = null;  // the rest of this answer keeps to one voice
+          }
+        }
+        const r = await this.env.AI.run(this.env.TTS_MODEL, { text, speaker: s.voice, encoding: "linear16", container: "none", sample_rate: 16000 }, { returnRawResponse: true });
         await this.addUsage({ tts_chars: text.length });
         return r.body ?? r;
       },

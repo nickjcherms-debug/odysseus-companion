@@ -532,7 +532,7 @@ class DesktopApp:
         self._window_lock = threading.Lock()
         self._previews_guarded = False
         self.chat = Chat(self.account, self.chat_event, self.account.log)
-        self.pictures = Pictures(self.cfg, self.chat.busy, self.account.log)
+        self.pictures = Pictures(self.cfg, self.chat.busy, self.account.log, self.account.send_picture)
         self.account.card_busy = lambda: (self.pictures.job or {}).get("state") in ("waiting", "working")
         self.tray = None
         self.quitting = False
