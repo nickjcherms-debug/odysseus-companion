@@ -131,7 +131,7 @@ class Workspace:
                 return True
             try:
                 self._ok = (self._exists() and self._install_seal()
-                            and self._guest("test ! -e /mnt/c && test -z \"$WSL_INTEROP\"")[0] == 0
+                            and self._guest("systemctl is-system-running --wait >/dev/null 2>&1; test ! -e /mnt/c && test -z \"$WSL_INTEROP\"")[0] == 0
                             and _collect(seal_args("probe", ["true"], seconds=20), b"", 60)[0] == 0)
             except OSError:
                 self._ok = False
@@ -167,10 +167,13 @@ class Workspace:
         log("Installing tools in the workspace…")
         conf = base64.b64encode(WSL_CONF.encode()).decode()
         code, out = self._guest(
-            "set -e; export DEBIAN_FRONTEND=noninteractive; apt-get update -q; "
-            "apt-get install -y -q bubblewrap git nodejs npm python3-venv build-essential; "
+            "set -e; export DEBIAN_FRONTEND=noninteractive; apt-get update -q -o DPkg::Lock::Timeout=600; "
+            "apt-get install -y -q -o DPkg::Lock::Timeout=600 bubblewrap git nodejs npm python3-venv build-essential; "
             "id studio >/dev/null 2>&1 || useradd --create-home --shell /usr/sbin/nologin studio; "
-            f"mkdir -p /srv/studio; chmod 711 /srv/studio; echo {conf} | base64 -d > /etc/wsl.conf", timeout=1800)
+            # A limited disk for all projects. Built under another name first, so a broken one is never used.
+            "mkdir -p /srv/studio; test -f /var/lib/studio.img || { rm -f /var/lib/studio.new; truncate -s 40G /var/lib/studio.new; "
+            "mkfs.ext4 -q -F /var/lib/studio.new; mv /var/lib/studio.new /var/lib/studio.img; }; "
+            f"echo {conf} | base64 -d > /etc/wsl.conf", timeout=1800)
         if code:
             raise SealUnavailable(f"Installing tools failed: {out.strip()[-300:]}")
         _wsl("--terminate", DISTRO)  # wsl.conf takes effect on the next start

@@ -114,3 +114,27 @@ test("family members and the round device can't use Studio, but members keep the
   assert.equal((await o.call("GET", "/api/studio/decisions", undefined, o.dev)).status, 403);
   assert.equal((await o.call("POST", "/api/memory", { texts: ["x"] }, o.dev)).status, 403);
 });
+
+test("restarting the PC app clears only Studio's cards, and they never crowd out Odie's", async () => {
+  const { a, call } = await setup();
+  await a.propose({ kind: "send", draft_id: "d", summary: "Send it" });
+  const card = (i) => call("POST", "/api/studio/approvals", { id: i.toString(16).padStart(16, "0"), title: "t", details: "d" });
+  for (let i = 0; i < 10; i++) assert.equal((await card(i)).status, 200);
+  assert.equal((await card(10)).status, 409);
+  await call("POST", "/api/approvals/" + "0".repeat(16), { approve: true });
+  await call("DELETE", "/api/studio/approvals");
+  assert.deepEqual((await call("GET", "/api/approvals")).body.map((x) => x.kind), ["send"]);
+  assert.deepEqual((await call("GET", "/api/studio/decisions")).body, []);
+});
+
+test("one fact replaces a near copy, and long or multi-line memories survive the Drive file", async () => {
+  const { a, call } = await setup();
+  await call("POST", "/api/memory", { texts: ["Kat likes mystery novels"] });
+  await call("POST", "/api/memory", { texts: ["Kat likes mystery novels"] });
+  await call("POST", "/api/memory", { texts: ["first\n  second " + "word ".repeat(300)] });
+  const { items } = (await call("GET", "/api/memory")).body;
+  assert.equal(items.length, 2);
+  const { renderMemoryFile, parseMemoryFile, diffMemories } = await import("../src/odie.js");
+  assert.deepEqual(diffMemories(items, parseMemoryFile(renderMemoryFile("fact", items))), { add: [], remove: [] });
+  assert.ok(a);
+});

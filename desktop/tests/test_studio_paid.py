@@ -146,3 +146,45 @@ def test_saving_studio_prices_leaves_odies_own_alone(paid):
     before = paid.vault.setting("claude")
     assert paid.vault.set_options({"studio": {"claude": {"model": "claude-sonnet-5-6", "in": "2", "out": "10"}}})["ok"]
     assert paid.vault.setting("claude") == before and paid.vault.studio_setting("claude")["model"] == "claude-sonnet-5-6"
+
+
+def test_monthly_budget_holds_when_cards_are_approved_together(paid):
+    one = ceiling(4, 20, SYSTEM + "x", STUDIO_TOKENS)
+    a = paid.account
+    a.cap = one * 1.5
+    real = a.call
+
+    def counting(method, path, body=None):
+        r = real(method, path, body)
+        if path == "/api/studio/spend":
+            a.spent += body["cost_usd"]
+        time.sleep(0.02)
+        return r
+    a.call = counting
+    vault_mod.CALLS["claude"] = lambda *x: (paid.sent.append(x) or "a", 0, STUDIO_TOKENS)  # each costs nearly the most
+    js = [paid.ask("x") for _ in range(4)]
+    [paid.jobs.decide(j.id, True) for j in js]
+    [wait(j) for j in js]
+    assert len(paid.sent) == 1 and a.spent <= a.cap
+
+
+def test_spend_reaches_the_budget_even_after_a_timeout_or_a_lost_report(paid, monkeypatch):
+    most = ceiling(4, 20, SYSTEM + "x", STUDIO_TOKENS)
+
+    def cut(*a):
+        paid.account.up = False  # the connection drops midway, for the Worker too
+        raise TimeoutError
+    monkeypatch.setitem(vault_mod.CALLS, "claude", cut)
+    j = paid.ask("x")
+    paid.jobs.decide(j.id, True)
+    wait(j)
+    assert paid.account.reported == []
+    paid.account.up = True
+    paid.ask("y")
+    assert sum(b["cost_usd"] for _, b in paid.account.reported) == pytest.approx(most, abs=1e-5)
+
+
+def test_title_never_shows_less_than_the_most(paid):
+    paid.vault.set_options({"studio": {"claude": {"in": 0.1, "out": 1.5}}})
+    j = paid.ask("x")
+    assert "$0.02" in j.title  # 0.0121 rounded up

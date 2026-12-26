@@ -4,11 +4,13 @@ OdieStudio Linux workspace and started there as root; the command itself runs as
 It sees a read-only system, an empty /tmp and its own project as /work. No network unless --net."""
 import argparse
 import base64
+import fcntl
 import json
 import os
 import pwd
 import re
 import shutil
+import subprocess
 import sys
 
 USER = "studio"
@@ -23,7 +25,16 @@ if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", o.project):
     sys.exit("bad project id")
 
 # The ODIE_* variables are for the tests. The Windows side can't set them: WSL doesn't pass its environment on.
-folder = os.path.join(os.environ.get("ODIE_SEAL_ROOT", "/srv/studio"), o.project)
+root = os.environ.get("ODIE_SEAL_ROOT")
+if not root:
+    # All projects share one 40 GB disk image, so no repo can fill the Windows drive.
+    root = "/srv/studio"
+    with open("/run/studio-seal.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not os.path.ismount(root):
+            subprocess.run(["mount", "-o", "loop,nosuid,nodev", "/var/lib/studio.img", root], check=True)
+            os.chmod(root, 0o711)
+folder = os.path.join(root, o.project)
 if o.delete:
     if os.path.lexists(folder):
         shutil.rmtree(folder)

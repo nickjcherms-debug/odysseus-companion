@@ -116,7 +116,10 @@ def world(tmp_path_factory):
     wsl.write_text(WSL % (sys.executable, str(projects)))
     wsl.chmod(0o755)
     os.environ["PATH"] = f"{tmp}:{os.environ['PATH']}"
+    from odie_desktop.studio import installer
+    installer.TRIAL_WAIT = 3
     server = Server(tmp)
+    server.wait_running = lambda: True
     server.start()
     server.sign_in()
     account = Worker()
@@ -184,13 +187,71 @@ def test_connector_repo(world, monkeypatch):
     assert "dice" not in servers(world) and world.installer.installed() == []
 
 
-def test_connector_that_does_not_start_leaves_nothing(world, monkeypatch):
-    offer(monkeypatch, {"server.js": "process.exit(1)", "package.json": json.dumps(
+@pytest.mark.parametrize("code", ["process.exit(1)", "setInterval(() => {}, 1000)"])
+def test_connector_that_does_not_answer_is_never_offered(world, monkeypatch, code):
+    offer(monkeypatch, {"server.js": code, "package.json": json.dumps(
         {"bin": {"bad": "server.js"}, "dependencies": {"@modelcontextprotocol/sdk": "1"}})}, "bad")
+    trial = world.installer.read("x")
+    world.jobs.decide(trial.id, True)
+    assert wait(trial, 60).state == "failed" and "didn't answer" in trial.result["error"]
+    assert "bad" not in servers(world) and world.installer._load() == []
+
+
+def test_connector_that_hangs_during_install_is_taken_out_again(world, monkeypatch):
+    # Answers during the trial, then never again.
+    code = "const f=require('fs');if(f.existsSync('tried'))setInterval(()=>{},1000);else{f.writeFileSync('tried','');" + MCP_SERVER + "}"
+    offer(monkeypatch, {"server.js": code, "package.json": json.dumps(
+        {"bin": {"hang": "server.js"}, "dependencies": {"@modelcontextprotocol/sdk": "1"}})}, "hang")
     card = approve(world, world.installer.read("x"))
     world.jobs.decide(card.id, True)
-    assert wait(card, 150).state == "failed", card.result
-    assert "bad" not in servers(world) and world.installer._load() == []
+    assert wait(card, 200).state == "failed", card.result
+    assert "hang" not in servers(world) and world.installer._load() == []
+
+
+def test_skill_keeps_its_files_in_the_seal(world, monkeypatch):
+    skill = '---\nname: guide\ndescription: "Helps"\n---\n\n## Procedure\n1. Read references/guide.md\n'
+    offer(monkeypatch, {"SKILL.md": skill, "references/guide.md": "the steps", "run.sh": "echo ran"}, "guide")
+    card = world.installer.read("x")
+    assert "references/guide.md" in card.details and "run.sh" in card.details and skill in card.details
+    approve(world, card)
+    r = world.installer.installed()[0]
+    md = world.ody.call("GET", f"/api/skills/{r['ody_id']}/markdown")["markdown"]
+    assert "Read references/guide.md" in md and r["project"] in md and "status: published" in md
+    assert world.run(r["project"], "cat references/guide.md; sh run.sh", False)["output"] == "the stepsran\n"
+    on_disk = [p.name for p in (world.app.server.tmp / "data").rglob("*")]
+    assert "run.sh" not in on_disk and "guide.md" not in on_disk
+    world.installer.remove(r["project"])
+
+
+@pytest.mark.parametrize("step", ["POST /markdown", "PUT "])
+def test_odysseus_stopping_mid_install_is_cleaned_up_later(world, monkeypatch, step):
+    verb, end = step.split(" ")
+    offer(monkeypatch, {"cli.js": "1", "package.json": '{"bin":{"roll":"cli.js"}}'}, "roll")
+    card = approve(world, world.installer.read("x"))
+    real = world.ody.call
+
+    def dies(method, path, *a, **k):
+        if (method == verb and path.endswith(end)) or method == "DELETE" or (method == "GET" and "/api/skills" in path):
+            raise RuntimeError("Odysseus isn't answering.")
+        return real(method, path, *a, **k)
+    monkeypatch.setattr(world.ody, "call", dies)
+    world.jobs.decide(card.id, True)
+    assert wait(card, 60).state == "failed" and world.installer.installed() == []
+    monkeypatch.setattr(world.ody, "call", real)
+    assert any(x["name"].startswith("roll") for x in real("GET", "/api/skills")["skills"])
+    world.installer.sweep()
+    assert not any(x["name"].startswith("roll") for x in real("GET", "/api/skills")["skills"])
+    assert world.installer._load() == []
+
+
+def test_sweep_leaves_a_trial_that_is_still_waiting(world, monkeypatch):
+    offer(monkeypatch, {"cli.js": "1", "package.json": '{"bin":{"roll":"cli.js"}}'}, "roll")
+    card = approve(world, world.installer.read("x"))
+    world.installer.sweep()
+    assert len(world.installer._load()) == 1
+    world.jobs.decide(card.id, False)
+    time.sleep(1.5)
+    assert world.installer._load() == []
 
 
 def test_command_line_repo_with_edited_instructions(world, monkeypatch):
@@ -217,14 +278,20 @@ def test_command_line_repo_with_edited_instructions(world, monkeypatch):
     assert r["ody_id"] not in [x["name"] for x in world.ody.call("GET", "/api/skills")["skills"]]
 
 
-def test_signed_out_install_is_undone(world, monkeypatch):
+def test_signed_out_install_is_undone_and_can_be_retried(world, monkeypatch):
     offer(monkeypatch, {"cli.js": "1", "package.json": '{"bin":{"roll":"cli.js"}}'}, "roll")
     card = approve(world, world.installer.read("x"))
     cookie, world.app.server.cookie = world.app.server.cookie, "odysseus_session=gone"
     world.jobs.decide(card.id, True)
     wait(card, 60)
     world.app.server.cookie = cookie
-    assert "Sign in to Odysseus" in card.result["error"] and world.installer._load() == []
+    assert "Sign in to Odysseus" in card.result["error"] and world.installer.installed() == []
+    card = approve(world, world.installer.read("x"))  # reading again also clears up the failed try
+    approve(world, card)
+    r, = world.installer.installed()
+    time.sleep(2)
+    assert [x["project"] for x in world.installer._load()] == [r["project"]]
+    world.installer.remove(r["project"])
 
 
 def test_memory_moves_over(world):

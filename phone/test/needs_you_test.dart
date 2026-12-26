@@ -29,10 +29,10 @@ void main() {
     late http.Request seen;
     final cloud = OdieCloud(client: MockClient((r) async {
       seen = r;
-      return http.Response(jsonEncode({'ok': true, 'message': 'Approved. Your PC takes it from here.'}), 200);
+      return http.Response(jsonEncode({'ok': true, 'message': 'Approved. Sent to your PC.'}), 200);
     }));
     await cloud.load();
-    expect(await cloud.decide('a1', true), 'Approved. Your PC takes it from here.');
+    expect(await cloud.decide('a1', true), 'Approved. Sent to your PC.');
     expect(seen.url.path, '/api/approvals/a1');
     expect(jsonDecode(seen.body), {'approve': true});
   });

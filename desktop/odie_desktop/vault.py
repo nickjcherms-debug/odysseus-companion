@@ -217,6 +217,14 @@ class Vault:
             return f"This could go over your monthly {p} cap."
         return ""
 
+    def studio_owed(self, change: float = 0.0) -> float:
+        """What Studio spent that Odie's monthly budget hasn't counted yet. Kept on disk until it has."""
+        owed = max(0.0, self.data.get("studio_owed", 0.0) + change)
+        if change:
+            self.data["studio_owed"] = owed
+            self._save()
+        return owed
+
     def ask_once(self, p: str, system: str, text: str, limit_usd: float) -> tuple:
         """One paid request the owner approved, never retried. Returns (answer, cost in US$)."""
         o = self.studio_setting(p)
@@ -228,6 +236,7 @@ class Vault:
             if problem:
                 raise NoAnswer(problem)
             self._record(p, most)  # held back first, so jobs running side by side can't pass the cap together
+            self.studio_owed(most)
         cost = most  # if the connection breaks midway, count the most it could have cost
         try:
             answer, tin, tout = CALLS[p](self.data["keys"][p], o["model"], system, [{"role": "user", "content": text}], STUDIO_TOKENS)
@@ -238,6 +247,7 @@ class Vault:
         finally:
             with self._spend_lock:
                 self._record(p, cost - most)
+                self.studio_owed(cost - most)
         return answer.strip(), cost
 
     def ask(self, system: str, messages: list, ask_local: Optional[Callable[[], str]], voice: bool = False):

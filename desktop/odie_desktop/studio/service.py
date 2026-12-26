@@ -54,7 +54,7 @@ class Studio:
 
         def rest():
             self._status = self.workspace.status()
-            if self._status["ready"]:
+            if self._status["ready"] and self.app.server.wait_running():
                 self.installer.sweep()
         threading.Thread(target=self._quietly, args=(rest,), daemon=True).start()
 

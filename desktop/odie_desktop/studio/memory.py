@@ -44,14 +44,21 @@ class SharedMemory:
     def forget(self, mem_id: str) -> None:
         self._call("DELETE", "/api/memory/" + urllib.parse.quote(mem_id, safe=""))
 
+    @staticmethod
+    def _in_odysseus(ody: OdyApi) -> list[str]:
+        texts = [" ".join(str(m.get("text") or "").split()) for m in ody.call("GET", "/api/memory")["memory"]]
+        return list(dict.fromkeys(t for t in texts if t))
+
     def copy_from_odysseus(self, ody: OdyApi, jobs: Jobs) -> Job:
         """A card listing what Odysseus remembers. Approving copies it, then switches Odysseus's own memory off."""
-        texts = [str(m.get("text") or "").strip() for m in ody.call("GET", "/api/memory")["memory"]]
-        texts = list(dict.fromkeys(t for t in texts if t))
+        listed = texts = self._in_odysseus(ody)
         long = [t for t in texts if len(t) > 2000]
         texts = [t for t in texts if len(t) <= 2000]
 
         def run(_job):
+            if self._in_odysseus(ody) != listed:
+                self.copy_from_odysseus(ody, jobs)
+                return {"message": "Odysseus's memories changed while this waited. Check the new card."}
             have = {m["text"] for m in self._call("GET", "/api/memory")["items"]}
             new = [t for t in texts if t not in have]
             for i in range(0, len(new), 100):

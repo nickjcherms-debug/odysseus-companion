@@ -320,3 +320,10 @@ def test_worker_unreachable_means_no_paid_call(): ...
 - Internet for a connector is a choice on the page when adding it.
 - The shared-memory instructions are added to Odysseus when memory is copied, instead of being a separate file to import.
 - The parts are put together in `studio/service.py`.
+
+From the independent review:
+
+- Skills no longer go through Odysseus's own importer, which would have written their files outside the seal. Odysseus gets `SKILL.md`; the other files stay in the workspace.
+- Paid jobs run one at a time, and spend is reported to the monthly budget even after a timeout or a lost connection.
+- A connector must answer `tools/list` in its trial before it can be installed. Failed installs are recorded and cleaned up later if Odysseus can't be reached.
+- All projects share one 40 GB disk image, so a repo can't fill the Windows drive.

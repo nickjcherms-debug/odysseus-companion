@@ -19,7 +19,6 @@ CODELOAD = "https://codeload.github.com"
 MAX_DOWNLOAD = 200 << 20
 MAX_UNPACKED = 500 << 20
 MAX_FILES = 50_000
-SCRIPTS = (".py", ".sh", ".js", ".mjs", ".ts", ".rb", ".pl")
 
 
 class RepoError(Exception):
@@ -50,7 +49,7 @@ class Proposal:
     setup: list = field(default_factory=list)    # shell lines, run sealed with internet
     command: list = field(default_factory=list)  # how to start it, inside its project folder
     skill_md: str = ""
-    has_scripts: bool = False
+    files: list = field(default_factory=list)    # what a skill brings besides its instructions
 
 
 def _get(url: str, limit: int, missing: str = "") -> bytes:
@@ -174,6 +173,9 @@ def _node(text: str) -> tuple[list, list, bool]:
         return [], [], False
     b = p.get("bin")
     target = b if isinstance(b, str) else next((v for v in _obj(b).values() if isinstance(v, str)), "")
+    # This path ends up in instructions a model follows, so it has to be a plain path inside the repo.
+    if not re.fullmatch(r"(\./)?[A-Za-z0-9_@][A-Za-z0-9._@/-]*", target) or ".." in target.split("/"):
+        target = ""
     setup = ["npm install --no-audit --no-fund"] + (["npm run build"] if "build" in _obj(p.get("scripts")) else [])
     return setup, ["node", target] if target else [], "@modelcontextprotocol/sdk" in _obj(p.get("dependencies"))
 
@@ -205,7 +207,7 @@ def inspect(src: Source, tar: bytes) -> Proposal:
         p.kind, p.skill_md = "skill", texts["SKILL.md"]
         about = re.search(r"^description:\s*(.+)$", p.skill_md, re.M)
         p.summary = _one_line(about[1].strip("\"'")) if about else p.summary
-        p.has_scripts = any(f.endswith(SCRIPTS) for f in files)
+        p.files = sorted(f for f in files if f != "SKILL.md" and not re.match(r"(license|readme)[^/]*$", f, re.I))
         return p
     found = sorted(posixpath.dirname(f) for f in texts if f.endswith("/SKILL.md"))
     if found:

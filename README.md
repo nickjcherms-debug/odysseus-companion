@@ -24,7 +24,8 @@ The desktop app's **Studio** page turns public GitHub repos into skills and conn
 
 **What keeps you safe**
 - Repo code runs only in the workspace, sealed again for every run. It can't see Windows files, other projects, or any key.
-  If the seal can't be set up, nothing runs.
+  If the seal can't be set up, nothing runs. All projects together can use at most 40 GB.
+- A skill's instructions go to Odysseus only after you've seen all of them. Any other files it brings stay in the workspace.
 - No internet unless you allow it. Allowing it also lets the code reach other devices on your home network.
 - Paid AI is asked only after you approve a card showing the full request and the most it can cost.
 

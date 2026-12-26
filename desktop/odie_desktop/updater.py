@@ -112,7 +112,7 @@ def health_checks(port: int) -> list[dict]:
 
 # What Studio calls. Signed out, Odysseus answers 401 for any /api/ address, real or not, so asking the
 # running server can't tell. Asking its code can.
-STUDIO_ROUTES = ("/api/mcp/servers", "/api/mcp/servers/{server_id}", "/api/skills", "/api/skills/import-from-url",
+STUDIO_ROUTES = ("/api/mcp/servers", "/api/mcp/servers/{server_id}", "/api/skills",
                  "/api/skills/add", "/api/skills/{skill_id}", "/api/skills/{skill_id}/markdown", "/api/memory",
                  "/api/prefs/{key}")
 ROUTE_CHECK = """

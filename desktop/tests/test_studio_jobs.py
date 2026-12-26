@@ -66,7 +66,7 @@ def test_phone_and_pc_together_run_it_once(monkeypatch):
     jobs.mirror(acct)
     j = jobs.propose("trial", "t", "d", lambda job: runs.append(1))
     time.sleep(0.1)
-    assert acct.calls[0] == ("POST", "/api/studio/approvals", {"id": j.id, "title": "t", "details": "d"})
+    assert ("POST", "/api/studio/approvals", {"id": j.id, "title": "t", "details": "d"}) in acct.calls
     acct.decisions = [{"id": j.id, "approve": True}, {"id": j.id, "approve": True}]
     jobs.decide(j.id, True)
     jobs.poll_once()
@@ -95,7 +95,7 @@ def test_a_card_too_long_for_the_phone_stays_on_the_pc():
     jobs.mirror(acct)
     j = jobs.propose("paid", "t", "x" * 20_001, lambda job: {})
     time.sleep(0.05)
-    assert acct.calls == [] and j.public()["pc_only"]
+    assert not any(m == "POST" for m, *_ in acct.calls) and j.public()["pc_only"]
 
 
 def test_only_editable_waiting_cards_can_be_edited():
@@ -105,3 +105,27 @@ def test_only_editable_waiting_cards_can_be_edited():
     assert jobs.edit(a.id, "new") and not jobs.edit(b.id, "new")
     jobs.decide(a.id, True)
     assert wait(a).result == {"text": "new"} and not jobs.edit(a.id, "late")
+
+
+def test_expired_and_leftover_cards_leave_the_phone(monkeypatch):
+    monkeypatch.setattr(Jobs, "_poll", lambda self: None)
+    jobs, acct = Jobs(), Account()
+    jobs.mirror(acct)
+    time.sleep(0.05)
+    assert acct.calls == [("DELETE", "/api/studio/approvals", None)]  # cards from before a restart
+    j = jobs.propose("trial", "t", "d", lambda job: {})
+    j.created -= jobs_mod.EXPIRES + 1
+    jobs.waiting()
+    time.sleep(0.05)
+    assert ("DELETE", "/api/studio/approvals/" + j.id, None) in acct.calls
+
+
+def test_phone_gets_the_instructions_too_and_length_is_counted_its_way():
+    jobs, acct = Jobs(), Account()
+    jobs.mirror(acct)
+    jobs.propose("install", "t", "d", lambda job: {}, edit="Do X")
+    time.sleep(0.05)
+    sent = next(b for m, p, b in acct.calls if m == "POST")
+    assert sent["details"].endswith("Do X")
+    j = jobs.propose("paid", "t", "\U0001F600" * 15_000, lambda job: {})  # 30,000 characters to JavaScript
+    assert j.public()["pc_only"]

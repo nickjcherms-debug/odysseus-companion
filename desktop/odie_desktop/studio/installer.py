@@ -20,10 +20,14 @@ HELLO = "".join(json.dumps(m) + "\n" for m in (
     {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).encode()
 
 
+TRIAL_WAIT = 20  # seconds a connector gets to say what it can do
+
+
 class Installer:
     def __init__(self, workspace: Workspace, jobs: Jobs, ody: OdyApi, records: Path):
         self.workspace, self.jobs, self.ody, self.file = workspace, jobs, ody, records
         self._lock = threading.Lock()
+        self._live: set[str] = set()  # projects a card or a running job still needs
 
     # ---- what's installed ------------------------------------------------------------------------
     def _load(self) -> list[dict]:
@@ -43,14 +47,33 @@ class Installer:
         return [r for r in self._load() if r["kind"] != "trial"]
 
     def sweep(self):
-        """Deletes trials left behind when the app closed before the owner decided."""
+        """Clears up what an earlier trial or install left behind, wherever it got stuck."""
         for r in self._load():
-            if r["kind"] == "trial":
-                self._discard(r["project"])
+            if r["kind"] == "trial" and r["project"] not in self._live:
+                self._undo(r["project"])
 
-    def _discard(self, project: str):
-        self.workspace.delete(project)
-        self._change(drop=project)
+    def _undo(self, project: str):
+        """Takes a project out of Odysseus and the workspace. What can't be reached now stays on record for the next sweep."""
+        self._live.discard(project)
+        r = next((r for r in self._load() if r["project"] == project), {})
+        done = True
+        steps = [lambda: self._forget(project, r.get("ody_id"))] if r.get("installing") else []
+        for step in [*steps, lambda: self.workspace.delete(project)]:
+            try:
+                step()
+            except Exception:  # noqa: BLE001 - the original problem is what the owner needs to see
+                done = False
+        if done:
+            self._change(drop=project)
+
+    def _forget(self, project: str, skill: str | None):
+        """Removes whatever carries this project's id from Odysseus, even if Odysseus never said what it was called."""
+        for s in self.ody.call("GET", "/api/mcp/servers"):
+            if project in s["args"]:
+                self.ody.call("DELETE", f"/api/mcp/servers/{s['id']}", missing_ok=True)
+        for s in self.ody.call("GET", "/api/skills")["skills"]:
+            if s["name"] == skill or project in (s.get("tags") or []):
+                self.ody.call("DELETE", f"/api/skills/{s['name']}", missing_ok=True)
 
     # ---- adding ------------------------------------------------------------------------------------
     def read(self, url: str, internet: bool = False) -> Job:
@@ -65,8 +88,9 @@ class Installer:
         project = f"{p.name[:40].strip('-')}-{src.sha[:7]}-{secrets.token_hex(2)}"
         about = (f"{p.name}: {KINDS[p.kind]}\n{p.summary or 'The repo has no description.'}\n\n"
                  f"From: {src.url}\nLicense: {src.license or 'none found, so you may not have permission to use this'}\n")
-        if p.kind == "skill" and not p.has_scripts:
-            return self._offer(p, project, about, False, "")
+        threading.Thread(target=self.sweep, daemon=True).start()
+        if p.kind == "skill":  # nothing to try: its instructions and files are what there is to check
+            return self._offer(p, project, tar, about, False, "")
         steps = "\n".join("  " + s for s in p.setup) or "  nothing"
         trial = (f"{about}\nTrying it runs its code sealed off: it can't see your files or keys.\n"
                  f"Setup it will run:\n{steps}\n"
@@ -79,41 +103,69 @@ class Installer:
         return r
 
     def _try(self, p, project, tar, about, internet) -> dict:
-        self._change(add={"project": project, "kind": "trial", "source": ""})
+        self._begin(project)
         try:
-            self._need(self.workspace.run(project, ["tar", "-xf", "-", "-C", "/work"], stdin=tar), "Unpacking")
+            self._unpack(project, tar)
             out = ""
             if p.setup:
                 self._need(self.workspace.run(project, ["sh", "-c", " && ".join(p.setup)], net=True, seconds=900), "Setup")
             if p.kind == "mcp":
-                out = self.workspace.run(project, p.command, net=internet, seconds=20, stdin=HELLO).out
+                out = self._hello(project, p.command, internet)
             elif p.kind == "wrap":
-                out = self.workspace.run(project, [*p.command, "--help"], seconds=60).out
-            job = self._offer(p, project, about, internet, out)
+                r = self.workspace.run(project, [*p.command, "--help"], seconds=60)
+                if r.code in (126, 127):
+                    self._need(r, "Starting it")
+                out = r.out + (f"\n(it ended with code {r.code})" if r.code else "")
+            job = self._offer(p, project, tar, about, internet, out)
         except Exception:
-            self._discard(project)
+            self._undo(project)
             raise
         return {"message": "It ran. Check the result, then approve or decline installing it.", "next": job.id}
 
-    def _offer(self, p, project, about, internet, out) -> Job:
+    def _begin(self, project):
+        self._live.add(project)
+        self._change(add={"project": project, "kind": "trial", "source": ""})
+
+    def _unpack(self, project, tar):
+        self._need(self.workspace.run(project, ["tar", "-xf", "-", "-C", "/work"], stdin=tar), "Unpacking")
+
+    def _hello(self, project, command, internet) -> str:
+        """Asks a connector for its tools. One that doesn't answer here wouldn't answer Odysseus either."""
+        # The pause keeps its input open: many servers quit as soon as that closes, before answering.
+        talk = ["sh", "-c", f'(cat; sleep {TRIAL_WAIT}) | timeout {TRIAL_WAIT + 5} "$@"', "sh", *command]
+        r = self.workspace.run(project, talk, net=internet, seconds=TRIAL_WAIT + 15, stdin=HELLO)
+        for line in r.out.splitlines():
+            try:
+                tools = json.loads(line)["result"]["tools"]
+                return "Its tools:\n" + "\n".join(f"- {t['name']}: {' '.join(str(t.get('description') or '').split())[:300]}" for t in tools)
+            except (ValueError, KeyError, TypeError):
+                continue
+        raise RuntimeError("The connector started but didn't answer, so it can't be installed."
+                           + ("" if internet else " If it needs the internet, add it again with internet allowed.")
+                           + f"\n\n{r.out[-3000:]}")
+
+    def _offer(self, p, project, tar, about, internet, out) -> Job:
         text = about
         if p.kind == "mcp":
             text += (f"\nWhile it's installed it can use the internet. {NET} That lasts until you remove it.\n" if internet
                      else "\nIt gets no internet. If it needs it, remove it and add it again with internet allowed.\n")
         elif p.kind == "skill":
-            text += f"\nThe instructions Odysseus would follow:\n\n{p.skill_md[:15_000]}\n"
-            if len(p.skill_md) > 15_000:
-                text += "\n(cut here; the link above has the rest)\n"
+            if p.files:
+                text += ("\nIt also brings these files. They stay in the sealed workspace; Odysseus can read and run them "
+                         "there. Open the link above to check them:\n" + "\n".join("- " + f for f in p.files) + "\n")
+            text += f"\nThe instructions Odysseus would follow:\n\n{p.skill_md}\n"
         if out:
             text += f"\nWhat it printed when tried:\n\n{out[-4000:]}\n"
         return self.jobs.propose(
-            "install", f"Install {p.name}", text, lambda j: self._install(p, project, internet, j.edit),
+            "install", f"Install {p.name}", text, lambda j: self._install(p, project, tar, internet, j.edit),
             edit=repos.draft_skill(p, project) if p.kind == "wrap" else None,
-            cancel=(lambda: self._discard(project)) if p.kind != "skill" or p.has_scripts else None)
+            cancel=(lambda: self._undo(project)) if p.kind != "skill" else None)
 
-    def _install(self, p, project, internet, edited) -> dict:
-        has_folder = p.kind != "skill" or p.has_scripts
-        ody_id = ""
+    def _install(self, p, project, tar, internet, edited) -> dict:
+        has_folder = p.kind != "skill" or bool(p.files)
+        if p.kind == "skill":
+            self._begin(project)
+        self._change(drop=project, add={"project": project, "kind": "trial", "source": "", "installing": True})
         try:
             if p.kind == "mcp":
                 args = seal_args(project, p.command, net=internet, seconds=0)
@@ -122,28 +174,26 @@ class Installer:
                 ody_id = r["id"]
                 if not r.get("connected"):
                     raise RuntimeError(f"Odysseus couldn't connect to it: {r.get('error') or r.get('status')}")
-            elif p.kind == "skill":
-                ody_id = self.ody.call("POST", "/api/skills/import-from-url", {"url": p.source.url}, wait=120)["skill"]["name"]
-                if p.has_scripts:
-                    md = self.ody.call("GET", f"/api/skills/{ody_id}/markdown")["markdown"]
-                    md += (f"\n\n## Running its scripts\nRun this skill's scripts only with the tool `studio_run`, "
-                           f"project `{project}`. Its files are in the current folder there.\n")
-                    self.ody.call("POST", f"/api/skills/{ody_id}/markdown", {"markdown": md})
-                self.ody.call("PUT", f"/api/skills/{ody_id}", {"status": "published"})
             else:
+                # Only the instructions go to Odysseus. Every other file stays in the seal.
+                text = edited if p.kind == "wrap" else p.skill_md
+                if p.files:
+                    self._unpack(project, tar)
+                    text += (f"\n\n## Its files\nThis skill's files are in the Studio project `{project}`. Read and run them only "
+                             f"with the tool `studio_run`, for example with the command `ls`.\n")
+                # The tag finds it again if Odysseus stops before telling us its name; after that the name does.
                 ody_id = self.ody.call("POST", "/api/skills/add", {
-                    "name": p.name, "description": p.summary or f"Use {p.name}", "status": "published"})["skill"]["name"]
-                self.ody.call("POST", f"/api/skills/{ody_id}/markdown", {"markdown": edited})
+                    "name": p.name, "description": p.summary or f"Use {p.name}", "tags": [project], "status": "draft"})["skill"]["name"]
+                self._change(drop=project, add={"project": project, "kind": "trial", "source": "", "installing": True, "ody_id": ody_id})
+                self.ody.call("POST", f"/api/skills/{ody_id}/markdown", {"markdown": text})
+                self.ody.call("PUT", f"/api/skills/{ody_id}", {"status": "published", "tags": [project]})
             old = [r for r in self.installed() if self._same_place(r["source"], p.source)]
             self._change(drop=project, add={
                 "project": project, "kind": p.kind, "name": p.name, "source": p.source.url, "sha": p.source.sha,
                 "internet": internet, "ody_id": ody_id, "folder": has_folder})
+            self._live.discard(project)
         except Exception:
-            # Leave nothing half-installed. If Odysseus is down there's nothing in it to undo.
-            if ody_id:
-                self._ody_delete(p.kind, ody_id)
-            if has_folder:
-                self._discard(project)
+            self._undo(project)
             raise
         for r in old:  # the older version goes only after this one works
             self.remove(r["project"])

@@ -166,6 +166,9 @@ class ServerManager:
             "log": str(self.log_path),
         }
 
+    def wait_running(self) -> bool:
+        return wait_healthy(self.cfg.port, 300)
+
     def start(self, wait: float = 120) -> bool:
         self.last_error = ""
         if is_healthy(self.cfg.port):

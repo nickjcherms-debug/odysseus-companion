@@ -68,3 +68,24 @@ def test_a_failed_copy_leaves_odysseus_memory_on_and_a_retry_finishes():
     j = m.copy_from_odysseus(ody, jobs)
     jobs.decide(j.id, True)
     assert wait(j).state == "done" and len(w.saved) == len(set(w.saved)) == 150
+
+
+def test_a_memory_added_while_the_card_waits_brings_up_a_new_card():
+    w, ody, jobs = Worker(), Ody(["one"]), Jobs()
+    j = SharedMemory(w).copy_from_odysseus(ody, jobs)
+    ody.texts.append("two")
+    jobs.decide(j.id, True)
+    assert "changed" in wait(j).result["message"] and w.saved == [] and not any(m == "PUT" for m, *_ in ody.calls)
+    new, = jobs.waiting()
+    assert "- two" in new.details
+    jobs.decide(new.id, True)
+    assert wait(new).state == "done" and w.saved == ["one", "two"]
+
+
+def test_line_breaks_do_not_make_copies_twice():
+    w, ody, jobs = Worker(), Ody(["one\n  two"]), Jobs()
+    for _ in range(2):
+        j = SharedMemory(w).copy_from_odysseus(ody, jobs)
+        jobs.decide(j.id, True)
+        wait(j)
+    assert w.saved == ["one two"]

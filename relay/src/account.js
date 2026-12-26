@@ -19,7 +19,7 @@
 //   GET  /account/pc  (WebSocket, desktop app)            lets the Worker use Odysseus as the brain
 //   GET  /api/memory, DELETE /api/memory/<id>, POST /api/memory/sync
 //   POST /api/memory {texts}, POST /api/memory/search {query}   used by Odysseus on the owner's PC
-//   POST /api/studio/approvals, DELETE /api/studio/approvals/<id>, GET /api/studio/decisions,
+//   POST or DELETE /api/studio/approvals, DELETE /api/studio/approvals/<id>, GET /api/studio/decisions,
 //   POST /api/studio/spend   Odysseus Studio on the owner's PC: its cards in Needs you, and what it spent
 //   GET  /api/approvals, POST /api/approvals/<id> {approve}   the Needs you list: sending a draft or adding
 //        an event that Odie proposed happens only when the person taps Approve in an app
@@ -180,7 +180,9 @@ export class Account {
         const { texts } = await request.json();
         if (!Array.isArray(texts) || !texts.length || texts.length > 100
           || !texts.every((t) => typeof t === "string" && t.trim() && t.length <= 2000)) return json({ error: "Nothing to remember" }, 400);
-        for (const t of texts) await this.remember("fact", t.trim(), { sync: false });
+        // One fact replaces an older one that says nearly the same, as Odie's own do. A copied list is kept as written.
+        const clean = texts.map((t) => t.replace(/\s+/g, " ").trim());  // the Drive file has one line for each
+        for (const t of clean) await this.remember("fact", t, { sync: clean.length === 1 });
         await this.memoryChanged();
         return json({ added: texts.length });
       }
@@ -188,6 +190,11 @@ export class Account {
         const { query } = await request.json();
         if (typeof query !== "string" || !query.trim() || query.length > 2000) return json({ error: "Say what to look for" }, 400);
         return json({ items: (await this.recall(query.trim())).map(({ id, kind, text }) => ({ id, kind, text })) });
+      }
+      if (p === "/api/studio/approvals" && request.method === "DELETE") {  // the PC app started again: its old cards are dead
+        await this.store.put("approvals", (await this.approvals()).filter((a) => a.kind !== "studio"));
+        await this.store.delete("studio:decisions");
+        return json({ ok: true });
       }
       if (p === "/api/studio/approvals" && request.method === "POST") return await this.studioCard(await request.json());
       if (p.startsWith("/api/studio/approvals/") && request.method === "DELETE") {
@@ -795,6 +802,7 @@ export class Account {
   // A card from Odysseus Studio. The PC does the work; this only shows the card and passes the answer back.
   async studioCard({ id, title, details }) {
     const list = await this.approvals();
+    if (list.filter((a) => a.kind === "studio").length >= 10) return json({ error: "Too many cards" }, 409);  // leaves room for Odie's own
     if (!/^[0-9a-f]{16}$/.test(id) || list.some((a) => a.id === id) || typeof title !== "string" || !title.trim()
       || title.length > 200 || typeof details !== "string" || details.length > 20000) return json({ error: "Bad card" }, 400);
     await this.propose({ id, kind: "studio", summary: title, details });
@@ -809,7 +817,7 @@ export class Account {
     if (a.kind === "studio") {
       const done = (await this.store.get("studio:decisions")) || [];
       await this.store.put("studio:decisions", [...done, { id, approve }].slice(-50));
-      return json({ ok: true, message: approve ? "Approved. Your PC takes it from here." : "Cancelled" });
+      return json({ ok: true, message: approve ? "Approved. Sent to your PC." : "Cancelled" });
     }
     if (!approve) return json({ ok: true, message: "Cancelled" });
     try {

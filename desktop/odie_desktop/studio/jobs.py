@@ -24,8 +24,17 @@ class Job:
     edit: Optional[str] = None  # text the owner may change before approving
     cancel: Optional[Callable[[], None]] = field(default=None, repr=False)  # cleans up if it's declined or expires
 
+    @property
+    def phone_text(self) -> str:
+        """The phone can't edit the instructions, so it shows them as part of the card."""
+        return self.details + (f"\n\nInstructions Odysseus will follow:\n\n{self.edit}" if self.edit else "")
+
+    @property
+    def fits_phone(self) -> bool:
+        return len(self.phone_text.encode("utf-16-le")) // 2 <= PHONE_LIMIT  # the Worker counts as JavaScript does
+
     def public(self) -> dict:
-        return {**{k: v for k, v in vars(self).items() if k != "cancel"}, "pc_only": len(self.details) > PHONE_LIMIT}
+        return {**{k: v for k, v in vars(self).items() if k != "cancel"}, "pc_only": not self.fits_phone}
 
 
 class Jobs:
@@ -63,6 +72,7 @@ class Jobs:
                 j.state = "expired"
                 self._actions.pop(j.id, None)
                 self._clean(j)
+                threading.Thread(target=self._phone, args=("DELETE", "/api/studio/approvals/" + j.id), daemon=True).start()
 
     def _clean(self, job: Job):
         if job.cancel:
@@ -119,6 +129,8 @@ class Jobs:
     # ---- the same cards on the phone ------------------------------------------------------------
     def mirror(self, account) -> None:
         self._account = account
+        # Cards end when this app closes, so any still on the phone are dead.
+        threading.Thread(target=self._phone, args=("DELETE", "/api/studio/approvals"), daemon=True).start()
 
     def _phone(self, method, path, body=None):
         if not self._account or not self._account.signed_in:
@@ -126,11 +138,11 @@ class Jobs:
         return self._account.call(method, path, body)
 
     def _mirror(self, job: Job):
-        if len(job.details) > PHONE_LIMIT or not self._account:
+        if not job.fits_phone or not self._account:
             return
 
         def send():
-            self._phone("POST", "/api/studio/approvals", {"id": job.id, "title": job.title, "details": job.details})
+            self._phone("POST", "/api/studio/approvals", {"id": job.id, "title": job.title, "details": job.phone_text})
             if job.state != "waiting":  # decided here while it was being sent
                 self._phone("DELETE", "/api/studio/approvals/" + job.id)
             self._poll()

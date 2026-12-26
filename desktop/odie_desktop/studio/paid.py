@@ -1,6 +1,8 @@
 """Asks before paid AI: a card shows the AI, the most it can cost and every word that would be sent."""
 from __future__ import annotations
 
+import math
+import threading
 import time
 
 from ..vault import PROVIDERS, STUDIO_BYTES, STUDIO_TOKENS, Vault, ceiling
@@ -17,10 +19,21 @@ class PaidError(Exception):
 class PaidAI:
     def __init__(self, account, jobs: Jobs):
         self.account, self.jobs = account, jobs
+        self._one = threading.Lock()  # one paid job at a time, so each sees what the last one spent
 
     @property
     def vault(self) -> Vault:
         return self.account.vault
+
+    def _report(self) -> bool:
+        """Tells Odie's budget what was spent, however the request ended. True once nothing is left to tell."""
+        owed = self.vault.studio_owed()
+        while owed >= 1e-6:
+            part = min(owed, 20.0)
+            if self.account.call("POST", "/api/studio/spend", {"cost_usd": round(part, 6)})[0] != 200:
+                return False
+            owed = self.vault.studio_owed(-part)
+        return True
 
     def _check(self, provider: str, most: float) -> None:
         problem = self.vault.studio_problem(provider, most)
@@ -28,7 +41,7 @@ class PaidAI:
             raise PaidError(problem)
         # Odie's monthly cap and the phone's emergency stop live on the Worker. No answer means no spending.
         s1, settings = self.account.call("GET", "/api/settings") if self.account.signed_in else (0, None)
-        s2, usage = self.account.call("GET", "/api/usage") if s1 == 200 else (0, None)
+        s2, usage = self.account.call("GET", "/api/usage") if s1 == 200 and self._report() else (0, None)
         if s2 != 200:
             raise PaidError("Couldn't check your monthly budget with Odie, so nothing was sent. Check the Odie sign-in.")
         if settings.get("paused"):
@@ -51,11 +64,14 @@ class PaidAI:
         self._check(provider, most)
 
         def run(_job):
-            self._check(provider, most)  # things may have changed while the card waited
-            answer, cost = self.vault.ask_once(provider, SYSTEM, text, most)
-            self.account.call("POST", "/api/studio/spend", {"cost_usd": round(cost, 6)})
+            with self._one:
+                self._check(provider, most)  # things may have changed while the card waited
+                try:
+                    answer, cost = self.vault.ask_once(provider, SYSTEM, text, most)
+                finally:
+                    self._report()
             return {"answer": answer, "cost_usd": round(cost, 4)}
         return self.jobs.propose(
-            "paid", f"Ask {NAMES[provider]} for up to ${most:.2f}",
+            "paid", f"Ask {NAMES[provider]} for up to ${math.ceil(most * 100) / 100:.2f}",
             f"AI: {o['model']}\nMost it can cost: ${most:.4f}, at the prices saved on the Studio page\n"
             f"Approving covers this one request.\n\nEverything that would be sent:\n\n{SYSTEM}\n\n{text}", run)
