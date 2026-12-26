@@ -2,9 +2,7 @@
     python tests/webview2_escape.py"""
 import json
 import os
-import socket
 import sys
-import threading
 import time
 import traceback
 from pathlib import Path
@@ -15,15 +13,9 @@ import webview  # noqa: E402
 
 from odie_desktop import preview_guard  # noqa: E402
 from odie_desktop.app import BROWSER_ARGS, UI_DIR  # noqa: E402
-from test_ui import FRAMES, RTC  # noqa: E402
+from test_ui import FRAMES, trap  # noqa: E402
 
-hits, kept, result = [], [], ["it never finished"]
-udp, tcp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket()
-for s in (udp, tcp):
-    s.bind(("0.0.0.0", 0))
-tcp.listen(50)
-threading.Thread(target=lambda: [hits.append("udp") for _ in iter(lambda: udp.recvfrom(999), None)], daemon=True).start()
-threading.Thread(target=lambda: [(kept.append(c), hits.append("tcp")) for c in iter(tcp.accept, None)], daemon=True).start()
+result = ["it never finished"]
 
 
 class Api:
@@ -38,21 +30,15 @@ class Api:
         return {"ok": True, "data": preview_guard.GUARD}
 
 
-def aimed(html):
-    return (html.replace("RTC)", RTC + ")").replace("`RTC`", "`" + RTC + "`")
-            .replace("@U", str(udp.getsockname()[1])).replace("@T", str(tcp.getsockname()[1])))
-
-
 def check(w):
     try:
         w.events.loaded.wait(60)
         time.sleep(3)
         print("engine:", w.evaluate_js("navigator.userAgent"))
-        w.evaluate_js("(" + aimed("(RTC)(window)") + "); 1")
+        works, at_works = trap()
+        w.evaluate_js("(" + at_works("(RTC)(window)") + "); 1")
         time.sleep(4)
-        assert "tcp" in hits, f"the trap doesn't work: {hits}"
-        w.evaluate_js("kept.close(); 1")
-        time.sleep(1)
+        assert "tcp" in works, f"the trap doesn't work: {works}"
         assert preview_guard.attach(w), "the guard couldn't be attached"
         w.evaluate_js(f"pv.guard = {json.dumps(preview_guard.GUARD)}; window.heard = []; "
                       "addEventListener('message', (e) => heard.push(String(e.data))); 1")
@@ -62,7 +48,7 @@ def check(w):
         heard = w.evaluate_js("JSON.stringify(heard)")
         print("a preview sees:", heard)
         assert "ran undefined" in heard, "the preview didn't run, or still has WebRTC"
-        hits.clear()
+        hits, aimed = trap()
         for name, html in FRAMES.items():
             for _ in range(3):
                 w.evaluate_js(f"document.body.append(pvFrame({json.dumps(aimed(html))})); 1")
