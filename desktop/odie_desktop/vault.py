@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -18,6 +19,10 @@ PROVIDERS = {
     "gemini": {"model": "gemini-3.1-flash-lite", "in": 0.25, "out": 1.50, "cap": None},
     "openai": {"model": "gpt-5.4-nano", "in": 0.20, "out": 1.25, "cap": None},
 }
+# What Odysseus Studio asks for bigger jobs, once the owner approves one. Prices checked 2026-12-26; editable on the Studio page.
+STUDIO = {"claude": {"model": "claude-opus-5-6", "in": 4.0, "out": 20.0}}
+STUDIO_TOKENS = 8000  # the longest answer
+STUDIO_BYTES = 100_000  # the longest request; some models charge more per token past 100,000 tokens
 AUTO_ORDER = ("local", "gemini", "claude", "openai")
 PINS = ("auto", "local", *PROVIDERS)
 MAX_TOKENS = 400  # replies are spoken aloud, so they are short
@@ -43,9 +48,13 @@ def _http(url: str, headers: dict, body=None, timeout: float = 60):
         raise RuntimeError(f"HTTP {e.code}: {e.read()[:200].decode(errors='replace')}") from None
 
 
+def _patience(max_tokens: int) -> float:
+    return max(60, max_tokens / 15)  # seconds; long answers take minutes to write
+
+
 def _claude(key, model, system, messages, max_tokens=MAX_TOKENS):
     d = _http("https://api.anthropic.com/v1/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"},
-              {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages})
+              {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages}, _patience(max_tokens))
     u = d.get("usage") or {}
     text = "".join(c.get("text", "") for c in d.get("content") or [] if c.get("type") == "text")
     return text, u.get("input_tokens", 0), u.get("output_tokens", 0)
@@ -57,7 +66,7 @@ def _gemini(key, model, system, messages, max_tokens=MAX_TOKENS):
               {"systemInstruction": {"parts": [{"text": system}]},
                "contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
                             for m in messages],
-               "generationConfig": {"maxOutputTokens": max_tokens}})
+               "generationConfig": {"maxOutputTokens": max_tokens}}, _patience(max_tokens))
     parts = (((d.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or []
     u = d.get("usageMetadata") or {}
     text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
@@ -67,7 +76,7 @@ def _gemini(key, model, system, messages, max_tokens=MAX_TOKENS):
 def _openai(key, model, system, messages, max_tokens=MAX_TOKENS):
     d = _http("https://api.openai.com/v1/chat/completions", {"Authorization": "Bearer " + key},
               {"model": model, "max_completion_tokens": max_tokens,
-               "messages": [{"role": "system", "content": system}, *messages]})
+               "messages": [{"role": "system", "content": system}, *messages]}, _patience(max_tokens))
     u = d.get("usage") or {}
     text = (((d.get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
     return text, u.get("prompt_tokens", 0), u.get("completion_tokens", 0)
@@ -93,8 +102,14 @@ def _money(v, allow_none=False):
     return v
 
 
+def ceiling(price_in: float, price_out: float, text: str, max_tokens: int) -> float:
+    """The most one request can cost: a token is never shorter than a byte, plus a little for the wrapping."""
+    return ((len(text.encode()) + 1000) * price_in + max_tokens * price_out) / 1e6
+
+
 class Vault:
     def __init__(self, store: Optional[SecretStore] = None):
+        self._spend_lock = threading.Lock()
         self.store = store or SecretStore("odie-vault.bin")
         try:
             self.data = self.store.load()
@@ -107,6 +122,9 @@ class Vault:
     def setting(self, p: str) -> dict:
         return {**PROVIDERS[p], **self.data.get("options", {}).get(p, {})}
 
+    def studio_setting(self, p: str) -> dict:
+        return {**self.setting(p), **STUDIO.get(p, {}), **self.data.get("studio", {}).get(p, {})}
+
     def spent(self, p: Optional[str] = None) -> float:
         m = self.data.get("spend", {}).get(_month(), {})
         return m.get(p, 0.0) if p else sum(m.values())
@@ -117,7 +135,8 @@ class Vault:
         return {"paused": bool(self.data.get("paused")), "pin": self.data.get("pin", "auto"),
                 "spent_usd": round(self.spent(), 4),
                 "providers": {p: {**self.setting(p), "key": "…" + keys[p][-4:] if p in keys else "",
-                                  "spent_usd": round(self.spent(p), 4)} for p in PROVIDERS}}
+                                  "spent_usd": round(self.spent(p), 4)} for p in PROVIDERS},
+                "studio": {p: {k: self.studio_setting(p)[k] for k in ("model", "in", "out")} for p in PROVIDERS}}
 
     def set_key(self, p: str, key: str) -> dict:
         key = (key or "").strip()
@@ -141,10 +160,12 @@ class Vault:
                 if values["pin"] not in PINS:
                     raise ValueError
                 self.data["pin"] = values["pin"]
-            for p, o in (values.get("providers") or {}).items():
+            sections = [("options", p, o) for p, o in (values.get("providers") or {}).items()]
+            sections += [("studio", p, {k: v for k, v in o.items() if k != "cap"}) for p, o in (values.get("studio") or {}).items()]
+            for section, p, o in sections:
                 if p not in PROVIDERS:
                     raise ValueError
-                cur = self.data.setdefault("options", {}).setdefault(p, {})
+                cur = self.data.setdefault(section, {}).setdefault(p, {})
                 if "model" in o:
                     if not re.fullmatch(r"[A-Za-z0-9._:-]{2,80}", str(o["model"])):
                         raise ValueError
@@ -184,6 +205,40 @@ class Vault:
         m = self.data.setdefault("spend", {}).setdefault(_month(), {})
         m[p] = m.get(p, 0.0) + cost
         self._save()
+
+    def studio_problem(self, p: str, most: float) -> str:
+        """Why this provider can't take a job costing up to `most`, or "" if it can."""
+        if self.data.get("paused"):
+            return "Odie is paused. Press Resume on the AI accounts page first."
+        if p not in PROVIDERS or not self.data.get("keys", {}).get(p):
+            return f"There's no {p} key on the AI accounts page."
+        cap = self.setting(p)["cap"]
+        if cap is not None and self.spent(p) + most > cap:
+            return f"This could go over your monthly {p} cap."
+        return ""
+
+    def ask_once(self, p: str, system: str, text: str, limit_usd: float) -> tuple:
+        """One paid request the owner approved, never retried. Returns (answer, cost in US$)."""
+        o = self.studio_setting(p)
+        most = ceiling(o["in"], o["out"], system + text, STUDIO_TOKENS)
+        if most > limit_usd + 1e-9:
+            raise NoAnswer("The model or its price changed after you approved this. Ask again to see the new amount.")
+        with self._spend_lock:
+            problem = self.studio_problem(p, most)
+            if problem:
+                raise NoAnswer(problem)
+            self._record(p, most)  # held back first, so jobs running side by side can't pass the cap together
+        cost = most  # if the connection breaks midway, count the most it could have cost
+        try:
+            answer, tin, tout = CALLS[p](self.data["keys"][p], o["model"], system, [{"role": "user", "content": text}], STUDIO_TOKENS)
+            cost = tin / 1e6 * o["in"] + tout / 1e6 * o["out"]
+        except RuntimeError:  # the provider refused the request, so there's nothing to pay
+            cost = 0.0
+            raise
+        finally:
+            with self._spend_lock:
+                self._record(p, cost - most)
+        return answer.strip(), cost
 
     def ask(self, system: str, messages: list, ask_local: Optional[Callable[[], str]], voice: bool = False):
         """Returns (text, which AI answered, cost in US$). Raises NoAnswer when nothing could answer."""

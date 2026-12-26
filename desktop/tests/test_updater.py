@@ -152,3 +152,15 @@ def test_read_env_and_data_dir(tmp_path):
     assert live_data_dir(tmp_path) == tmp_path / "store"
     (tmp_path / ".env").write_text("", encoding="utf-8")
     assert live_data_dir(tmp_path) == tmp_path / "data"
+
+
+def test_studio_route_check_names_what_is_gone(tmp_path):
+    from odie_desktop.updater import STUDIO_ROUTES, studio_route_check
+    app = "class App:\n    def openapi(self): return {'paths': dict.fromkeys(%r)}\napp = App()\n"
+    (tmp_path / "app.py").write_text(app % (STUDIO_ROUTES,))
+    assert studio_route_check(Path(sys.executable), tmp_path, {})["ok"]
+    (tmp_path / "app.py").write_text(app % (STUDIO_ROUTES[1:],))
+    got = studio_route_check(Path(sys.executable), tmp_path, {})
+    assert not got["ok"] and got["detail"] == "/api/mcp/servers"
+    (tmp_path / "app.py").write_text("raise RuntimeError('broken release')")
+    assert not studio_route_check(Path(sys.executable), tmp_path, {})["ok"]

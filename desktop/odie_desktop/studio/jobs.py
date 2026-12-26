@@ -4,7 +4,7 @@ from __future__ import annotations
 import secrets
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 EXPIRES = 24 * 3600
@@ -22,9 +22,10 @@ class Job:
     result: dict = field(default_factory=dict)
     created: float = field(default_factory=time.time)
     edit: Optional[str] = None  # text the owner may change before approving
+    cancel: Optional[Callable[[], None]] = field(default=None, repr=False)  # cleans up if it's declined or expires
 
     def public(self) -> dict:
-        return {**asdict(self), "pc_only": len(self.details) > PHONE_LIMIT}
+        return {**{k: v for k, v in vars(self).items() if k != "cancel"}, "pc_only": len(self.details) > PHONE_LIMIT}
 
 
 class Jobs:
@@ -37,8 +38,9 @@ class Jobs:
         self._polling = False
 
     # ---- cards ------------------------------------------------------------------------------
-    def propose(self, kind: str, title: str, details: str, action: Callable[[Job], dict], edit: Optional[str] = None) -> Job:
-        job = Job(kind, title, details, edit=edit)
+    def propose(self, kind: str, title: str, details: str, action: Callable[[Job], dict],
+                edit: Optional[str] = None, cancel: Optional[Callable[[], None]] = None) -> Job:
+        job = Job(kind, title, details, edit=edit, cancel=cancel)
         with self._lock:
             finished = [j for j in self._jobs.values() if j.state not in ("waiting", "running")]
             for old in finished[:-KEEP_DONE]:
@@ -60,6 +62,11 @@ class Jobs:
             if j.state == "waiting" and time.time() - j.created > EXPIRES:
                 j.state = "expired"
                 self._actions.pop(j.id, None)
+                self._clean(j)
+
+    def _clean(self, job: Job):
+        if job.cancel:
+            threading.Thread(target=self._run, args=(Job("cleanup", job.title), lambda _: job.cancel()), daemon=True).start()
 
     def get(self, job_id: str) -> Optional[Job]:
         with self._lock:
@@ -97,6 +104,8 @@ class Jobs:
             self._phone("DELETE", "/api/studio/approvals/" + job.id)
         if approve:
             threading.Thread(target=self._run, args=(job, action), daemon=True).start()
+        else:
+            self._clean(job)
         return job
 
     def _run(self, job: Job, action):

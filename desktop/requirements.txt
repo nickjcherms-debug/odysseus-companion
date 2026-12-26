@@ -6,3 +6,4 @@ cryptography>=42
 qrcode>=7.4
 esptool>=5.0
 pyserial>=3.5
+mcp>=1.20,<2
