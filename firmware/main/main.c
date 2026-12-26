@@ -32,6 +32,7 @@
 #include "esp_codec_dev.h"
 #include "lvgl.h"
 #include "widgets.h"
+#include "wake.h"
 
 static const char *TAG = "odie";
 
@@ -569,6 +570,18 @@ static void screen_task(void *arg)
     }
 }
 
+// How loud a piece of sound is, for telling when someone has finished talking.
+static int loudness(const int16_t *pcm, int n)
+{
+    int64_t sum = 0;
+    for (int i = 0; i < n; i++) sum += abs(pcm[i]);
+    return (int)(sum / n);
+}
+
+#define HEAR_MS   (CHUNK * 1000 / 2 / RATE)  // one piece of sound
+#define START_MS  5000   // after "Hey Morpheus", this long to start talking
+#define PAUSE_MS  1200   // and this much quiet means you've finished
+
 static void talk_task(void *arg)
 {
     esp_codec_dev_handle_t spk = bsp_audio_codec_speaker_init();
@@ -607,8 +620,18 @@ static void talk_task(void *arg)
         show(F_PROUD, msg);
     } else show(F_NEUTRAL, "Hold the screen to talk");
 
+    static int16_t ear[CHUNK / 2];
+    bool can_wake = wake_init();
+    int room = 100;  // how loud the room is when nobody's talking to Morpheus
     for (;;) {
-        xSemaphoreTake(press_sem, portMAX_DELAY);
+        bool hands_free = false;
+        if (!can_wake) xSemaphoreTake(press_sem, portMAX_DELAY);
+        else while (!hands_free && xSemaphoreTake(press_sem, 0) != pdTRUE) {
+            esp_codec_dev_read(mic, ear, CHUNK);
+            room += (loudness(ear, CHUNK / 2) - room) / 32;
+            hands_free = wake_heard(ear, CHUNK / 2) && !updating;
+        }
+        last_activity_us = esp_timer_get_time();
         last_talk_us = esp_timer_get_time();
         if (updating) {
             show(F_THINKING, "Installing an update, one moment...");
@@ -621,12 +644,20 @@ static void talk_task(void *arg)
         rec_len = 0;
         rec_done = false;
         xTaskCreatePinnedToCore(upload_task, "upload", 8192, NULL, 4, NULL, 0);
-        int len = 0;
-        while (holding && len + CHUNK <= MAX_REC) {
+        int len = 0, quiet_ms = 0;
+        bool spoke = false;
+        while ((hands_free || holding) && len + CHUNK <= MAX_REC) {
             esp_codec_dev_read(mic, rec + len, CHUNK);
+            if (hands_free) {
+                bool loud = loudness((const int16_t *)(rec + len), CHUNK / 2) > room * 2 + 60;
+                spoke |= loud;
+                quiet_ms = loud ? 0 : quiet_ms + HEAR_MS;
+                if (quiet_ms >= (spoke ? PAUSE_MS : START_MS)) break;
+            }
             len += CHUNK;
             rec_len = len;
         }
+        if (hands_free && !spoke) len = 0;  // woken by mistake, or nothing was asked
         rec_done = true;
         if (len >= MIN_REC) {
             show(F_THINKING, "Thinking...");
@@ -635,7 +666,8 @@ static void talk_task(void *arg)
         xSemaphoreTake(up_done, portMAX_DELAY);
         if (len < MIN_REC) {
             brain_reset();  // the half-sent question is abandoned with its connection
-            show(F_NEUTRAL, "Hold the screen while you talk");
+            show(F_NEUTRAL, hands_free ? "I didn't hear a question" : "Hold the screen while you talk");
+            wake_reset();
             continue;
         }
         esp_http_client_handle_t h = up_ok ? brain : NULL;
@@ -654,6 +686,7 @@ static void talk_task(void *arg)
         else if (showing[0]) widgets_show(showing);
         last_talk_us = esp_timer_get_time();
         xSemaphoreTake(press_sem, 0);  // ignore taps made while Morpheus was talking
+        wake_reset();                  // and what the microphones heard of its own voice
     }
 }
 
