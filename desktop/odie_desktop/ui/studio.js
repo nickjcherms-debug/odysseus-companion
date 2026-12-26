@@ -4,10 +4,10 @@
 const studio = { shown: "", models: false };
 const DONE = { running: "Working…", done: "Done", declined: "Declined", failed: "Didn't work", expired: "Expired" };
 
-function studioCard(j) {
+function studioCard(j, prefix = "studio-job-") {
   const card = el("div", "card" + (j.state === "failed" ? " failed" : ""));
   const title = el("h2", "", j.title);
-  title.id = "studio-job-" + j.id;
+  title.id = prefix + j.id;
   card.setAttribute("role", "group");
   card.setAttribute("aria-labelledby", title.id);
   card.append(title);
@@ -72,7 +72,8 @@ async function studioRefresh() {
   try { s = await api.studio_load(); } catch (e) { return; }
   const waiting = s.jobs.filter((j) => j.state === "waiting").length;
   $("studio-badge").hidden = !waiting;
-  $("studio-badge").textContent = waiting || "";
+  $("studio-badge").textContent = $("ct-badge").textContent = waiting || "";
+  $("ct-badge").hidden = !waiting;
   if (waiting) $("studio-badge").setAttribute("aria-label", `${waiting} waiting for you`);
   $("studio-status").textContent = s.progress || s.status.detail + (s.linked ? " Connected to Odysseus." : "");
   $("studio-error").hidden = !s.error;
@@ -81,6 +82,7 @@ async function studioRefresh() {
   $("studio-setup").textContent = s.linked && s.status.ready ? "Repair" : "Set up";
   $("studio-add").disabled = !!s.progress;
   if (!studio.models) studioModels(s.models);
+  if (window.chatStudio) chatStudio(s.jobs.filter((j) => j.state === "waiting"), s.named);
   // Redraw only when something changed, so typing in a card and scrolling aren't interrupted.
   const now = JSON.stringify([s.jobs, s.installed]);
   if (now === studio.shown) return;

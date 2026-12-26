@@ -12,6 +12,22 @@ Two apps for a self-hosted [Odysseus](https://github.com/odysseus-dev/odysseus) 
 
 Both talk to Odysseus through its own companion API (`/api/companion/*`, `/api/session`, `/api/chat`) with a pairing token, and Odysseus's login stays on.
 
+## Chat
+
+![The chat with a page preview beside it](docs/odie-chat.png)
+
+The desktop app opens on a chat with Odysseus's models. Your chats stay in Odysseus, so they're the same ones you see there.
+Under **Settings** you can make the app open on the old Overview page instead.
+
+- **Preview:** a web page, SVG or 3D scene the model writes runs beside the chat, sealed off from the app, your keys and your
+  network. It can load libraries only from cdnjs.cloudflare.com and cdn.jsdelivr.net.
+  **Open in browser** runs it without that protection, so it asks first.
+- **Use tools:** when it's on, your message goes to Odysseus as you, so sign in to Odysseus first. Odysseus asks before
+  anything it considers risky, and only your click answers. When it's off, Odysseus still uses a few built-in tools for
+  messages that clearly ask for them, such as adding a note or a reminder, but not Studio's or other connectors'.
+- **Do something in Studio…** writes a tool's full name into your message. Odysseus needs to see it there before it hands the
+  model a tool that does something.
+
 ## Odysseus Studio
 
 The desktop app's **Studio** page turns public GitHub repos into skills and connectors for Odysseus.

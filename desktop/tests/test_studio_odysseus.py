@@ -72,6 +72,7 @@ class Server:
 
     def __init__(self, tmp):
         self.tmp, self.port, self.proc, self.cookie, self.studio_env = tmp, port(), None, "", {}
+        self.started_env = None
         self.root = tmp  # its own Python, where the desktop app looks for it
         for d in ("venv/bin", "venv/Scripts"):
             (tmp / d).mkdir(parents=True)
@@ -84,6 +85,7 @@ class Server:
                "APP_PORT": str(self.port), **self.studio_env}
         self.proc = subprocess.Popen([os.environ["ODIE_ODYSSEUS_PYTHON"], "-m", "uvicorn", "app:app", "--port", str(self.port)],
                                      cwd=ODY, env=env, stdout=open(self.tmp / "ody.log", "ab"), stderr=subprocess.STDOUT)
+        self.started_env = dict(self.studio_env)
         for _ in range(240):
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/health", timeout=2)
@@ -99,6 +101,7 @@ class Server:
     def restart(self):
         self.stop()
         self.start()
+        return True
 
     def sign_in(self):
         who = {"username": "nick", "password": "a-long-test-password"}
@@ -140,6 +143,7 @@ def world(tmp_path_factory):
     account.vault = Vault(Store())
     app = types.SimpleNamespace(account=account, server=server, cfg=Config(), odysseus_js=server.js,
                                 updater=types.SimpleNamespace(check_studio_routes=False))
+    app.busy, app.chat = "", types.SimpleNamespace(busy=lambda: False)
     app.cfg.extra["studio_port"] = port()
     s = Studio(app)
     s.set_up()
@@ -225,6 +229,34 @@ def test_odysseus_is_connected_and_set_up_again_changes_nothing(world):
     assert f"mcp__{ours['id']}__search_shared_memory" in world.app.server.studio_env["ODYSSEUS_LOCAL_MCP_READ_TOOLS"]
     world._link(world.connector.url)
     assert servers(world)["Odie Studio"]["id"] == ours["id"]
+
+
+def test_odysseus_started_by_something_else(world, monkeypatch):
+    server = world.app.server
+    monkeypatch.setattr(world, "error", "")
+    ours, server.studio_env = server.studio_env, {}  # its own launcher knows nothing of Studio
+    server.restart()
+    server.studio_env = ours
+    server.started_env = None
+    world._reconnect()
+    assert "Press Repair" in world.error
+    waits = iter([True, True, False])
+    monkeypatch.setattr(world.app.chat, "busy", lambda: next(waits, False))
+    world._link(world.connector.url)
+    assert next(waits, "used up") == "used up"  # it waited for the answer being written
+    say(world, "What have I installed in Studio?")
+    assert any(n.endswith("__list_studio_projects") for n in offered())
+
+
+def test_odysseus_started_before_the_desktop_app(world, monkeypatch):
+    monkeypatch.setattr(world, "error", "")
+    port, world.connector = world.connector, None
+    port.stop()
+    world.app.server.restart()
+    assert servers(world)["Odie Studio"]["status"] != "connected"
+    world._serve()
+    world._reconnect()
+    assert servers(world)["Odie Studio"]["status"] == "connected" and world.error == ""
 
 
 def test_the_first_versions_link_asks_to_be_set_up_again(world, monkeypatch):

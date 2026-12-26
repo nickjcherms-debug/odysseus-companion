@@ -2,18 +2,94 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Odysseus</title>
+<title>Odie</title>
+<!-- Frames: previews are written straight into the page, so no frame may load an address, not even by sending itself there. -->
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'none'">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="chat.css">
 </head>
 <body>
-<div class="shell">
+<div id="chat-app" class="chat-app fresh">
+  <nav class="ct-side" id="ct-side" aria-label="Chats">
+    <div class="ct-brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1.5C16 1.5 5 13 5 20a11 11 0 0 0 22 0C27 13 16 1.5 16 1.5Z" fill="#FF4FA3"/><path d="M10.5 19.5q1.7-2.2 3.4 0M18.1 19.5q1.7-2.2 3.4 0" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M13.4 22.6h5.2a2.6 2.6 0 0 1-5.2 0Z" fill="#1A0B14"/></svg><span>Odie</span></div>
+    <button type="button" class="ct-nav" id="ct-new"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
+    <button type="button" class="ct-nav" id="ct-skills"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 20 8v8l-8 4.500L4 16V8Z"/><path d="M4 8l8 4.500L20 8M12 12.500v8"/></svg>Skills and tools <span class="badge" id="ct-badge" hidden></span></button>
+    <button type="button" class="ct-nav" id="ct-more"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c3 2 6 2 9 0s6-2 9 0M12 3v11M12 4l6 8h-6"/></svg>More in Odysseus</button>
+    <label class="ct-find"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="hidden-text">Search chats</span><input id="ct-search" type="search" placeholder="Search chats"></label>
+    <h2 class="ct-label">Recent</h2>
+    <ul id="ct-chats" class="ct-chats"></ul>
+    <p id="ct-none" class="muted small" hidden>No chats here yet.</p>
+    <button type="button" class="ct-nav" id="ct-settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
+  </nav>
+
+  <main class="ct-main">
+    <header class="ct-head">
+      <button type="button" class="ct-icon" id="ct-menu" aria-label="Show chats" aria-expanded="false" aria-controls="ct-side"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <h1 id="ct-title" tabindex="-1"></h1>
+      <div class="row" id="ct-actions" hidden>
+        <button type="button" class="btn quiet" id="ct-rename">Rename</button>
+        <button type="button" class="btn quiet" id="ct-delete">Delete</button>
+      </div>
+      <button type="button" class="btn" id="ct-show-preview" hidden>Show preview</button>
+    </header>
+    <div class="ct-scroll" id="ct-scroll">
+      <div class="ct-column">
+        <div class="ct-hello" id="ct-hello"><svg width="84" height="84" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1.5C16 1.5 5 13 5 20a11 11 0 0 0 22 0C27 13 16 1.5 16 1.5Z" fill="#FF4FA3"/><path d="M10.5 19.5q1.7-2.2 3.4 0M18.1 19.5q1.7-2.2 3.4 0" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M13.4 22.6h5.2a2.6 2.6 0 0 1-5.2 0Z" fill="#1A0B14"/></svg><h2>What are we making?</h2></div>
+        <div id="ct-log" class="ct-log"></div>
+        <p id="ct-waiting" class="muted" role="status" hidden>Sending…</p>
+        <div id="ct-studio" class="studio-list" aria-live="polite"></div>
+      </div>
+    </div>
+    <div class="ct-foot">
+      <button type="button" class="btn ct-latest" id="ct-latest" hidden>Jump to latest</button>
+      <div class="ct-problem" id="ct-problem" role="alert" hidden><span id="ct-problem-text"></span>
+        <button type="button" class="btn" id="ct-link" hidden>Link Odysseus</button><button type="button" class="btn" id="ct-start" hidden>Start Odysseus</button><button type="button" class="btn" id="ct-signin" hidden>Sign in</button></div>
+      <form class="ct-box" id="ct-form">
+        <label class="hidden-text" for="ct-input">Message Odie</label>
+        <textarea id="ct-input" rows="2" maxlength="50000" placeholder="Message Odie"></textarea>
+        <div class="ct-bar">
+          <label class="ct-check"><input type="checkbox" id="ct-tools"> Use tools</label>
+          <label class="hidden-text" for="ct-named">Do something in Studio. Adds the tool's name to your message</label>
+          <select id="ct-named" hidden></select>
+          <label class="hidden-text" for="ct-model">Model</label>
+          <select id="ct-model" aria-describedby="ct-cost"></select>
+          <button type="submit" class="ct-round" id="ct-send" aria-label="Send"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+          <button type="button" class="ct-round" id="ct-stop" aria-label="Stop answering" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>
+        </div>
+        <p id="ct-cost" class="small muted" hidden>This model may cost money. Odie's monthly cap doesn't cover it.</p>
+      </form>
+      <div class="starters" id="ct-starters"></div>
+    </div>
+    <p id="ct-said" class="hidden-text" role="status"></p>
+  </main>
+
+  <aside class="pv" id="pv" aria-label="Preview" hidden>
+    <div class="pv-bar">
+      <button type="button" class="btn quiet" id="pv-tab-preview" aria-pressed="true">Preview</button>
+      <button type="button" class="btn quiet" id="pv-tab-code" aria-pressed="false">Code</button>
+      <button type="button" class="ct-icon" id="pv-older" aria-label="Older version"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+      <span id="pv-version" class="muted small" role="status"></span>
+      <button type="button" class="ct-icon" id="pv-newer" aria-label="Newer version"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
+      <span id="pv-title" class="pv-title"></span>
+      <button type="button" class="btn quiet" id="pv-stop">Stop</button>
+      <button type="button" class="btn" id="pv-open">Open in browser</button>
+      <button type="button" class="ct-icon" id="pv-close" aria-label="Close preview"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <p id="pv-note" class="pv-note" hidden>Pictures from other websites don't load here.</p>
+    <div class="pv-stage" id="pv-stage"></div>
+  </aside>
+  <dialog id="rename" aria-labelledby="rn-title"><form id="rn-form" class="form"><h2 id="rn-title">Rename this chat</h2>
+    <label class="field">Name <input id="rn-name" maxlength="200"></label>
+    <div class="row"><button class="btn primary">Save</button><button type="button" class="btn" id="rn-cancel">Cancel</button></div></form></dialog>
+</div>
+<div class="shell" id="settings-app" hidden>
   <nav class="side" aria-label="Sections">
     <div class="brand">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E3B25A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3 2 6 2 9 0s6-2 9 0"/><path d="M12 3v11"/><path d="M12 4l6 8h-6"/></svg>
-      <span>Odysseus</span>
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1.5C16 1.5 5 13 5 20a11 11 0 0 0 22 0C27 13 16 1.5 16 1.5Z" fill="#FF4FA3"/><path d="M10.5 19.5q1.7-2.2 3.4 0M18.1 19.5q1.7-2.2 3.4 0" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M13.4 22.6h5.2a2.6 2.6 0 0 1-5.2 0Z" fill="#1A0B14"/></svg>
+      <span>Settings</span>
     </div>
+    <button class="nav back" id="back-to-chat">← Back to chat</button>
     <button class="nav active" data-page="overview">Overview</button>
-    <button class="nav" id="nav-chat">Chat</button>
     <button class="nav" data-page="odie">Odie</button>
     <button class="nav" data-page="ai">AI accounts</button>
     <button class="nav" data-page="family">Family</button>
@@ -42,7 +118,7 @@
         <div class="row">
           <button class="btn" id="btn-startstop">Start Odysseus</button>
           <button class="btn" id="btn-restart">Restart</button>
-          <button class="btn primary" id="btn-chat">Open chat</button>
+          <button class="btn" id="btn-chat">Open Odysseus</button>
         </div>
       </header>
       <div class="card" id="setup-card" hidden>
@@ -339,6 +415,8 @@
         <h2>Display</h2>
         <label class="field" for="st-text-size">Text size
           <select id="st-text-size"><option value="normal">Normal</option><option value="large">Large</option><option value="xlarge">Extra large</option></select></label>
+        <label class="field" for="st-start-on">Open on
+          <select id="st-start-on"><option value="chat">Chat</option><option value="overview">Overview</option></select></label>
         <p class="muted small">Windows high-contrast themes and screen readers (Narrator, NVDA) work throughout.</p>
       </div>
       <div class="card form">
@@ -358,5 +436,8 @@
 <script src="app.js"></script>
 <script src="odie.js"></script>
 <script src="studio.js"></script>
+<script src="markdown.js"></script>
+<script src="preview.js"></script>
+<script src="chat.js"></script>
 </body>
 </html>

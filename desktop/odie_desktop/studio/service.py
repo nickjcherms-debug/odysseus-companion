@@ -21,7 +21,9 @@ from .workspace import GUEST, Workspace
 SERVER = "Odie Studio"
 READS = ("search_shared_memory", "get_studio_job", "list_studio_projects")
 # These change only things kept by this app: a sealed project's own files, a memory, or a card waiting for the owner.
-WRITES = ("studio_run", "studio_add_repo", "add_shared_memory", "ask_paid_ai")
+NAMED = {"studio_run": "Run a Studio project", "studio_add_repo": "Add a GitHub repo",
+         "add_shared_memory": "Remember something", "ask_paid_ai": "Ask paid AI"}
+WRITES = tuple(NAMED)
 
 
 class Studio:
@@ -60,8 +62,20 @@ class Studio:
         def rest():
             self._status = self.workspace.status()
             if self._status["ready"] and self.app.server.wait_running():
+                self._reconnect()
                 self.installer.sweep()
         threading.Thread(target=self._quietly, args=(rest,), daemon=True).start()
+
+    def _reconnect(self):
+        """Odysseus may have been started without this app, so without its connector or without knowing its tools."""
+        if self.app.server.started_env != self.app.server.studio_env:
+            self.error = "Something else started Odysseus, so the AI can't see Studio's tools. Press Repair to restart it."
+            return
+        for s in self.ody.call("GET", "/api/mcp/servers"):
+            if s["id"] == self.data["server_id"] and s["status"] != "connected":
+                r = self.ody.call("POST", f"/api/mcp/servers/{s['id']}/reconnect", wait=120)
+                if not r.get("connected"):
+                    self.error = "Odysseus couldn't connect to Studio. Press Repair."
 
     def _quietly(self, fn):
         try:
@@ -93,12 +107,33 @@ class Studio:
         sets += [(r["ody_id"], r.get("reads", []), r.get("writes", [])) for r in self.installer.installed() if r["kind"] == "mcp"]
         return tuple([f"mcp__{sid}__{t}" for sid, *kinds in sets for t in kinds[i]] for i in (0, 1))
 
+    def named_tools(self) -> list[dict]:
+        """Tools Odysseus gives the model only when the owner's message has their full name."""
+        if not self.data.get("local"):
+            return []
+        mine = f"mcp__{self.data['server_id']}__"
+        return [{"label": label, "name": mine + tool} for tool, label in NAMED.items()] + [
+            {"label": f"{r['name']}: {t}", "name": f"mcp__{r['ody_id']}__{t}"}
+            for r in self.installer.installed() if r["kind"] == "mcp" for t in r.get("writes", [])]
+
     def declare(self):
         """After installing or removing a connector. Odysseus reads its settings when it starts."""
-        before = dict(self.app.server.studio_env)
         self._env()
-        if self.app.server.studio_env != before:
-            self.app.server.restart()
+        server = self.app.server
+        if server.started_env == server.studio_env:
+            return
+        end = time.time() + 600  # never cut an answer off, or restart in the middle of an update
+        while (self.app.busy or self.app.chat.busy()) and time.time() < end:
+            time.sleep(0.5)
+        if self.app.busy or self.app.chat.busy():
+            raise RuntimeError("Odysseus has to restart, but it's still busy. Press Repair on the Studio page when it's done.")
+        self.app.busy = "Restarting Odysseus for Studio"
+        try:
+            ok = server.restart()
+        finally:
+            self.app.busy = ""
+        if not ok:
+            raise RuntimeError("Odysseus didn't start again. Start it on the Overview page, then press Repair.")
 
     def set_up(self):
         """Workspace, connector, and Odysseus's link to it. Safe to press again after fixing what it complains about."""
@@ -160,4 +195,4 @@ class Studio:
     def load(self) -> dict:
         return {"ok": True, "status": self._status, "progress": self.progress, "error": self.error,
                 "linked": bool(self.data.get("local")), "installed": self.installer.installed(),
-                "jobs": [j.public() for j in reversed(self.jobs.recent()) if j.kind != "run"]}
+                "named": self.named_tools(), "jobs": [j.public() for j in reversed(self.jobs.recent()) if j.kind != "run"]}

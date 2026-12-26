@@ -223,7 +223,7 @@ async function saveSettings(values) {
 function wire() {
   $("btn-startstop").onclick = () => call(last && last.server.running ? "stop" : "start");
   $("btn-restart").onclick = () => call("restart");
-  $("btn-chat").onclick = $("nav-chat").onclick = () => call("open_chat");
+  $("btn-chat").onclick = () => call("open_chat");
   document.querySelectorAll("[data-log]").forEach((b) => (b.onclick = () => api.open_log(b.dataset.log)));
 
 
