@@ -1,0 +1,56 @@
+#!/usr/bin/python3
+"""Runs one command of one Studio project, sealed off. Installed as /usr/local/bin/studio-seal in the
+OdieStudio Linux workspace and started there as root; the command itself runs as the user "studio".
+It sees a read-only system, an empty /tmp and its own project as /work. No network unless --net."""
+import argparse
+import base64
+import json
+import os
+import pwd
+import re
+import shutil
+import sys
+
+USER = "studio"
+a = argparse.ArgumentParser()
+a.add_argument("--project", required=True)
+a.add_argument("--seconds", type=int, default=120)  # 0 = no limit, for connectors that stay running
+a.add_argument("--net", action="store_true")
+a.add_argument("--delete", action="store_true")
+a.add_argument("--cmd")
+o = a.parse_args()
+if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", o.project):
+    sys.exit("bad project id")
+
+# The ODIE_* variables are for the tests. The Windows side can't set them: WSL doesn't pass its environment on.
+folder = os.path.join(os.environ.get("ODIE_SEAL_ROOT", "/srv/studio"), o.project)
+if o.delete:
+    if os.path.lexists(folder):
+        shutil.rmtree(folder)
+    sys.exit(0)
+
+user = pwd.getpwnam(USER)
+os.makedirs(folder, exist_ok=True)
+os.chown(folder, user.pw_uid, user.pw_gid)
+os.chmod(folder, 0o700)
+
+run = []
+if os.environ.get("ODIE_SEAL_NO_SCOPE") != "1":
+    run += ["systemd-run", "--scope", "--quiet", "-p", "MemoryMax=4G", "-p", "MemorySwapMax=0", "-p", "TasksMax=256"]
+run += ["setpriv", f"--reuid={user.pw_uid}", f"--regid={user.pw_gid}", "--clear-groups", "--no-new-privs",
+        "prlimit", "--fsize=2147483648", "--core=0"]
+if o.seconds:
+    run += ["timeout", "--kill-after=5", str(o.seconds)]
+run += ["bwrap", "--die-with-parent", "--new-session", "--unshare-all", "--clearenv", "--hostname", "studio",
+        "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/work/.home", "--setenv", "LANG", "C.UTF-8",
+        "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/sbin", "/sbin",
+        "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", folder, "/work", "--chdir", "/work"]
+for path in ["/etc/alternatives", "/etc/ssl/certs", "/etc/ld.so.cache"] + (["/etc/resolv.conf"] if o.net else []):
+    run += ["--ro-bind-try", path, path]
+if o.net:
+    run.append("--share-net")
+run += ["--"] + json.loads(base64.b64decode(o.cmd))
+os.chdir("/")
+sys.stdout.flush()
+os.execvpe(run[0], run, {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
