@@ -18,6 +18,9 @@
 //   POST /odie/ask {text}       -> {face, text, brain}     (phone chat without the PC)
 //   GET  /account/pc  (WebSocket, desktop app)            lets the Worker use Odysseus as the brain
 //   GET  /api/memory, DELETE /api/memory/<id>, POST /api/memory/sync
+//   POST /api/memory {texts}, POST /api/memory/search {query}   used by Odysseus on the owner's PC
+//   POST /api/studio/approvals, DELETE /api/studio/approvals/<id>, GET /api/studio/decisions,
+//   POST /api/studio/spend   Odysseus Studio on the owner's PC: its cards in Needs you, and what it spent
 //   GET  /api/approvals, POST /api/approvals/<id> {approve}   the Needs you list: sending a draft or adding
 //        an event that Odie proposed happens only when the person taps Approve in an app
 //   GET  /api/widgets, DELETE /api/widgets/<id>, POST /api/widgets/<id> {block, op}
@@ -124,7 +127,7 @@ export class Account {
       if (!who) return json({ error: "Sign in again" }, 401);
       const app = who.kind === "session";
       const member = await this.store.get("member");
-      if (member && /^\/(link\/|account\/pc|odie\/talk|api\/members|api\/tools)/.test(p)) {
+      if (member && /^\/(link\/|account\/pc|odie\/talk|api\/members|api\/tools|api\/studio\/)/.test(p)) {
         return json({ error: "Only the person who set up this Odie can do that" }, 403);
       }
 
@@ -172,6 +175,36 @@ export class Account {
         await this.store.delete("mem:" + p.slice("/api/memory/".length));
         await this.memoryChanged();
         return json({ ok: true });
+      }
+      if (p === "/api/memory" && request.method === "POST") {
+        const { texts } = await request.json();
+        if (!Array.isArray(texts) || !texts.length || texts.length > 100
+          || !texts.every((t) => typeof t === "string" && t.trim() && t.length <= 2000)) return json({ error: "Nothing to remember" }, 400);
+        for (const t of texts) await this.remember("fact", t.trim(), { sync: false });
+        await this.memoryChanged();
+        return json({ added: texts.length });
+      }
+      if (p === "/api/memory/search" && request.method === "POST") {
+        const { query } = await request.json();
+        if (typeof query !== "string" || !query.trim() || query.length > 2000) return json({ error: "Say what to look for" }, 400);
+        return json({ items: (await this.recall(query.trim())).map(({ id, kind, text }) => ({ id, kind, text })) });
+      }
+      if (p === "/api/studio/approvals" && request.method === "POST") return await this.studioCard(await request.json());
+      if (p.startsWith("/api/studio/approvals/") && request.method === "DELETE") {
+        const id = p.slice("/api/studio/approvals/".length);
+        await this.store.put("approvals", (await this.approvals()).filter((a) => a.kind !== "studio" || a.id !== id));
+        return json({ ok: true });
+      }
+      if (p === "/api/studio/decisions" && request.method === "GET") {
+        const list = (await this.store.get("studio:decisions")) || [];
+        if (list.length) await this.store.delete("studio:decisions");
+        return json(list);
+      }
+      if (p === "/api/studio/spend" && request.method === "POST") {
+        const { cost_usd: cost } = await request.json();
+        if (typeof cost !== "number" || !(cost >= 0 && cost <= 20)) return json({ error: "Not an amount" }, 400);
+        await this.addUsage({ pc_usd: cost });
+        return json(await this.usageReport());
       }
       if (p === "/api/memory/sync" && request.method === "POST") {
         await this.syncDrive();
@@ -759,11 +792,25 @@ export class Account {
     return { waiting_for_approval: true, where: "the Needs you list in the phone app" };
   }
 
+  // A card from Odysseus Studio. The PC does the work; this only shows the card and passes the answer back.
+  async studioCard({ id, title, details }) {
+    const list = await this.approvals();
+    if (!/^[0-9a-f]{16}$/.test(id) || list.some((a) => a.id === id) || typeof title !== "string" || !title.trim()
+      || title.length > 200 || typeof details !== "string" || details.length > 20000) return json({ error: "Bad card" }, 400);
+    await this.propose({ id, kind: "studio", summary: title, details });
+    return json({ ok: true });
+  }
+
   async decide(id, approve) {
     const list = await this.approvals();
     const a = list.find((x) => x.id === id);
     if (!a) return json({ error: "That request has already been handled or expired" }, 404);
     await this.store.put("approvals", list.filter((x) => x.id !== id));  // one tap, one action, even on a retry
+    if (a.kind === "studio") {
+      const done = (await this.store.get("studio:decisions")) || [];
+      await this.store.put("studio:decisions", [...done, { id, approve }].slice(-50));
+      return json({ ok: true, message: approve ? "Approved. Your PC takes it from here." : "Cancelled" });
+    }
     if (!approve) return json({ ok: true, message: "Cancelled" });
     try {
       if (!(await this.googleToken())) throw new Error("Google isn't linked");
