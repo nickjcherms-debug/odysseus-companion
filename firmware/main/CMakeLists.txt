@@ -1,8 +1,8 @@
 idf_component_register(
-    SRCS "main.c" "widgets.c" "wake.cc" "fonts/font_big.c" "fonts/font_mid.c"
+    SRCS "main.c" "widgets.c" "wake.cc" "audio.c" "power.c" "setup.c" "blufi/blufi_init.c" "blufi/blufi_security.c" "fonts/font_big.c" "fonts/font_mid.c"
     INCLUDE_DIRS "."
     REQUIRES esp_wifi esp_netif nvs_flash esp_http_client esp-tls json esp_driver_usb_serial_jtag
-             esp_https_ota app_update esp_timer
+             esp_https_ota app_update esp_timer bt mbedtls esp_driver_i2s esp_driver_i2c
     EMBED_FILES hey_morpheus.tflite faces/neutral.png faces/listening.png faces/thinking.png
                 faces/happy.png faces/confused.png faces/proud.png
                 icons/drop.png icons/cup.png icons/check.png icons/clock.png icons/card.png

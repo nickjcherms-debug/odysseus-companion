@@ -1,8 +1,9 @@
-// Morpheus: hold the screen to talk, let go to send.
+// Morpheus: say "Hey Morpheus" or hold the screen to talk. Say it again, or tap, to interrupt.
 // The Worker (/odie/talk) turns speech into a reply and streams back speech.
 // Your words stream to the Worker while you talk; new builds install themselves (see "automatic updates").
-// Set-up: the Morph desktop app sends Wi-Fi and the Worker address over USB; then the
+// Set-up: Wi-Fi comes from the Morph phone app over Bluetooth (setup.c) or the desktop app over USB; then the
 // screen shows a link code that you type into the signed-in desktop or phone app.
+// Echo cancelling, the battery chip settings and Bluetooth set-up build on xiaozhi-esp32 (MIT) and ESP-IDF's examples.
 // Board: Waveshare ESP32-S3-Touch-AMOLED-1.75C (its BSP drives screen, touch, mics, speaker).
 
 #include <string.h>
@@ -32,7 +33,9 @@
 #include "esp_codec_dev.h"
 #include "lvgl.h"
 #include "widgets.h"
-#include "wake.h"
+#include "audio.h"
+#include "power.h"
+#include "setup.h"
 
 static const char *TAG = "odie";
 
@@ -65,7 +68,10 @@ static char cfg_ssid[33], cfg_pass[65], cfg_url[160], cfg_token[80];
 // ---- UI --------------------------------------------------------------------
 // Morpheus's face is the first page; widgets Morpheus built are the pages to its right (widgets.c).
 static lv_obj_t *tileview, *home_tile, *face_img, *caption;
-static volatile bool holding;
+static volatile bool holding, talking_back, tapped_stop;
+static lv_obj_t *battery_label;
+static volatile int bright_max = 100;      // the owner's brightness (Morpheus can change it)
+static volatile bool restart_after_reply;
 static SemaphoreHandle_t press_sem;
 
 static volatile int64_t last_activity_us;  // touches and new messages keep the screen lit
@@ -85,6 +91,10 @@ static void touch_cb(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_PRESSED) {
         last_activity_us = esp_timer_get_time();
+        if (talking_back) {  // a tap while Morpheus talks stops it
+            tapped_stop = true;
+            stop_talking = true;
+        }
     } else if (code == LV_EVENT_LONG_PRESSED) {
         last_activity_us = esp_timer_get_time();
         holding = true;
@@ -118,6 +128,12 @@ static void ui_init(void)
     lv_obj_set_style_text_color(caption, lv_color_hex(0xF4EEF6), 0);
     lv_obj_set_style_text_font(caption, &lv_font_montserrat_20, 0);
     lv_obj_align(caption, LV_ALIGN_CENTER, 0, 130);
+
+    battery_label = lv_label_create(home_tile);
+    lv_obj_set_style_text_color(battery_label, lv_color_hex(0xB9AFC0), 0);
+    lv_obj_set_style_text_font(battery_label, &lv_font_montserrat_16, 0);
+    lv_label_set_text(battery_label, "");
+    lv_obj_align(battery_label, LV_ALIGN_TOP_MID, 0, 22);
     widgets_init(tileview, home_tile, cfg_url, cfg_token, touch_cb, &last_activity_us);
     bsp_display_unlock();
 }
@@ -179,7 +195,8 @@ static void wifi_cb(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
         xEventGroupClearBits(wifi_events, 1);
-        esp_wifi_connect();
+        wifi_config_t wc;
+        if (esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && wc.sta.ssid[0]) esp_wifi_connect();  // nothing to join before set-up
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         xEventGroupSetBits(wifi_events, 1);
     }
@@ -187,7 +204,6 @@ static void wifi_cb(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 static void wifi_init(void)
 {
-    // shortcut: Wi-Fi is set over USB from the desktop app; phone setup over Bluetooth comes later.
     wifi_events = xEventGroupCreate();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -203,6 +219,15 @@ static void wifi_init(void)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
     ESP_ERROR_CHECK(esp_wifi_start());
 }
+
+// Called by setup.c once the network the phone sent has worked.
+static void save_wifi(const char *ssid, const char *pass)
+{
+    cfg_set("ssid", ssid);
+    cfg_set("pass", pass);
+}
+
+void show_setup(const char *text) { show(F_HAPPY, text); }
 
 // ---- talking to the Worker -------------------------------------------------
 static char reply_face[16];
@@ -353,6 +378,26 @@ static bool read_all(esp_http_client_handle_t h, uint8_t *p, int n)
     return true;
 }
 
+// Things Morpheus can do to this device, from the Worker: {"brightness": 5-100, "screen": "off", "restart": true, "wifi_setup": true}.
+static void apply_device(const cJSON *d)
+{
+    if (!cJSON_IsObject(d)) return;
+    const cJSON *b = cJSON_GetObjectItem(d, "brightness");
+    if (cJSON_IsNumber(b) && b->valueint >= 5 && b->valueint <= 100) {
+        bright_max = b->valueint;
+        nvs_handle_t h;
+        if (nvs_open("odie", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_set_i32(h, "bright", bright_max);
+            nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+    const char *screen = cJSON_GetStringValue(cJSON_GetObjectItem(d, "screen"));
+    if (screen && !strcmp(screen, "off")) last_activity_us = esp_timer_get_time() - 10LL * 60 * 1000000;  // dark until touched
+    if (cJSON_IsTrue(cJSON_GetObjectItem(d, "restart"))) restart_after_reply = true;
+    if (cJSON_IsTrue(cJSON_GetObjectItem(d, "wifi_setup"))) setup_start(save_wifi);
+}
+
 // The answer in pieces, spoken while the rest is still being written (relay/src/speak.js): a letter, four bytes of
 // length, then what to show (J) or sound (A).
 static bool play_frames(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
@@ -382,11 +427,15 @@ static bool play_frames(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
             }
             if (widget) strlcpy(reply_widget, widget, sizeof(reply_widget));
             if (cJSON_IsNumber(volume) && volume->valueint >= 0 && volume->valueint <= 100) esp_codec_dev_set_out_vol(spk, volume->valueint);
-            show(face_index(face ? face : ""), reply_text);
+            const cJSON *device = cJSON_GetObjectItem(o, "device");
+            bool dark = device && cJSON_GetStringValue(cJSON_GetObjectItem(device, "screen"));
+            if (!dark) show(face_index(face ? face : ""), reply_text);  // show() lights the screen
+            apply_device(device);
             cJSON_Delete(o);
             any = true;
         } else {
             for (uint32_t left = len; left;) {
+                if (stop_talking) return false;  // interrupted: the caller drops the rest with the connection
                 int n = left < sizeof(buf) ? left : sizeof(buf);
                 if (!read_all(h, buf, n)) goto broken;
                 if (head[0] == 'A') esp_codec_dev_write(spk, buf, n);  // anything newer than this firmware is skipped
@@ -431,6 +480,7 @@ static bool play_reply(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
     bool in_data = false;
     int n;
     while ((n = esp_http_client_read(h, (char *)buf, sizeof(buf))) > 0) {
+        if (stop_talking) return false;
         uint8_t *p = buf;
         if (!in_data) {
             uint8_t *d = memmem(buf, n, "data", 4);
@@ -635,7 +685,8 @@ static void screen_task(void *arg)
     int level = 100;
     for (;;) {
         int64_t idle = esp_timer_get_time() - last_activity_us;
-        int want = (holding || idle < 30LL * 1000000) ? 100 : idle < 120LL * 1000000 ? 20 : 0;
+        int dim = bright_max / 5 < 5 ? 5 : bright_max / 5;
+        int want = (holding || idle < 30LL * 1000000) ? bright_max : idle < 120LL * 1000000 ? dim : 0;
         if (want != level) {
             bsp_display_lock(0);
             bsp_display_brightness_set(want);
@@ -643,6 +694,70 @@ static void screen_task(void *arg)
             level = want;
         }
         vTaskDelay(pdMS_TO_TICKS(250));
+    }
+}
+
+// ---- battery, and what the Worker wants this device to do --------------------------------
+static esp_err_t collect_cb(esp_http_client_event_t *e)
+{
+    char *buf = e->user_data;
+    if (e->event_id == HTTP_EVENT_ON_DATA) {
+        size_t have = strlen(buf), n = e->data_len < 511 - have ? e->data_len : 511 - have;
+        memcpy(buf + have, e->data, n);
+        buf[have + n] = 0;
+    }
+    return ESP_OK;
+}
+
+// Every minute: the battery on the screen, a warning when it's low, power off after 30 quiet minutes on the
+// battery, and a check-in with the Worker (battery level, and anything Morpheus was asked to do to this device).
+static void device_task(void *arg)
+{
+    static char buf[512], body[128], url[200], auth[100];
+    bool has_power = power_init(), warned = false;
+    for (int tick = 0;; tick++) {
+        int pct = -1;
+        bool charging = false, on_battery = false;
+        if (has_power && power_read(&pct, &charging, &on_battery)) {
+            char text[24];
+            snprintf(text, sizeof(text), "%s%d%%", charging ? LV_SYMBOL_CHARGE " " : "", pct);
+            bsp_display_lock(0);
+            lv_label_set_text(battery_label, text);
+            bsp_display_unlock();
+            if (on_battery && pct <= 15 && !warned && !talking_back) {
+                warned = true;
+                snprintf(text, sizeof(text), "Battery low: %d%%", pct);
+                show(F_CONFUSED, text);
+            }
+            if (!on_battery || pct > 20) warned = false;
+            if (on_battery && !holding && !talking_back && esp_timer_get_time() - last_activity_us > 30LL * 60 * 1000000
+                && esp_timer_get_time() - last_talk_us > 30LL * 60 * 1000000) {
+                show(F_NEUTRAL, "Saving the battery. Press the power button to wake me.");
+                vTaskDelay(pdMS_TO_TICKS(3000));
+                power_off();
+            }
+        }
+        if (cfg_token[0] && (xEventGroupGetBits(wifi_events) & 1)) {
+            snprintf(url, sizeof(url), "%s/api/device", cfg_url);
+            snprintf(auth, sizeof(auth), "Bearer %s", cfg_token);
+            snprintf(body, sizeof(body), "{\"battery\":%d,\"charging\":%s,\"on_battery\":%s,\"brightness\":%d}",
+                     pct, charging ? "true" : "false", on_battery ? "true" : "false", bright_max);
+            buf[0] = 0;
+            esp_http_client_config_t cfg = {.url = url, .crt_bundle_attach = esp_crt_bundle_attach, .event_handler = collect_cb,
+                                            .user_data = buf, .timeout_ms = 15000, .method = HTTP_METHOD_POST};
+            esp_http_client_handle_t h = esp_http_client_init(&cfg);
+            esp_http_client_set_header(h, "Authorization", auth);
+            esp_http_client_set_header(h, "Content-Type", "application/json");
+            esp_http_client_set_post_field(h, body, strlen(body));
+            if (esp_http_client_perform(h) == ESP_OK && esp_http_client_get_status_code(h) == 200) {
+                cJSON *d = cJSON_Parse(buf);
+                apply_device(d);
+                cJSON_Delete(d);
+                if (restart_after_reply && !talking_back) esp_restart();
+            }
+            esp_http_client_cleanup(h);
+        }
+        vTaskDelay(pdMS_TO_TICKS(60 * 1000));
     }
 }
 
@@ -660,19 +775,14 @@ static int loudness(const int16_t *pcm, int n)
 
 static void talk_task(void *arg)
 {
-    esp_codec_dev_handle_t spk = bsp_audio_codec_speaker_init();
-    esp_codec_dev_handle_t mic = bsp_audio_codec_microphone_init();
-    esp_codec_dev_sample_info_t fs = {.sample_rate = RATE, .channel = 1, .bits_per_sample = 16};
-    esp_codec_dev_open(spk, &fs);
-    esp_codec_dev_open(mic, &fs);
+    esp_codec_dev_handle_t spk = audio_start();
     esp_codec_dev_set_out_vol(spk, 75);
-    esp_codec_dev_set_in_gain(mic, 30.0);  // tune on the real board if speech is too quiet or clips
 
     rec = heap_caps_malloc(MAX_REC, MALLOC_CAP_SPIRAM);
     up_done = xSemaphoreCreateBinary();
     assert(rec && up_done);
     if (!cfg_ssid[0]) {
-        show(F_NEUTRAL, "Plug me into your PC and open the Morph desktop app to set up Wi-Fi");
+        setup_start(save_wifi);  // restarts once the phone has given it a network that works
         vTaskDelete(NULL);
     }
     show(F_NEUTRAL, "Connecting to Wi-Fi...");
@@ -683,10 +793,15 @@ static void talk_task(void *arg)
     for (int tries = 1; !(xEventGroupWaitBits(wifi_events, 1, pdFALSE, pdTRUE, pdMS_TO_TICKS(20000)) & 1); tries++) {
         // A new build that can't get online in a minute goes back to the one that could.
         if (just_updated && tries >= 3) esp_ota_mark_app_invalid_rollback_and_reboot();
+        if (tries >= 3) {  // a minute without the network: offer set-up from the phone, while still trying this one
+            setup_start(save_wifi);
+            continue;
+        }
         char msg[120];
         snprintf(msg, sizeof(msg), "Can't join %s.\nCheck the Wi-Fi name and password in the desktop app.", cfg_ssid);
         show(F_CONFUSED, msg);
     }
+    if (setup_running()) esp_restart();  // the old network came back: restart to switch Bluetooth off again
     if (just_updated) esp_ota_mark_app_valid_cancel_rollback();
     xTaskCreatePinnedToCore(update_task, "update", 8192, NULL, 3, NULL, 0);
     if (!cfg_token[0]) link_device();
@@ -696,17 +811,9 @@ static void talk_task(void *arg)
         show(F_PROUD, msg);
     } else show(F_NEUTRAL, "Say \"Hey Morpheus\" or hold the screen");
 
-    static int16_t ear[CHUNK / 2];
-    bool can_wake = wake_init();
-    int room = 100;  // how loud the room is when nobody's talking to Morpheus
     for (;;) {
         bool hands_free = false;
-        if (!can_wake) xSemaphoreTake(press_sem, portMAX_DELAY);
-        else while (!hands_free && xSemaphoreTake(press_sem, 0) != pdTRUE) {
-            esp_codec_dev_read(mic, ear, CHUNK);
-            room += (loudness(ear, CHUNK / 2) - room) / 32;
-            hands_free = wake_heard(ear, CHUNK / 2) && !updating;
-        }
+        while (!hands_free && xSemaphoreTake(press_sem, 0) != pdTRUE) hands_free = ear_woke(50) && !updating;
         last_activity_us = esp_timer_get_time();
         last_talk_us = esp_timer_get_time();
         if (updating) {
@@ -719,15 +826,17 @@ static void talk_task(void *arg)
         chirp(spk, 660, 990);
         rec_len = 0;
         rec_done = false;
+        ear_record(true);
         // Hands-free, nothing is sent until someone really speaks, so waking by mistake shares nothing.
         bool sending = !hands_free;
         if (sending) xTaskCreatePinnedToCore(upload_task, "upload", 8192, NULL, 4, NULL, 0);
         int len = 0, quiet_ms = 0, heard_ms = 0;
         bool spoke = false;
         while ((hands_free || holding) && len + CHUNK <= MAX_REC) {
-            esp_codec_dev_read(mic, rec + len, CHUNK);
+            int voice = ear_read((int16_t *)(rec + len), CHUNK / 2);
             if (hands_free) {
-                bool loud = loudness((const int16_t *)(rec + len), CHUNK / 2) > room * 2 + 60 && heard_ms > 400;  // past its own chirp
+                // Loud enough, and (when the board can tell) a voice rather than a door or a dish; past its own chirp.
+                bool loud = loudness((const int16_t *)(rec + len), CHUNK / 2) > ear_room() * 2 + 60 && voice != 0 && heard_ms > 400;
                 heard_ms += HEAR_MS;
                 spoke |= loud;
                 quiet_ms = loud ? 0 : quiet_ms + HEAR_MS;
@@ -740,9 +849,10 @@ static void talk_task(void *arg)
                 xTaskCreatePinnedToCore(upload_task, "upload", 8192, NULL, 4, NULL, 0);
             }
         }
+        ear_record(false);
         if (!sending) {  // woken by mistake, or nothing was asked
             show(F_NEUTRAL, "I didn't hear a question");
-            wake_reset();
+            ear_reset();
             continue;
         }
         rec_done = true;
@@ -754,7 +864,7 @@ static void talk_task(void *arg)
         if (len < MIN_REC) {
             brain_reset();  // the half-sent question is abandoned with its connection
             show(F_NEUTRAL, "Hold the screen while you talk");
-            wake_reset();
+            ear_reset();
             continue;
         }
         esp_http_client_handle_t h = up_ok ? brain : NULL;
@@ -767,13 +877,26 @@ static void talk_task(void *arg)
                 continue;
             }
         }
-        if (!play_reply(h, spk)) brain_reset();
+        tapped_stop = false;
+        ear_speaking(true);
+        talking_back = true;
+        bool finished = play_reply(h, spk);
+        talking_back = false;
+        bool by_voice = stop_talking && !tapped_stop;
+        ear_speaking(false);
+        if (!finished) brain_reset();
         widgets_refresh();  // Morpheus may have just made, changed or removed one
         if (reply_widget[0]) widgets_show(reply_widget);
         else if (showing[0]) widgets_show(showing);
         last_talk_us = esp_timer_get_time();
+        if (restart_after_reply) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+            esp_restart();
+        }
+        if (by_voice) continue;  // "Hey Morpheus" stopped it: the wake is waiting, so it listens again at once
+        if (tapped_stop) show(F_NEUTRAL, "Okay, stopped.");
         xSemaphoreTake(press_sem, 0);  // ignore taps made while Morpheus was talking
-        wake_reset();                  // and what the microphones heard of its own voice
+        ear_reset();                   // and what the microphones heard of its own voice
     }
 }
 
@@ -792,11 +915,19 @@ void app_main(void)
     face_init(F_PROUD, proud_start, proud_end);
 
     cfg_load();
+    nvs_handle_t nh;
+    int32_t bright = 100;
+    if (nvs_open("odie", NVS_READONLY, &nh) == ESP_OK) {
+        nvs_get_i32(nh, "bright", &bright);
+        nvs_close(nh);
+    }
+    bright_max = bright >= 5 && bright <= 100 ? bright : 100;
     press_sem = xSemaphoreCreateBinary();
     ui_init();
     xTaskCreate(usb_task, "usb", 4096, NULL, 3, NULL);
     xTaskCreate(screen_task, "screen", 3072, NULL, 2, NULL);
-    if (cfg_ssid[0]) wifi_init();
+    wifi_init();  // also without a network yet: Bluetooth set-up needs it to scan and join
     xTaskCreatePinnedToCore(talk_task, "talk", 12288, NULL, 5, NULL, 1);
+    xTaskCreate(device_task, "device", 6144, NULL, 2, NULL);
     ESP_LOGI(TAG, "Morpheus ready");
 }
