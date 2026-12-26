@@ -10,14 +10,22 @@ class DeviceUpdateNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final status = update['status'], battery = status is Map ? status['battery'] : null;
+    final fresh = status is Map && status['at'] is num && (now ?? DateTime.now()).millisecondsSinceEpoch - (status['at'] as num) < 600000;
+    final power = battery is num && fresh
+        ? Text('Round device battery: $battery%${status['charging'] == true ? ', charging' : ''}', style: const TextStyle(color: muted))
+        : null;
     final at = update['at'], build = update['build'];
-    if (at is! num || build is! num || update['from'] == null) return const SizedBox.shrink();
+    if (at is! num || build is! num || update['from'] == null) return power == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 10), child: power);
     final when = DateTime.fromMillisecondsSinceEpoch(at.toInt());
     if ((now ?? DateTime.now()).difference(when).inHours >= 24) return const SizedBox.shrink();
     final time = TimeOfDay.fromDateTime(when).format(context);
     return Padding(
       padding: const EdgeInsets.only(top: 10),
-      child: Text('The round device updated itself to build $build at $time.', style: const TextStyle(color: muted)),
+      child: Column(children: [
+        Text('The round device updated itself to build $build at $time.', style: const TextStyle(color: muted)),
+        if (power != null) power,
+      ]),
     );
   }
 }

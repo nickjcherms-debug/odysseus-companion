@@ -151,7 +151,16 @@ export class Account {
       if (p === "/api/settings" && request.method === "GET") return json({ ...(await this.settings()), pc_models: this.env.PC_MODELS, report: (await this.store.get("report:status")) || null });
       if (p === "/api/speed" && request.method === "GET") return json(await this.speed());
       if (p === "/api/update-wait" && request.method === "GET") return await this.updateWait(url, who);
-      if (p === "/api/device-update" && request.method === "GET") return json((await this.store.get("device:build")) || {});
+      if (p === "/api/device-update" && request.method === "GET") {
+        return json({ ...((await this.store.get("device:build")) || {}), status: (await this.store.get("device:status")) || null });
+      }
+      if (p === "/api/device" && request.method === "POST") {  // the round device's check-in: its battery, and what to do
+        if (who.kind !== "device") return json({ error: "Round device only" }, 403);
+        const b = await request.json().catch(() => ({}));
+        await this.store.put("device:status", { battery: Number.isInteger(b.battery) && b.battery >= 0 && b.battery <= 100 ? b.battery : null,
+          charging: b.charging === true, on_battery: b.on_battery === true, brightness: clampInt(b.brightness, 5, 100, 100), at: Date.now() });
+        return json(await this.takeDeviceCmd());
+      }
       // The round screen shows and taps widgets; removing one is done by voice or in an app.
       if (p === "/api/widgets" && request.method === "GET") return json(await this.widgets());
       if (p.startsWith("/api/widgets/") && request.method === "POST") return await this.widgetAct(p.slice(13), await request.json());
@@ -809,6 +818,17 @@ export class Account {
       },
       listWidgets: async () => (await this.widgets()).map(({ id, title, reset, icon, color, pin, blocks }) => ({ id, title, reset, icon, color, pin, blocks })),
       removeWidget: async ({ id } = {}) => this.removeWidget(cleanText(id, 40)),
+      deviceStatus: async () => ({ battery: await this.batteryText(), ...(((await this.store.get("device:status")) || {})) }),
+      setDevice: async ({ brightness, screen, restart, wifi_setup } = {}) => {
+        const cmd = {};
+        if (Number.isFinite(brightness)) cmd.brightness = Math.max(5, Math.min(100, Math.round(brightness)));
+        if (screen === "off") cmd.screen = "off";
+        if (restart === true) cmd.restart = true;
+        if (wifi_setup === true) cmd.wifi_setup = true;
+        if (!Object.keys(cmd).length) throw new Error("say what to change: brightness 5-100, screen \"off\", restart or wifi_setup");
+        await this.deviceDo(cmd);
+        return { done: cmd, when: "now if the round device asked, otherwise within a minute" };
+      },
       askToAddEvent: async (input = {}) => {
         const event = cleanEvent(input);
         const { timezone } = await this.settings();
@@ -941,6 +961,27 @@ export class Account {
     return r.response;
   }
 
+  // ---- the round device's own controls -------------------------------------------------------
+  // Commands wait here until the device takes them: with the answer if it asked, or at its next check-in (a minute).
+  async deviceDo(cmd) {
+    const was = await this.store.get("device:cmd");
+    const keep = was && Date.now() - was.at < 10 * 60_000 ? was.cmd : {};
+    await this.store.put("device:cmd", { cmd: { ...keep, ...cmd }, at: Date.now() });
+  }
+
+  async takeDeviceCmd() {
+    const c = await this.store.get("device:cmd");
+    if (!c) return {};
+    await this.store.delete("device:cmd");
+    return Date.now() - c.at < 10 * 60_000 ? c.cmd : {};  // "screen off" an hour later isn't what was meant
+  }
+
+  async batteryText() {
+    const s = await this.store.get("device:status");
+    if (!s || s.battery == null || Date.now() - s.at > 10 * 60_000) return "I can't read my battery right now.";
+    return `My battery is at ${s.battery} percent${s.charging ? " and charging" : s.on_battery ? "" : ", and I'm plugged in"}.`;
+  }
+
   // ---- quick commands (rules.js), answered without AI ---------------------------------
   async runRule(q) {
     const s = await this.settings();
@@ -963,6 +1004,11 @@ export class Account {
         + `over ${u.requests || 0} AI answers and ${u.rules || 0} quick ones.` };
     }
     if (q.rule === "card") return this.card(q.name);
+    if (q.rule === "battery") return { face: "neutral", text: await this.batteryText() };
+    if (q.rule === "device") {
+      await this.deviceDo(q.cmd);
+      return { face: "happy", text: q.say };
+    }
     if (q.rule === "pc") {
       return await this.pcConnected() ? { face: "happy", text: "Your PC is connected and ready." }
         : { face: "neutral", text: "Your PC isn't connected right now. I can still answer from the cloud." };
@@ -1435,7 +1481,9 @@ export class Account {
         if (!speaker.spoke && !speaker.sentences.rest.trim()) speaker.push(`[${out.face}] ${out.text}`);
         mark("written");
         await speaker.end();
-        await speaker.show({ face: speaker.sentences.face, text: speaker.said.slice(0, 1000), volume: (await this.settings()).volume, widget: out.widget || "" });
+        const device = await this.takeDeviceCmd();
+        await speaker.show({ face: speaker.sentences.face, text: speaker.said.slice(0, 1000), volume: (await this.settings()).volume, widget: out.widget || "",
+          ...(Object.keys(device).length ? { device } : {}) });
         if (speaker.first) steps.speaking = speaker.first - steps.start;
         await this.timed(steps, out.brain);
         await writer.close();

@@ -17,5 +17,10 @@ void main() {
     expect(find.byType(Text), findsNothing);
     await show(tester, {});
     expect(find.byType(Text), findsNothing);
+    final fresh = now.millisecondsSinceEpoch - 60000;
+    await show(tester, {'build': 412, 'status': {'battery': 84, 'charging': true, 'at': fresh}});
+    expect(find.text('Round device battery: 84%, charging'), findsOneWidget);
+    await show(tester, {'build': 412, 'status': {'battery': 84, 'at': fresh - 3600000}});
+    expect(find.byType(Text), findsNothing, reason: 'an old reading is not shown');
   });
 }
