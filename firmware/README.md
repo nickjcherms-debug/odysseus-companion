@@ -43,7 +43,7 @@ design change: `pip install cairosvg`, then `python tools/make_faces.py`.
 `main/hey_morpheus.tflite` is a small microWakeWord model. It listens on the board; nothing is sent until it hears "Hey Morpheus" and
 you start talking. It was trained on December 26, 2026 with computer-made speech in about 1,100 voices, mixed with music and room echo.
 
-Tested with `wake.cc` itself, built for a PC, on about 100 voices it never trained on: it woke for 98% in a quiet room and 92% over
+Tested with `wake.cc` itself, built for a PC, on about 100 voices it never trained on: it woke for 98% in a quiet room and 91% over
 music, and for 1% of sound-alikes such as "hey Orpheus". In 5.3 hours of recorded dinner parties it woke by mistake about once every
 two hours. **It hasn't been tried on the real board or with your own voice yet.** `CUTOFF` in `wake.cc` sets how sure it must be.
 
