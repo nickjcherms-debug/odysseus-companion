@@ -64,6 +64,7 @@ def files(monkeypatch):
     monkeypatch.setattr(pictures, "ENGINE", {n: entry(n) for n in ("engine.zip", "cuda.zip")})
     monkeypatch.setattr(pictures, "MODELS", {k: dict(zip(MODELS[k], map(entry, "abc"))) for k in MODELS})
     monkeypatch.setattr(pictures, "_unload_ollama", lambda: None)
+    monkeypatch.setattr(pictures, "has_card", lambda: True)
     yield site
     s.shutdown()
 
@@ -111,6 +112,13 @@ def test_a_wrong_file_is_never_kept(pics, files):
     assert "didn't arrive" in pics.download["error"] and not list(pics._sub("models").iterdir())
     with pytest.raises(PictureError, match="Download"):
         pics.make("image", "a moon", "square")
+
+
+def test_no_graphics_card_says_so_before_downloading(pics, files, monkeypatch):
+    monkeypatch.setattr(pictures, "has_card", lambda: False)
+    with pytest.raises(PictureError, match="NVIDIA"):
+        pics.install("image")
+    assert files.asked == []
 
 
 def test_not_enough_room_says_so(pics, monkeypatch):
