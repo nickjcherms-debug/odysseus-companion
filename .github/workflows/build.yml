@@ -35,6 +35,10 @@ jobs:
       - name: Try to escape the preview in the real WebView2
         timeout-minutes: 5
         run: python tests/webview2_escape.py
+      - name: Check the picture program is the locked version and starts
+        run: python tests/pictures_engine.py
+        env:
+          PYTHONUTF8: "1"
       - name: Build exe
         run: |
           # The build number tells the installed app (self_update.py) whether a release is newer.

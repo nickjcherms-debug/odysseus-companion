@@ -86,7 +86,7 @@ function pickModel(want) {
 }
 function drawCost() {
   const m = ct.models[$("ct-model").value];
-  $("ct-cost").hidden = !m || m.local;
+  $("ct-cost").hidden = !m || m.local || pc.mode !== "chat";
 }
 
 // ---- opening a chat ----------------------------------------------------------------------------------
@@ -131,7 +131,7 @@ function drawAll() {
 }
 function drawState() {
   const busy = !!ct.live[ct.id];
-  $("ct-send").hidden = busy;
+  $("ct-send").hidden = busy && pc.mode === "chat";
   $("ct-stop").hidden = !busy;
   $("ct-log").setAttribute("aria-busy", busy);
 }
@@ -293,6 +293,7 @@ function ctProblem(text) {
 // ---- sending ---------------------------------------------------------------------------------------------------
 async function send(said) {
   const box = $("ct-input"), text = (said ?? box.value).trim(), m = ct.models[$("ct-model").value];
+  if (pc.mode !== "chat" && said === undefined) return picSend();
   if (!text || ct.live[ct.id] || ct.sending) return;
   if (!m) return ctProblem("Pick a model first. If there are none, add one in Odysseus.");
   ct.sending = true;
@@ -333,7 +334,7 @@ function drawNamed(tools) {
       s.replaceChildren(new Option("Do something in Studio…", ""), ...tools.map((t) => new Option(t.label, t.name)));
     }
   }
-  s.hidden = !$("ct-tools").checked || s.options.length < 2;
+  s.hidden = pc.mode !== "chat" || !$("ct-tools").checked || s.options.length < 2;
 }
 function grow() {
   const t = $("ct-input");

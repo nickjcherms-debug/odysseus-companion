@@ -14,6 +14,7 @@
     <div class="ct-brand"><svg width="30" height="30" viewBox="20 32 156 156" aria-hidden="true"><path d="M94.5 39.8 A70 70 0 1 0 164.3 126 A76 76 0 0 1 94.5 39.8 Z" fill="#FF4FA3" stroke="#FF4FA3" stroke-width="8" stroke-linejoin="round"/><g transform="translate(-16 12)"><path d="M83 112q6-11 12 0M107 112q6-11 12 0" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M89 126q11 15 22 0Z" fill="#1A0B14"/></g></svg><span>Morph</span></div>
     <button type="button" class="ct-nav" id="ct-new"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
     <button type="button" class="ct-nav" id="ct-skills"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 20 8v8l-8 4.500L4 16V8Z"/><path d="M4 8l8 4.500L20 8M12 12.500v8"/></svg>Skills and tools <span class="badge" id="ct-badge" hidden></span></button>
+    <button type="button" class="ct-nav" id="ct-pictures"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.500"/><path d="m5 17 5-4 3 2.500 3-3 3 3"/></svg>Pictures and videos</button>
     <button type="button" class="ct-nav" id="ct-more"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c3 2 6 2 9 0s6-2 9 0M12 3v11M12 4l6 8h-6"/></svg>More in Odysseus</button>
     <label class="ct-find"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="hidden-text">Search chats</span><input id="ct-search" type="search" placeholder="Search chats"></label>
     <h2 class="ct-label">Recent</h2>
@@ -48,7 +49,12 @@
         <label class="hidden-text" for="ct-input">Message Morpheus</label>
         <textarea id="ct-input" rows="2" maxlength="50000" placeholder="Message Morpheus"></textarea>
         <div class="ct-bar">
-          <label class="ct-check"><input type="checkbox" id="ct-tools"> Use tools</label>
+          <label class="hidden-text" for="ct-mode">What to make</label>
+          <select id="ct-mode"><option value="chat">Chat</option><option value="image">Picture</option><option value="video">Video</option></select>
+          <label class="hidden-text" for="pc-shape">Shape</label>
+          <select id="pc-shape" hidden><option value="square">Square</option><option value="wide">Wide</option><option value="tall">Tall</option></select>
+          <label class="ct-check" id="pc-from-label" hidden><input type="checkbox" id="pc-from"> Start from the one shown</label>
+          <label class="ct-check" id="ct-tools-label"><input type="checkbox" id="ct-tools"> Use tools</label>
           <label class="hidden-text" for="ct-named">Do something in Studio. Adds the tool's name to your message</label>
           <select id="ct-named" hidden></select>
           <label class="hidden-text" for="ct-model">Model</label>
@@ -77,6 +83,23 @@
     </div>
     <p id="pv-note" class="pv-note" hidden>Pictures from other websites don't load here.</p>
     <div class="pv-stage" id="pv-stage"></div>
+  </aside>
+  <aside class="pv" id="pics" aria-label="Pictures and videos" hidden>
+    <div class="pv-bar"><h2 class="pv-title">Pictures and videos</h2>
+      <button type="button" class="ct-icon" id="pc-close" aria-label="Close pictures"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="pc-body">
+      <section class="pc-card" id="pc-setup" hidden><p id="pc-setup-text"></p><p id="pc-setup-problem" class="ask-problem" role="alert"></p>
+        <progress id="pc-bar" max="1" aria-label="Download" hidden></progress>
+        <div class="row"><button type="button" class="btn primary" id="pc-get">Download</button><button type="button" class="btn" id="pc-folder">Choose another folder</button>
+          <button type="button" class="btn" id="pc-get-stop" hidden>Pause</button></div></section>
+      <section class="pc-card" id="pc-job" hidden><p id="pc-job-text" role="status"></p><progress id="pc-job-bar" max="1" aria-label="Progress"></progress>
+        <div class="row"><button type="button" class="btn" id="pc-stop">Stop</button></div></section>
+      <p id="pc-none" class="muted" hidden>Nothing here yet. Describe a picture in the message box.</p>
+      <div id="pc-stage" class="pc-stage"></div>
+      <div id="pc-actions" hidden><p id="pc-about" class="small muted"></p>
+        <div class="row"><button type="button" class="btn" id="pc-save">Save a copy</button><button type="button" class="btn" id="pc-move">Make it move</button><button type="button" class="btn quiet" id="pc-delete">Delete</button></div></div>
+      <div id="pc-strip" class="pc-strip"></div>
+    </div>
   </aside>
   <dialog id="rename" aria-labelledby="rn-title"><form id="rn-form" class="form"><h2 id="rn-title">Rename this chat</h2>
     <label class="field">Name <input id="rn-name" maxlength="200"></label>
@@ -439,5 +462,6 @@
 <script src="markdown.js"></script>
 <script src="preview.js"></script>
 <script src="chat.js"></script>
+<script src="pictures.js"></script>
 </body>
 </html>

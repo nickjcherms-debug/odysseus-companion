@@ -1,7 +1,8 @@
 .chat-app{display:grid;grid-template-columns:256px minmax(0,1fr);height:100vh;font-size:16px;line-height:1.55;background:var(--bg)}
 html[style*="zoom: 1.2"] .chat-app{height:calc(100vh / 1.2)}
 html[style*="zoom: 1.4"] .chat-app{height:calc(100vh / 1.4)}
-.with-preview .chat-app{grid-template-columns:256px minmax(0,1fr) minmax(0,1.15fr)}
+.with-preview .chat-app,.with-pictures .chat-app{grid-template-columns:256px minmax(0,1fr) minmax(0,1.15fr)}
+.with-pictures #pv{display:none}
 .hidden-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
@@ -81,9 +82,9 @@ html[style*="zoom: 1.4"] .chat-app{height:calc(100vh / 1.4)}
 .pv-code{flex:1;margin:0;padding:20px;overflow:auto;font:14px/1.6 Consolas,monospace;color:var(--soft)}
 .pv-stopped{margin:auto;color:var(--soft)}
 
-@media (max-width:1180px){.with-preview .chat-app{grid-template-columns:256px minmax(0,1fr)}.pv{position:fixed;inset:0 0 0 256px;z-index:5;margin:12px}}
+@media (max-width:1180px){.with-preview .chat-app,.with-pictures .chat-app{grid-template-columns:256px minmax(0,1fr)}.pv{position:fixed;inset:0 0 0 256px;z-index:5;margin:12px}}
 @media (max-width:900px){
-  .chat-app,.with-preview .chat-app{grid-template-columns:minmax(0,1fr)}
+  .chat-app,.with-preview .chat-app,.with-pictures .chat-app{grid-template-columns:minmax(0,1fr)}
   #ct-menu{display:grid}.pv{left:0}
   .ct-side{position:fixed;inset:0 auto 0 0;z-index:10;width:280px;box-sizing:border-box;visibility:hidden}
   .side-open .ct-side{visibility:visible;box-shadow:0 0 0 100vmax rgba(0,0,0,.6)}
@@ -92,3 +93,14 @@ html[style*="zoom: 1.4"] .chat-app{height:calc(100vh / 1.4)}
 }
 @media (prefers-contrast:more){.ct-side,.ct-box,.pv,.msg.user,.starter,.md-block.code{border:1px solid var(--line2)}}
 @media (forced-colors:active){.ct-chat[aria-current],.btn[aria-pressed=true]{outline:2px solid Highlight}.msg.user,.step,.ct-round,.starter{border:1px solid ButtonText}}
+
+.pc-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:14px;padding:16px}.pc-body p{margin:0}
+.pc-card{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:16px;background:var(--pick);overflow-wrap:anywhere}
+.pc-body progress{width:100%;height:10px;accent-color:var(--accent)}
+.pc-stage{display:flex;justify-content:center}.pc-stage img,.pc-stage video{max-width:100%;max-height:58vh;border-radius:12px}
+.pc-strip{display:flex;flex-direction:column;gap:4px}
+.pc-pick{min-height:44px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--soft);font:inherit;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.pc-pick:hover,.pc-pick[aria-pressed=true]{background:var(--pick);color:var(--text)}
+#pics .pv-title{margin:0;font-size:16px;color:var(--text)}
+/* In a small window the panel floats over the chat, so it leaves the message box free. */
+@media (max-width:1180px){#pics{bottom:190px}.with-pictures .fresh .ct-foot{margin-bottom:0}.with-pictures .starters{display:none!important}}
