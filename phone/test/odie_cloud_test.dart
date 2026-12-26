@@ -50,7 +50,7 @@ void main() {
     await expectLater(cloud.signIn(), throwsA(isA<OdieCloudException>()));
   });
 
-  test('a fresh install uses Odie\'s own Worker, with nothing to type', () async {
+  test('a fresh install uses Morpheus\'s own Worker, with nothing to type', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final cloud = OdieCloud(client: MockClient((r) async => http.Response('{}', 404)));
     await cloud.load();

@@ -64,7 +64,7 @@ class _OdieScreenState extends State<OdieScreen> {
         final last = appState.messages.where((m) => !m.fromUser).lastOrNull;
         final status = switch (appState.link) {
           Link.online => (appState.cloud.signedIn ? 'Online' : (appState.api?.pairing.where ?? 'Connected'), const Color(0xFF5FD39A)),
-          Link.offline => (appState.cloud.signedIn ? 'Can\'t reach Odie' : 'Can\'t reach your PC', const Color(0xFFE07070)),
+          Link.offline => (appState.cloud.signedIn ? 'Can\'t reach Morpheus' : 'Can\'t reach your PC', const Color(0xFFE07070)),
           Link.signInProblem => ('Sign-in problem', const Color(0xFFE07070)),
           Link.unpaired => ('Not paired', const Color(0xFFE07070)),
           Link.unknown => ('Connecting…', accent),
@@ -74,13 +74,13 @@ class _OdieScreenState extends State<OdieScreen> {
         if (listening) {
           (caption, message) = ('Listening', heard.isEmpty ? 'Go ahead, I\'m listening.' : '“$heard”');
         } else if (appState.thinking) {
-          (caption, message) = ('Odie', 'Thinking…');
+          (caption, message) = ('Morpheus', 'Thinking…');
         } else if (appState.link != Link.online && appState.linkDetail.isNotEmpty && last == null) {
-          (caption, message) = ('Odie', '${appState.linkDetail}\nOdie keeps trying every 20 seconds.');
+          (caption, message) = ('Morpheus', '${appState.linkDetail}\nOdie keeps trying every 20 seconds.');
         } else if (last != null) {
-          (caption, message) = ('Odie · ${_ago(last.time)}${last.tag.isEmpty ? '' : ' · ${last.tag}'}', last.text);
+          (caption, message) = ('Morpheus · ${_ago(last.time)}${last.tag.isEmpty ? '' : ' · ${last.tag}'}', last.text);
         } else {
-          (caption, message) = ('Odie', 'Hold the button and ask me anything.');
+          (caption, message) = ('Morpheus', 'Hold the button and ask me anything.');
         }
 
         return Padding(
@@ -89,7 +89,7 @@ class _OdieScreenState extends State<OdieScreen> {
             children: [
               Row(
                 children: [
-                  const Text('Odie', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+                  const Text('Morpheus', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
                   const Spacer(),
                   Semantics(
                     button: true,
@@ -124,7 +124,7 @@ class _OdieScreenState extends State<OdieScreen> {
                     child: ListTile(
                       dense: true,
                       leading: const Icon(Icons.system_update, color: accent),
-                      title: Text('Odie build ${appState.update!.latest} is ready'),
+                      title: Text('Morpheus build ${appState.update!.latest} is ready'),
                       subtitle: const Text('Tap to download. Android then asks you to tap Install.'),
                       onTap: () => openUpdate(appState.update!),
                     ),
@@ -149,7 +149,7 @@ class _OdieScreenState extends State<OdieScreen> {
               OdieCharacter(face: face, size: 210),
               const SizedBox(height: 8),
               Flexible(
-                // Screen readers announce new replies here when Odie isn't reading them aloud itself.
+                // Screen readers announce new replies here when Morpheus isn't reading them aloud itself.
                 child: Semantics(
                   liveRegion: !appState.speakReplies,
                   child: Container(
@@ -170,7 +170,7 @@ class _OdieScreenState extends State<OdieScreen> {
               const Spacer(),
               Semantics(
                 button: true,
-                label: listening ? 'Listening. Double-tap to send.' : 'Talk to Odie. Double-tap to start, or touch and hold while you speak.',
+                label: listening ? 'Listening. Double-tap to send.' : 'Talk to Morpheus. Double-tap to start, or touch and hold while you speak.',
                 child: GestureDetector(
                   onLongPressStart: (_) => _startListening(),
                   onLongPressEnd: (_) => _stopListening(),
@@ -203,7 +203,7 @@ class _OdieScreenState extends State<OdieScreen> {
   }
 }
 
-/// Actions Odie or Studio proposed (send an email, install a skill). Nothing happens without Approve.
+/// Actions Morpheus or Studio proposed (send an email, install a skill). Nothing happens without Approve.
 class NeedsYouSheet extends StatelessWidget {
   const NeedsYouSheet({super.key});
 

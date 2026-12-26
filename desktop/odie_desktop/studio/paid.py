@@ -26,7 +26,7 @@ class PaidAI:
         return self.account.vault
 
     def _report(self) -> bool:
-        """Tells Odie's budget what was spent, however the request ended. True once nothing is left to tell."""
+        """Tells Morpheus's budget what was spent, however the request ended. True once nothing is left to tell."""
         owed = self.vault.studio_owed()
         while owed >= 1e-6:
             part = min(owed, 20.0)
@@ -39,13 +39,13 @@ class PaidAI:
         problem = self.vault.studio_problem(provider, most)
         if problem:
             raise PaidError(problem)
-        # Odie's monthly cap and the phone's emergency stop live on the Worker. No answer means no spending.
+        # Morpheus's monthly cap and the phone's emergency stop live on the Worker. No answer means no spending.
         s1, settings = self.account.call("GET", "/api/settings") if self.account.signed_in else (0, None)
         s2, usage = self.account.call("GET", "/api/usage") if s1 == 200 and self._report() else (0, None)
         if s2 != 200:
-            raise PaidError("Couldn't check your monthly budget with Odie, so nothing was sent. Check the Odie sign-in.")
+            raise PaidError("Couldn't check your monthly budget with Morpheus, so nothing was sent. Check the Morpheus sign-in.")
         if settings.get("paused"):
-            raise PaidError("Odie is paused. Resume it first.")
+            raise PaidError("Morpheus is paused. Resume it first.")
         now = time.strftime("%Y-%m", time.gmtime())
         spent = sum(m["cost_usd"] for m in usage["months"] if m["month"] == now)
         if spent + most > usage["cap_usd"]:

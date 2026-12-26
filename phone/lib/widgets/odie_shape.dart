@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// Odie folded into a widget's shape (water cup, clock, book...), as on the round-screen mockups.
+/// Morpheus folded into a widget's shape (water cup, clock, book...), as on the round-screen mockups.
 /// Same shapes as firmware/tools/make_faces.py draws for the round screen, in a 200x200 box.
 class OdieShape extends StatelessWidget {
   const OdieShape(this.icon, {super.key, this.size = 80});
@@ -141,7 +141,7 @@ class _ShapePainter extends CustomPainter {
       case 'star':
         _eyes(c, 86, 104, 98, 18, 9);
         _smile(c, 128);
-      default:  // drop: Odie's own shape
+      default:  // drop: Morpheus's own shape
         c.drawOval(Rect.fromCenter(center: const Offset(80, 88), width: 16, height: 28), Paint()..color = white.withValues(alpha: .35));
         _eyes(c, 84, 106, 98, 26);
         _smile(c, 132);

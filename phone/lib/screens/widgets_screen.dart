@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import '../widgets/odie_shape.dart';
 
-/// Panels Odie built when asked ("make me a water tracker"), drawn as round faces like the
+/// Panels Morpheus built when asked ("make me a water tracker"), drawn as round faces like the
 /// round screen: swipe between them, details and the rest of the widget underneath.
 /// Each is a description from the Worker; remove one like uninstalling an app.
 class WidgetsScreen extends StatefulWidget {
@@ -46,7 +46,7 @@ class _WidgetsScreenState extends State<WidgetsScreen> {
     super.dispose();
   }
 
-  // "Show my water tracker": Odie asks to show a widget; slide to it.
+  // "Show my water tracker": Morpheus asks to show a widget; slide to it.
   void _jump() {
     final id = appState.showWidget;
     if (id == null) return;
@@ -61,7 +61,7 @@ class _WidgetsScreenState extends State<WidgetsScreen> {
     return ListenableBuilder(
       listenable: appState,
       builder: (context, _) {
-        if (!appState.cloud.signedIn) return const _Note('Sign in with Google in Settings, then ask Odie for a widget.');
+        if (!appState.cloud.signedIn) return const _Note('Sign in with Google in Settings, then ask Morpheus for a widget.');
         final list = appState.widgets.map((w) => Map<String, dynamic>.from(w)).toList();
         final shown = list.isEmpty ? null : list[page.clamp(0, list.length - 1)];
         return RefreshIndicator(
@@ -74,7 +74,7 @@ class _WidgetsScreenState extends State<WidgetsScreen> {
                 child: Text('Widgets', style: Theme.of(context).textTheme.headlineSmall),
               ),
               if (list.isEmpty)
-                const _Note('No widgets yet. Ask Odie, for example "make me a water tracker" or "a checklist for school mornings".')
+                const _Note('No widgets yet. Ask Morpheus, for example "make me a water tracker" or "a checklist for school mornings".')
               else ...[
                 LayoutBuilder(builder: (context, box) {
                   final face = math.min(box.maxWidth * .86 - 24, 380.0);
@@ -133,7 +133,7 @@ Future<void> _act(BuildContext context, Map<String, dynamic> w, int block, Strin
   }
 }
 
-/// One widget as the round screen shows it: true black, a thin progress ring, Odie folded
+/// One widget as the round screen shows it: true black, a thin progress ring, Morpheus folded
 /// into the widget's shape, and the main number big. Sizes follow the 466 px mockups.
 class RoundFace extends StatelessWidget {
   const RoundFace(this.w, {super.key, required this.size});
@@ -383,11 +383,11 @@ class _Details extends StatelessWidget {
             ]),
             Wrap(spacing: 8, children: [
               if (w['reset'] == 'daily') const Chip(label: Text('Resets each morning'), visualDensity: VisualDensity.compact),
-              if (w['pin'] == true) const Chip(label: Text("Around Odie's face"), visualDensity: VisualDensity.compact),
+              if (w['pin'] == true) const Chip(label: Text("Around Morpheus's face"), visualDensity: VisualDensity.compact),
             ]),
             ...rows,
             const SizedBox(height: 4),
-            const Text('Ask Odie to change it, e.g. "make the goal 10".', style: TextStyle(color: muted, fontSize: 12)),
+            const Text('Ask Morpheus to change it, e.g. "make the goal 10".', style: TextStyle(color: muted, fontSize: 12)),
           ]),
         ),
       ),

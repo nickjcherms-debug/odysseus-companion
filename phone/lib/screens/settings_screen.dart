@@ -50,7 +50,7 @@ class SettingsScreen extends StatelessWidget {
           children: [
             const Text('Settings', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 12),
-            _section('Odie account', [
+            _section('Morpheus account', [
               ListTile(
                 leading: Icon(appState.cloud.signedIn ? Icons.verified_user_outlined : Icons.login),
                 title: Text(appState.cloud.signedIn ? 'Signed in as ${appState.cloud.email}' : 'Sign in with Google'),
@@ -82,13 +82,13 @@ class SettingsScreen extends StatelessWidget {
             _section('Accessibility', [
               SwitchListTile(
                 title: const Text('Simple mode'),
-                subtitle: const Text('Bigger text and fewer buttons: just Odie and Settings.'),
+                subtitle: const Text('Bigger text and fewer buttons: just Morpheus and Settings.'),
                 value: appState.simpleMode,
                 onChanged: appState.setSimpleMode,
               ),
               SwitchListTile(
                 title: const Text('Hands-free conversation'),
-                subtitle: const Text('After you ask by voice and Odie answers out loud, it listens again. Stay quiet to stop.'),
+                subtitle: const Text('After you ask by voice and Morpheus answers out loud, it listens again. Stay quiet to stop.'),
                 value: appState.handsFree,
                 onChanged: appState.setHandsFree,
               ),
@@ -127,7 +127,7 @@ class SettingsScreen extends StatelessWidget {
                     color: appState.update?.available == true ? accent : null),
                 title: Text(appState.update?.available == true
                     ? 'Update available: build ${appState.update!.latest}'
-                    : 'Odie ${appState.appVersion}'),
+                    : 'Morpheus ${appState.appVersion}'),
                 subtitle: Text(appState.update?.available == true
                     ? 'Tap to download it. Android will offer to install it as an update; your pairing and chats stay.'
                     : 'Tap to check for a newer build.'),

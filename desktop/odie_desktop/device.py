@@ -1,4 +1,4 @@
-"""The round Odie device over USB-C: find it, flash the newest firmware, set its Wi-Fi."""
+"""The round Morpheus device over USB-C: find it, flash the newest firmware, set its Wi-Fi."""
 from __future__ import annotations
 
 import tempfile
@@ -16,10 +16,10 @@ NVS_OFFSET, OTADATA_OFFSET, OTADATA_SIZE, APP_OFFSET = 0x9000, 0xF000, 0x2000, 0
 
 
 def split_image(merged: bytes) -> tuple[bytes, bytes, bytes]:
-    """The merged release image, minus the NVS area that holds Odie's Wi-Fi and link.
-    The blank otadata is written too, so Odie boots the freshly flashed first slot."""
+    """The merged release image, minus the NVS area that holds Morpheus's Wi-Fi and link.
+    The blank otadata is written too, so Morpheus boots the freshly flashed first slot."""
     if len(merged) <= APP_OFFSET or merged[:1] != b"\xe9" or merged[APP_OFFSET:APP_OFFSET + 1] != b"\xe9":
-        raise OSError("The firmware download isn't an Odie firmware image")
+        raise OSError("The firmware download isn't a Morpheus firmware image")
     return merged[:NVS_OFFSET], merged[OTADATA_OFFSET:OTADATA_OFFSET + OTADATA_SIZE], merged[APP_OFFSET:]
 
 
@@ -35,7 +35,7 @@ def flash(port: str, log) -> None:
     import esptool
 
     path = Path(tempfile.gettempdir()) / "odie-firmware.bin"
-    log("Downloading the newest Odie firmware from GitHub")
+    log("Downloading the newest Morpheus firmware from GitHub")
     urllib.request.urlretrieve(FIRMWARE_URL, path)
     parts = dict(zip(("boot", "otadata", "app"), split_image(path.read_bytes())))
     for name, data in parts.items():
@@ -45,7 +45,7 @@ def flash(port: str, log) -> None:
                   "0x0", str(path.parent / "odie-boot.bin"),
                   hex(OTADATA_OFFSET), str(path.parent / "odie-otadata.bin"),
                   hex(APP_OFFSET), str(path.parent / "odie-app.bin")])
-    log("Flashed. Odie is restarting")
+    log("Flashed. Morpheus is restarting")
 
 
 def send_commands(port: str, lines: list[str]) -> None:
@@ -63,7 +63,7 @@ def send_commands(port: str, lines: list[str]) -> None:
                 if answer == "ok":
                     break
                 if answer.startswith("error") or time.time() > deadline:
-                    raise OSError(f"Odie didn't accept '{line.split()[0]}': {answer or 'no answer'}")
+                    raise OSError(f"Morpheus didn't accept '{line.split()[0]}': {answer or 'no answer'}")
 
 
 def set_up(port: str, ssid: str, password: str, url: str) -> None:

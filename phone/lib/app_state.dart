@@ -56,12 +56,12 @@ class AppState extends ChangeNotifier {
   bool thinking = false;
   bool speakReplies = true;
   double speechRate = 0.5;
-  bool handsFree = false;  // after a spoken question, listen again once Odie finishes speaking
-  bool simpleMode = false;  // bigger text, just the Odie and Settings tabs
-  VoidCallback? listenAgain;  // set by the Odie screen while it's showing
-  List<dynamic> needsYou = [];  // actions Odie proposed that wait for an Approve tap
-  List<dynamic> widgets = [];  // panels Odie built on request (Widgets tab)
-  Map<String, dynamic>? justAdded;  // the widget Odie just made, offered with Undo
+  bool handsFree = false;  // after a spoken question, listen again once Morpheus finishes speaking
+  bool simpleMode = false;  // bigger text, just the Morpheus and Settings tabs
+  VoidCallback? listenAgain;  // set by the Morpheus screen while it's showing
+  List<dynamic> needsYou = [];  // actions Morpheus proposed that wait for an Approve tap
+  List<dynamic> widgets = [];  // panels Morpheus built on request (Widgets tab)
+  Map<String, dynamic>? justAdded;  // the widget Morpheus just made, offered with Undo
   String? showWidget;  // "show my water tracker": the widget to slide to
   String sharedText = '';  // text from Android's share menu, waiting in the chat box
   String? sessionId;
@@ -74,7 +74,7 @@ class AppState extends ChangeNotifier {
 
   bool get paired => api != null;
 
-  /// Odie can chat: signed in to the Odie Worker (works without the PC) or paired with Odysseus.
+  /// Morpheus can chat: signed in to the Morpheus Worker (works without the PC) or paired with Odysseus.
   bool get ready => cloud.signedIn || paired;
 
   static OdysseusApi _apiFor(Pairing p) => OdysseusApi(p, client: RelayClient(p));
@@ -111,7 +111,7 @@ class AppState extends ChangeNotifier {
       refreshLink();
     }
     checkUpdates(quiet: true);
-    // Looks again every 6 hours while Odie is open; the home screen shows a tap-to-install notice.
+    // Looks again every 6 hours while Morpheus is open; the home screen shows a tap-to-install notice.
     _updateTimer ??= Timer.periodic(const Duration(hours: 6), (_) => checkUpdates(quiet: true));
   }
 
@@ -131,7 +131,7 @@ class AppState extends ChangeNotifier {
 
   Timer? _retry;
 
-  /// Checks the connection every 20 seconds while it's down, so Odie
+  /// Checks the connection every 20 seconds while it's down, so Morpheus
   /// reconnects by itself when the PC or the network comes back.
   void _startRetries() {
     _retry?.cancel();
@@ -151,9 +151,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Google sign-in through the Odie Worker. Defaults to the relay address the phone was paired with.
+  /// Google sign-in through the Morpheus Worker. Defaults to the relay address the phone was paired with.
   Future<void> signIn(String url) async {
-    await cloud.setUrl(url.isNotEmpty ? url : defaultWorker);  // Odie's own Worker unless someone chose another
+    await cloud.setUrl(url.isNotEmpty ? url : defaultWorker);  // Morpheus's own Worker unless someone chose another
     notifyListeners();
     try {
       await cloud.signIn();
@@ -205,7 +205,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Looks for a newer Odie build on GitHub. [quiet] skips errors (startup check).
+  /// Looks for a newer Morpheus build on GitHub. [quiet] skips errors (startup check).
   Timer? _updateTimer;
 
   Future<String> checkUpdates({bool quiet = false}) async {
@@ -301,7 +301,7 @@ class AppState extends ChangeNotifier {
     await _save();
     notifyListeners();
     if (speakReplies && link == Link.online) {
-      await voice.speak(reply);  // returns when Odie has finished speaking
+      await voice.speak(reply);  // returns when Morpheus has finished speaking
       if (spoken && handsFree) listenAgain?.call();
     }
   }
@@ -327,7 +327,7 @@ class AppState extends ChangeNotifier {
       return;  // keep what's on screen
     }
     notifyListeners();
-    // Live parts ask the Worker, which only asks Odie again once an answer is older than the widget allows.
+    // Live parts ask the Worker, which only asks Morpheus again once an answer is older than the widget allows.
     for (final w in List<dynamic>.from(widgets)) {
       final blocks = w['blocks'] as List;
       for (var i = 0; i < blocks.length; i++) {
@@ -336,7 +336,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// A tap on part of a widget. Returns Odie's reply for a button, or an error to show.
+  /// A tap on part of a widget. Returns Morpheus's reply for a button, or an error to show.
   Future<String?> widgetAct(String id, int block, String op) async {
     try {
       final r = await cloud.widgetAct(id, block, op);

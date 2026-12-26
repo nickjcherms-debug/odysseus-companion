@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 
 /// What the desktop app's pairing QR code holds:
 ///   {"v":2,"relay","room","dev","rt","k","token"}
-/// Odie always reaches the PC through your relay.
+/// Morpheus always reaches the PC through your relay.
 class Pairing {
   Pairing.relay(
       {required this.relay,
@@ -36,14 +36,14 @@ class Pairing {
     try {
       data = jsonDecode(raw.trim());
     } on FormatException {
-      throw const FormatException('That code is not an Odie pairing code.');
+      throw const FormatException('That code is not a Morpheus pairing code.');
     }
     if (data is Map && data['v'] == 1) {
       throw const FormatException(
           "That's Odysseus's own pairing code. In the Odysseus desktop app, go to Phone and press “Pair a phone”.");
     }
     if (data is! Map || data['v'] != 2) {
-      throw const FormatException('That code is not an Odie pairing code.');
+      throw const FormatException('That code is not a Morpheus pairing code.');
     }
     final relay = '${data['relay'] ?? ''}'.trim();
     final room = '${data['room'] ?? ''}';
@@ -156,7 +156,7 @@ class OdysseusApi {
   /// Creates a chat session on the server and returns its id.
   Future<String> createSession(ModelChoice choice) async {
     final data = await _send(_http.post(_u('/api/session'), headers: _auth, body: {
-      'name': 'Odie (phone)',
+      'name': 'Morpheus (phone)',
       'endpoint_id': choice.endpointId,
       'model': choice.model,
     }));

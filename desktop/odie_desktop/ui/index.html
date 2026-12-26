@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Odie</title>
+<title>Morph</title>
 <!-- Frames: previews are written straight into the page, so no frame may load an address, not even by sending itself there. -->
 <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'none'">
 <link rel="stylesheet" href="style.css">
@@ -11,7 +11,7 @@
 <body>
 <div id="chat-app" class="chat-app fresh">
   <nav class="ct-side" id="ct-side" aria-label="Chats">
-    <div class="ct-brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1.5C16 1.5 5 13 5 20a11 11 0 0 0 22 0C27 13 16 1.5 16 1.5Z" fill="#FF4FA3"/><path d="M10.5 19.5q1.7-2.2 3.4 0M18.1 19.5q1.7-2.2 3.4 0" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M13.4 22.6h5.2a2.6 2.6 0 0 1-5.2 0Z" fill="#1A0B14"/></svg><span>Odie</span></div>
+    <div class="ct-brand"><svg width="30" height="30" viewBox="20 32 156 156" aria-hidden="true"><path d="M94.5 39.8 A70 70 0 1 0 164.3 126 A76 76 0 0 1 94.5 39.8 Z" fill="#FF4FA3" stroke="#FF4FA3" stroke-width="8" stroke-linejoin="round"/><g transform="translate(-16 12)"><path d="M83 112q6-11 12 0M107 112q6-11 12 0" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M89 126q11 15 22 0Z" fill="#1A0B14"/></g></svg><span>Morph</span></div>
     <button type="button" class="ct-nav" id="ct-new"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
     <button type="button" class="ct-nav" id="ct-skills"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 20 8v8l-8 4.500L4 16V8Z"/><path d="M4 8l8 4.500L20 8M12 12.500v8"/></svg>Skills and tools <span class="badge" id="ct-badge" hidden></span></button>
     <button type="button" class="ct-nav" id="ct-more"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c3 2 6 2 9 0s6-2 9 0M12 3v11M12 4l6 8h-6"/></svg>More in Odysseus</button>
@@ -34,7 +34,7 @@
     </header>
     <div class="ct-scroll" id="ct-scroll">
       <div class="ct-column">
-        <div class="ct-hello" id="ct-hello"><svg width="84" height="84" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1.5C16 1.5 5 13 5 20a11 11 0 0 0 22 0C27 13 16 1.5 16 1.5Z" fill="#FF4FA3"/><path d="M10.5 19.5q1.7-2.2 3.4 0M18.1 19.5q1.7-2.2 3.4 0" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M13.4 22.6h5.2a2.6 2.6 0 0 1-5.2 0Z" fill="#1A0B14"/></svg><h2>What are we making?</h2></div>
+        <div class="ct-hello" id="ct-hello"><svg width="84" height="84" viewBox="20 32 156 156" aria-hidden="true"><path d="M94.5 39.8 A70 70 0 1 0 164.3 126 A76 76 0 0 1 94.5 39.8 Z" fill="#FF4FA3" stroke="#FF4FA3" stroke-width="8" stroke-linejoin="round"/><g transform="translate(-16 12)"><path d="M83 112q6-11 12 0M107 112q6-11 12 0" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M89 126q11 15 22 0Z" fill="#1A0B14"/></g></svg><h2>What are we making?</h2></div>
         <div id="ct-log" class="ct-log"></div>
         <p id="ct-waiting" class="muted" role="status" hidden>Sending…</p>
         <div id="ct-studio" class="studio-list" aria-live="polite"></div>
@@ -45,8 +45,8 @@
       <div class="ct-problem" id="ct-problem" role="alert" hidden><span id="ct-problem-text"></span>
         <button type="button" class="btn" id="ct-link" hidden>Link Odysseus</button><button type="button" class="btn" id="ct-start" hidden>Start Odysseus</button><button type="button" class="btn" id="ct-signin" hidden>Sign in</button></div>
       <form class="ct-box" id="ct-form">
-        <label class="hidden-text" for="ct-input">Message Odie</label>
-        <textarea id="ct-input" rows="2" maxlength="50000" placeholder="Message Odie"></textarea>
+        <label class="hidden-text" for="ct-input">Message Morpheus</label>
+        <textarea id="ct-input" rows="2" maxlength="50000" placeholder="Message Morpheus"></textarea>
         <div class="ct-bar">
           <label class="ct-check"><input type="checkbox" id="ct-tools"> Use tools</label>
           <label class="hidden-text" for="ct-named">Do something in Studio. Adds the tool's name to your message</label>
@@ -56,7 +56,7 @@
           <button type="submit" class="ct-round" id="ct-send" aria-label="Send"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
           <button type="button" class="ct-round" id="ct-stop" aria-label="Stop answering" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>
         </div>
-        <p id="ct-cost" class="small muted" hidden>This model may cost money. Odie's monthly cap doesn't cover it.</p>
+        <p id="ct-cost" class="small muted" hidden>This model may cost money. Morpheus's monthly cap doesn't cover it.</p>
       </form>
       <div class="starters" id="ct-starters"></div>
     </div>
@@ -85,12 +85,12 @@
 <div class="shell" id="settings-app" hidden>
   <nav class="side" aria-label="Sections">
     <div class="brand">
-      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1.5C16 1.5 5 13 5 20a11 11 0 0 0 22 0C27 13 16 1.5 16 1.5Z" fill="#FF4FA3"/><path d="M10.5 19.5q1.7-2.2 3.4 0M18.1 19.5q1.7-2.2 3.4 0" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M13.4 22.6h5.2a2.6 2.6 0 0 1-5.2 0Z" fill="#1A0B14"/></svg>
+      <svg width="26" height="26" viewBox="20 32 156 156" aria-hidden="true"><path d="M94.5 39.8 A70 70 0 1 0 164.3 126 A76 76 0 0 1 94.5 39.8 Z" fill="#FF4FA3" stroke="#FF4FA3" stroke-width="8" stroke-linejoin="round"/><g transform="translate(-16 12)"><path d="M83 112q6-11 12 0M107 112q6-11 12 0" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M89 126q11 15 22 0Z" fill="#1A0B14"/></g></svg>
       <span>Settings</span>
     </div>
     <button class="nav back" id="back-to-chat">← Back to chat</button>
     <button class="nav active" data-page="overview">Overview</button>
-    <button class="nav" data-page="odie">Odie</button>
+    <button class="nav" data-page="odie">Morpheus</button>
     <button class="nav" data-page="ai">AI accounts</button>
     <button class="nav" data-page="family">Family</button>
     <button class="nav" data-page="tools">Tools</button>
@@ -122,7 +122,7 @@
         </div>
       </header>
       <div class="card" id="setup-card" hidden>
-        <h2>Set up Odie</h2>
+        <h2>Set up Morpheus</h2>
         <ol class="checklist" id="setup-list"></ol>
       </div>
       <div class="grid4">
@@ -143,8 +143,8 @@
 
     <!-- ODIE -->
     <section class="page" id="page-odie" hidden>
-      <header class="page-head"><div><h1 tabindex="-1">Odie</h1>
-        <p class="muted">Sign in with Google to link this PC, your phone and the round device. Odie also gets your Gmail (read and draft), Calendar and the Drive files it makes.</p></div></header>
+      <header class="page-head"><div><h1 tabindex="-1">Morpheus</h1>
+        <p class="muted">Sign in with Google to link this PC, your phone and the round device. Morpheus also gets your Gmail (read and draft), Calendar and the Drive files it makes.</p></div></header>
       <div class="card form">
         <h2>Account</h2>
         <p class="muted" id="od-account">Not signed in.</p>
@@ -152,10 +152,10 @@
           <button class="btn primary" id="od-signin">Sign in with Google</button>
           <button class="btn" id="od-signout" hidden>Sign out</button>
         </div>
-        <!-- Odie's own Worker is built in; only someone running their own needs this. -->
+        <!-- Morpheus's own Worker is built in; only someone running their own needs this. -->
         <details class="adv">
-          <summary>Advanced: use a different Odie Worker</summary>
-          <label class="field" for="od-url">Worker address (leave blank for Odie's own) <input id="od-url" placeholder="https://odie-relay.nickjcherms.workers.dev"></label>
+          <summary>Advanced: use a different Morpheus Worker</summary>
+          <label class="field" for="od-url">Worker address (leave blank for Morpheus's own) <input id="od-url" placeholder="https://odie-relay.nickjcherms.workers.dev"></label>
           <button class="btn" id="od-url-save">Save address</button>
         </details>
       </div>
@@ -176,17 +176,17 @@
           <label class="field">Face color <input id="od-color" type="color"></label>
           <label class="field">Monthly budget for all AI, including this PC's AI accounts (US$) <input id="od-cap" type="number" min="0" max="1000" step="1"></label>
           <label class="field">Time zone <input id="od-tz" placeholder="America/Los_Angeles"></label>
-          <button class="btn primary" id="od-save">Save Odie settings</button>
+          <button class="btn primary" id="od-save">Save Morpheus settings</button>
         </div>
         <div class="card form">
           <h2>Link the round device</h2>
-          <p class="muted">Odie shows a 6-letter code on its screen after its Wi-Fi is set (see Round device).</p>
+          <p class="muted">Morpheus shows a 6-letter code on its screen after its Wi-Fi is set (see Round device).</p>
           <div class="row"><input id="od-code" maxlength="6" placeholder="ABC123" aria-label="Link code" style="text-transform:uppercase">
             <button class="btn primary" id="od-link">Link</button></div>
         </div>
         <div class="card">
           <div class="row between"><h2>Memory</h2><button class="btn" id="od-mem-sync">Sync with Google Drive now</button></div>
-          <label class="check"><input type="checkbox" id="od-mem-auto"> Odie remembers things on its own</label>
+          <label class="check"><input type="checkbox" id="od-mem-auto"> Morpheus remembers things on its own</label>
           <p class="muted small" id="od-mem-drive">Also kept in the "Odie Memory" folder in your Google Drive, where you can edit or delete lines.</p>
           <ul id="od-memory" class="devices"></ul>
         </div>
@@ -200,11 +200,11 @@
     <!-- FAMILY -->
     <section class="page" id="page-family" hidden aria-labelledby="family-title">
       <header class="page-head"><div><h1 id="family-title" tabindex="-1">Family</h1>
-        <p class="muted">Invite the adults in your house. Each person signs in to the Odie phone app with their own Google account and gets a private Odie: their own chat and memory (kept in their own Google Drive), and a monthly limit you set here. They use this PC's AI when it's on, and Claude through Cloudflare when it's off. Only you can change AI keys, tools, the round device and these settings.</p></div></header>
+        <p class="muted">Invite the adults in your house. Each person signs in to the Morph phone app with their own Google account and gets a private Morpheus: their own chat and memory (kept in their own Google Drive), and a monthly limit you set here. They use this PC's AI when it's on, and Claude through Cloudflare when it's off. Only you can change AI keys, tools, the round device and these settings.</p></div></header>
       <div class="card form">
         <h2>Invite someone</h2>
         <label class="field" for="fm-email">Their Google email <input id="fm-email" type="email" autocomplete="off" placeholder="name@gmail.com"></label>
-        <label class="field" for="fm-name">Name Odie calls them <input id="fm-name" maxlength="40" placeholder="Sam"></label>
+        <label class="field" for="fm-name">Name Morpheus calls them <input id="fm-name" maxlength="40" placeholder="Sam"></label>
         <label class="field" for="fm-cap">Monthly limit (US$) <input id="fm-cap" type="number" min="0" max="100" step="1" value="5"></label>
         <button class="btn primary" id="fm-add">Invite</button>
       </div>
@@ -214,11 +214,11 @@
     <!-- AI ACCOUNTS -->
     <section class="page" id="page-ai" hidden>
       <header class="page-head"><div><h1 tabindex="-1">AI accounts</h1>
-        <p class="muted">Keys are encrypted on this PC and never leave it. With the Auto brain, Odie tries the local AI first, then Gemini, Claude and OpenAI, skipping any without a key or over its cap.</p></div>
+        <p class="muted">Keys are encrypted on this PC and never leave it. With the Auto brain, Morpheus tries the local AI first, then Gemini, Claude and OpenAI, skipping any without a key or over its cap.</p></div>
         <button class="btn danger" id="ai-pause">Emergency stop</button></header>
-      <p class="card muted" id="ai-paused" hidden>Odie is paused. Only free quick commands (time, timers, volume) answer until you press Resume.</p>
+      <p class="card muted" id="ai-paused" hidden>Morpheus is paused. Only free quick commands (time, timers, volume) answer until you press Resume.</p>
       <div class="card form">
-        <h2>How Odie picks an AI</h2>
+        <h2>How Morpheus picks an AI</h2>
         <label class="field">Use <select id="ai-pin">
           <option value="auto">Auto: cheapest that answers</option><option value="local">Local AI only</option>
           <option value="gemini">Gemini only</option><option value="claude">Claude only</option><option value="openai">OpenAI only</option></select></label>
@@ -228,8 +228,8 @@
       <div class="card"><h2>Local AI</h2><p class="muted" id="ai-local"></p>
         <div class="row"><button class="btn primary" id="ai-link-ody" hidden>Link Odysseus</button></div>
         <div id="ai-ody-pick" hidden>
-          <label class="field" for="ai-ody-model">Odysseus model Odie asks first <select id="ai-ody-model"></select></label>
-          <p class="muted small">Models on this PC are listed first. If one fails, Odie tries the next and remembers the one that answers.</p>
+          <label class="field" for="ai-ody-model">Odysseus model Morpheus asks first <select id="ai-ody-model"></select></label>
+          <p class="muted small">Models on this PC are listed first. If one fails, Morpheus tries the next and remembers the one that answers.</p>
           <button class="btn" id="ai-ody-save">Use this model</button>
         </div></div>
       <div id="ai-cards"></div>
@@ -238,11 +238,11 @@
     <!-- TOOLS -->
     <section class="page" id="page-tools" hidden>
       <header class="page-head"><div><h1 tabindex="-1">Tools</h1>
-        <p class="muted">Custom commands Odie follows. They work on the device and phone as soon as you save.</p></div></header>
+        <p class="muted">Custom commands Morpheus follows. They work on the device and phone as soon as you save.</p></div></header>
       <div class="card form">
         <h2 id="tl-title">New tool</h2>
         <label class="field">Name <input id="tl-name" maxlength="60" placeholder="Bedtime"></label>
-        <label class="field">What Odie should do <textarea id="tl-prompt" rows="3" maxlength="2000" placeholder="When I say goodnight, remind me to charge you."></textarea></label>
+        <label class="field">What Morpheus should do <textarea id="tl-prompt" rows="3" maxlength="2000" placeholder="When I say goodnight, remind me to charge you."></textarea></label>
         <label class="check"><input type="checkbox" id="tl-enabled" checked> Turned on</label>
         <div class="row"><button class="btn primary" id="tl-save">Save tool</button><button class="btn" id="tl-new">Clear</button></div>
       </div>
@@ -269,7 +269,7 @@
       <div class="card"><h2>Installed</h2><ul id="studio-installed" class="devices"></ul></div>
       <div class="card">
         <h2>One memory</h2>
-        <p class="muted">Copy what Odysseus remembers into Odie's memory, so both share it. You see the whole list before anything is copied.</p>
+        <p class="muted">Copy what Odysseus remembers into Morpheus's memory, so both share it. You see the whole list before anything is copied.</p>
         <div class="row"><button class="btn" id="studio-memory">Show what would be copied</button></div>
       </div>
       <div class="card form">
@@ -282,7 +282,7 @@
 
     <section class="page" id="page-widgets" hidden aria-labelledby="widgets-title">
       <header class="page-head"><div><h1 id="widgets-title" tabindex="-1">Widgets</h1>
-        <p class="muted">Panels Odie built when you asked, like "make me a water tracker". They show in the Widgets tab of the phone app. Ask Odie to change one, or remove it here like uninstalling an app.</p></div></header>
+        <p class="muted">Panels Morpheus built when you asked, like "make me a water tracker". They show in the Widgets tab of the phone app. Ask Morpheus to change one, or remove it here like uninstalling an app.</p></div></header>
       <div id="wg-list" aria-live="polite"></div>
     </section>
 
@@ -310,34 +310,34 @@
     <!-- ROUND DEVICE -->
     <section class="page" id="page-device" hidden>
       <header class="page-head"><div><h1 tabindex="-1">Round device</h1>
-        <p class="muted">Plug Odie into this PC with a USB-C data cable.</p></div></header>
+        <p class="muted">Plug Morpheus into this PC with a USB-C data cable.</p></div></header>
       <div class="card form">
         <h2>1. Install or update the firmware</h2>
-        <p class="muted">Downloads the newest Odie build from GitHub and flashes it. If it can't connect, hold BOOT while you plug Odie in.</p>
+        <p class="muted">Downloads the newest Morpheus build from GitHub and flashes it. If it can't connect, hold BOOT while you plug Morpheus in.</p>
         <button class="btn primary" id="dv-flash">Flash newest firmware</button>
       </div>
       <div class="card form">
         <h2>2. Wi-Fi</h2>
-        <p class="muted">Sent over the cable, along with your Worker address. Odie uses 2.4 GHz Wi-Fi only.</p>
+        <p class="muted">Sent over the cable, along with your Worker address. Morpheus uses 2.4 GHz Wi-Fi only.</p>
         <label class="field">Wi-Fi name <input id="dv-ssid" maxlength="32" autocomplete="off"></label>
         <label class="field">Wi-Fi password <input id="dv-pass" type="password" maxlength="64" autocomplete="off"></label>
-        <button class="btn primary" id="dv-setup">Send to Odie</button>
+        <button class="btn primary" id="dv-setup">Send to Morpheus</button>
       </div>
-      <div class="card"><h2>3. Link it</h2><p class="muted">Odie restarts and shows a code. Enter it on the Odie page.</p>
+      <div class="card"><h2>3. Link it</h2><p class="muted">Morpheus restarts and shows a code. Enter it on the Morpheus page.</p>
         <p id="dv-status" class="muted" role="status"></p></div>
     </section>
 
     <!-- PHONE -->
     <section class="page" id="page-phone" hidden>
       <header class="page-head"><div><h1 tabindex="-1">Phone</h1>
-        <p class="muted">Connect the Odie app on your Android phone, at home or on cellular.</p></div></header>
+        <p class="muted">Connect the Morph app on your Android phone, at home or on cellular.</p></div></header>
 
       <div class="card">
         <div class="row between">
           <h2>Your own relay (works anywhere)</h2>
           <span class="pill" id="rl-pill">Off</span>
         </div>
-        <p class="muted small">Your PC and phone both connect out to your Odie relay on Cloudflare, so nothing on your router is opened. Messages are encrypted end to end with a key from the pairing code. The relay can't read them.</p>
+        <p class="muted small">Your PC and phone both connect out to your Morpheus relay on Cloudflare, so nothing on your router is opened. Messages are encrypted end to end with a key from the pairing code. The relay can't read them.</p>
         <label class="field">Relay address
           <input id="rl-url" placeholder="https://odie-relay.your-name.workers.dev"></label>
         <label class="field">Registration key (only needed the first time this PC connects)
@@ -363,9 +363,9 @@
     </section>
 
     <dialog id="qr-dialog">
-      <h2>Scan with Odie</h2>
-      <p class="muted small">Open Odie on <strong id="qr-name"></strong> and tap “Scan pairing code”. This code holds the phone's keys, so close this as soon as it's scanned and don't share a picture of it.</p>
-      <img id="qr-img" alt="Pairing code for the Odie app" width="320" height="320">
+      <h2>Scan with Morpheus</h2>
+      <p class="muted small">Open Morpheus on <strong id="qr-name"></strong> and tap “Scan pairing code”. This code holds the phone's keys, so close this as soon as it's scanned and don't share a picture of it.</p>
+      <img id="qr-img" alt="Pairing code for the Morph app" width="320" height="320">
       <div class="row"><button class="btn primary" id="qr-done">Done</button></div>
     </dialog>
 

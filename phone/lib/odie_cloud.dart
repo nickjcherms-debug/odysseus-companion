@@ -7,7 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
-/// The Odie Worker on Cloudflare, used until someone enters another address.
+/// The Morpheus Worker on Cloudflare, used until someone enters another address.
 const defaultWorker = 'https://odie-relay.nickjcherms.workers.dev';
 
 class OdieCloudException implements Exception {
@@ -18,7 +18,7 @@ class OdieCloudException implements Exception {
   String toString() => message;
 }
 
-/// Your Odie account on the Cloudflare Worker: Google sign-in, the brain, settings,
+/// Your Morpheus account on the Cloudflare Worker: Google sign-in, the brain, settings,
 /// tools, usage and linked devices. Works without the PC.
 class OdieCloud {
   OdieCloud({http.Client? client}) : _http = client ?? http.Client();
@@ -54,7 +54,7 @@ class OdieCloud {
   /// Opens Google sign-in in the browser and waits for it to finish there.
   /// Only this app holds the secret that collects the result.
   Future<void> signIn() async {
-    if (!url.startsWith('https://')) throw OdieCloudException('Enter your Odie Worker address (https://…) first.');
+    if (!url.startsWith('https://')) throw OdieCloudException('Enter your Morpheus Worker address (https://…) first.');
     final rnd = Random.secure();
     final verifier = base64Url.encode(List.generate(48, (_) => rnd.nextInt(256))).replaceAll('=', '');
     final challenge = _hex((await Sha256().hash(utf8.encode(verifier))).bytes);
@@ -115,9 +115,9 @@ class OdieCloud {
     try {
       r = await http.Response.fromStream(await _http.send(req).timeout(const Duration(seconds: 40)));
     } on TimeoutException {
-      throw OdieCloudException('Odie took too long to answer.');
+      throw OdieCloudException('Morpheus took too long to answer.');
     } catch (_) {
-      throw OdieCloudException("Can't reach Odie. Check your connection.");
+      throw OdieCloudException("Can't reach Morpheus. Check your connection.");
     }
     dynamic data;
     try {
@@ -132,12 +132,12 @@ class OdieCloud {
               .catchError((_) => http.Response('', 0));
       if (check.statusCode == 401) {
         await signOut();
-        throw OdieCloudException('Odie signed this phone out. Sign in again.', status: 401);
+        throw OdieCloudException('Morpheus signed this phone out. Sign in again.', status: 401);
       }
-      throw OdieCloudException("Odie couldn't do that just now. Try again.");
+      throw OdieCloudException("Morpheus couldn't do that just now. Try again.");
     }
     if (r.statusCode >= 400) {
-      throw OdieCloudException(data is Map && data['error'] != null ? '${data['error']}' : 'Odie answered with error ${r.statusCode}.',
+      throw OdieCloudException(data is Map && data['error'] != null ? '${data['error']}' : 'Morpheus answered with error ${r.statusCode}.',
           status: r.statusCode);
     }
     return data;
@@ -163,5 +163,5 @@ class OdieCloud {
   Future<Map<String, dynamic>> memory() async => Map<String, dynamic>.from(await _send('GET', '/api/memory'));
   Future<void> forget(String id) => _send('DELETE', '/api/memory/${Uri.encodeComponent(id)}');
   Future<Map<String, dynamic>> syncMemory() async => Map<String, dynamic>.from(await _send('POST', '/api/memory/sync'));
-  Future<void> linkDevice(String code) => _send('POST', '/link/approve', body: {'code': code, 'name': 'Odie round screen'});
+  Future<void> linkDevice(String code) => _send('POST', '/link/approve', body: {'code': code, 'name': 'Morpheus round screen'});
 }

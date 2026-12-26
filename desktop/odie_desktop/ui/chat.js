@@ -137,7 +137,7 @@ function drawState() {
 }
 function messageNode(m) {
   const box = el("article", "msg " + m.role);
-  box.setAttribute("aria-label", m.role === "user" ? "You" : "Odie");
+  box.setAttribute("aria-label", m.role === "user" ? "You" : "Morpheus");
   if (m.role === "user") { box.append(el("p", "", m.text)); return box; }
   const steps = el("div", "steps-box"), text = el("div", "md"), ask = el("div", "ask-box");
   box.append(steps, text, ask);
@@ -278,7 +278,7 @@ async function finished(e, live) {
   drawAll();
   ctProblem(e.error);
   const last = ct.messages.at(-1);
-  $("ct-said").textContent = last && last.role === "assistant" ? (last.ask ? "Odie needs your answer. " : "Odie answered. ") + last.text.slice(0, 1500) : "";
+  $("ct-said").textContent = last && last.role === "assistant" ? (last.ask ? "Morpheus needs your answer. " : "Morpheus answered. ") + last.text.slice(0, 1500) : "";
   loadChats();
 }
 

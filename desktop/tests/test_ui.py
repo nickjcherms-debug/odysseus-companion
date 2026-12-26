@@ -117,7 +117,7 @@ def test_enter_sends_and_the_answer_streams_in(page):
     page.wait_for_selector("#ct-send:visible")
     assert page.locator(".msg.assistant").all_inner_texts() == ["Hello you"]
     assert page.locator(".msg.user").count() == 1
-    assert page.inner_text("#ct-said") == "Odie answered. Hello **you**"
+    assert page.inner_text("#ct-said") == "Morpheus answered. Hello **you**"
 
 
 def test_a_failed_send_keeps_the_words(page):

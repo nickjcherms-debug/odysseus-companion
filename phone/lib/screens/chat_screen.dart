@@ -49,7 +49,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Expanded(
             child: msgs.isEmpty
                 ? const Center(
-                    child: Text('Messages with Odie show up here.', style: TextStyle(color: muted)))
+                    child: Text('Messages with Morpheus show up here.', style: TextStyle(color: muted)))
                 : ListView.builder(
                     controller: _scroll,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -58,7 +58,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       if (i == msgs.length) {
                         return const Padding(
                           padding: EdgeInsets.all(12),
-                          child: Row(children: [OdieCharacter(face: 'thinking', size: 32), SizedBox(width: 8), Text('Odie is thinking…', style: TextStyle(color: muted))]),
+                          child: Row(children: [OdieCharacter(face: 'thinking', size: 32), SizedBox(width: 8), Text('Morpheus is thinking…', style: TextStyle(color: muted))]),
                         );
                       }
                       final m = msgs[i];
@@ -99,7 +99,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _send(),
                   decoration: InputDecoration(
-                    hintText: 'Message Odie',
+                    hintText: 'Message Morpheus',
                     filled: true,
                     fillColor: panel,
                     border: OutlineInputBorder(

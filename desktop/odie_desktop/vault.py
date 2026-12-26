@@ -197,7 +197,7 @@ class Vault:
         return {"ok": True, "message": "The key works"}
 
     def _has_room(self, p: str) -> bool:
-        # One overall budget, the Odie page's: the Worker counts this PC's spend and stops asking at the cap.
+        # One overall budget, the Morpheus page's: the Worker counts this PC's spend and stops asking at the cap.
         cap = self.setting(p)["cap"]
         return cap is None or self.spent(p) < cap
 
@@ -209,7 +209,7 @@ class Vault:
     def studio_problem(self, p: str, most: float) -> str:
         """Why this provider can't take a job costing up to `most`, or "" if it can."""
         if self.data.get("paused"):
-            return "Odie is paused. Press Resume on the AI accounts page first."
+            return "Morpheus is paused. Press Resume on the AI accounts page first."
         if p not in PROVIDERS or not self.data.get("keys", {}).get(p):
             return f"There's no {p} key on the AI accounts page."
         cap = self.setting(p)["cap"]
@@ -218,7 +218,7 @@ class Vault:
         return ""
 
     def studio_owed(self, change: float = 0.0) -> float:
-        """What Studio spent that Odie's monthly budget hasn't counted yet. Kept on disk until it has."""
+        """What Studio spent that Morpheus's monthly budget hasn't counted yet. Kept on disk until it has."""
         owed = max(0.0, self.data.get("studio_owed", 0.0) + change)
         if change:
             self.data["studio_owed"] = owed
@@ -253,7 +253,7 @@ class Vault:
     def ask(self, system: str, messages: list, ask_local: Optional[Callable[[], str]], voice: bool = False):
         """Returns (text, which AI answered, cost in US$). Raises NoAnswer when nothing could answer."""
         if self.data.get("paused"):
-            raise NoAnswer("Odie is paused")
+            raise NoAnswer("Morpheus is paused")
         pin = self.data.get("pin", "auto")
         errors = []
         for p in AUTO_ORDER if pin == "auto" else (pin,):

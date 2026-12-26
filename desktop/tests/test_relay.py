@@ -116,7 +116,7 @@ def free_port():
 
 
 class Phone:
-    """A stand-in for the Odie app's relay transport."""
+    """A stand-in for the Morph app's relay transport."""
 
     def __init__(self, url, payload):
         self.url, self.p = url, payload
@@ -196,7 +196,7 @@ def test_end_to_end(tmp_path, monkeypatch):
             await phone.connect()
             assert await phone.request("GET", "/api/companion/ping") == (
                 200, {"ok": True, "name": "odysseus", "version": "test"})
-            s, body = await phone.request("POST", "/api/session", b"name=Odie&model=m",
+            s, body = await phone.request("POST", "/api/session", b"name=Morpheus&model=m",
                                           "application/x-www-form-urlencoded")
             assert s == 200 and body["id"] == "s1"
             s, body = await phone.request("POST", "/api/chat",

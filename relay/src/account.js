@@ -1,4 +1,4 @@
-// Odie account: one Durable Object holding everything that links your devices.
+// Morpheus account: one Durable Object holding everything that links your devices.
 //
 // Sign in with Google (desktop and phone)
 //   GET  /auth/google/start?challenge=<sha256 hex of a secret>&name=<device name>
@@ -22,7 +22,7 @@
 //   POST or DELETE /api/studio/approvals, DELETE /api/studio/approvals/<id>, GET /api/studio/decisions,
 //   POST /api/studio/spend   Odysseus Studio on the owner's PC: its cards in Needs you, and what it spent
 //   GET  /api/approvals, POST /api/approvals/<id> {approve}   the Needs you list: sending a draft or adding
-//        an event that Odie proposed happens only when the person taps Approve in an app
+//        an event that Morpheus proposed happens only when the person taps Approve in an app
 //   GET  /api/widgets, DELETE /api/widgets/<id>, POST /api/widgets/<id> {block, op}
 //        op: "inc" | "dec" (counter), "toggle" (check), "ask" (button), "refresh" (live)
 //
@@ -32,7 +32,7 @@
 //   sets. They use the owner's PC brain when it's online, else the Worker's Claude within that limit.
 //   The round device, linking, tools and the PC connection stay the owner's.
 //
-// Memory: Odie saves lasting facts on its own ("[remember]" lines in its replies) and summarizes
+// Memory: Morpheus saves lasting facts on its own ("[remember]" lines in its replies) and summarizes
 // older conversation. Each memory has an embedding, and the closest ones are given to the brain
 // with every question. An "Odie Memory" folder in Google Drive mirrors them as two Markdown files;
 // edits and deletions made there come back here (checked every 30 minutes, or on "sync now").
@@ -52,9 +52,9 @@ import { matchRule, sayTime, sayDate, sayCard } from "./rules.js";
 const GOOGLE_SCOPES = [
   "openid", "email",
   "https://www.googleapis.com/auth/gmail.readonly",
-  "https://www.googleapis.com/auth/gmail.compose",   // drafts; Odie never sends without asking
+  "https://www.googleapis.com/auth/gmail.compose",   // drafts; Morpheus never sends without asking
   "https://www.googleapis.com/auth/calendar.events",
-  "https://www.googleapis.com/auth/drive.file",      // only files Odie makes or you pick
+  "https://www.googleapis.com/auth/drive.file",      // only files Morpheus makes or you pick
 ].join(" ");
 const MAX_PCM = 16000 * 2 * 20;
 const PC_WAIT_MS = 30_000;       // phone chat: the phone waits patiently
@@ -121,14 +121,14 @@ export class Account {
       if (p === "/link/start" && request.method === "POST") return await this.linkStart();
       if (p === "/link/poll" && request.method === "POST") return await this.linkPoll(request);
 
-      if (p.startsWith("/internal/")) return await this.internal(p, request);  // only other Odie objects reach these
+      if (p.startsWith("/internal/")) return await this.internal(p, request);  // only other Morpheus objects reach these
 
       const who = await this.auth(request);
       if (!who) return json({ error: "Sign in again" }, 401);
       const app = who.kind === "session";
       const member = await this.store.get("member");
       if (member && /^\/(link\/|account\/pc|odie\/talk|api\/members|api\/tools|api\/studio\/)/.test(p)) {
-        return json({ error: "Only the person who set up this Odie can do that" }, 403);
+        return json({ error: "Only the person who set up this Morpheus can do that" }, 403);
       }
 
       if (p === "/odie/talk" && request.method === "POST") return await this.talk(request);
@@ -180,7 +180,7 @@ export class Account {
         const { texts } = await request.json();
         if (!Array.isArray(texts) || !texts.length || texts.length > 100
           || !texts.every((t) => typeof t === "string" && t.trim() && t.length <= 2000)) return json({ error: "Nothing to remember" }, 400);
-        // One fact replaces an older one that says nearly the same, as Odie's own do. A copied list is kept as written.
+        // One fact replaces an older one that says nearly the same, as Morpheus's own do. A copied list is kept as written.
         const clean = texts.map((t) => t.replace(/\s+/g, " ").trim());  // the Drive file has one line for each
         for (const t of clean) await this.remember("fact", t, { sync: clean.length === 1 });
         await this.memoryChanged();
@@ -275,7 +275,7 @@ export class Account {
   // ---- Google sign-in ---------------------------------------------------------
   async googleStart(url) {
     const challenge = url.searchParams.get("challenge") || "";
-    if (!/^[a-f0-9]{64}$/.test(challenge)) return page("Can't sign in", "Start the sign-in from the Odie app.");
+    if (!/^[a-f0-9]{64}$/.test(challenge)) return page("Can't sign in", "Start the sign-in from the Morph app.");
     const name = (url.searchParams.get("name") || "App").slice(0, 40);
     const state = randomHex(16);
     await this.store.put("oauth:" + state, { challenge, name, exp: Date.now() + 600_000 });
@@ -297,7 +297,7 @@ export class Account {
     const state = url.searchParams.get("state") || "";
     const pending = await this.store.get("oauth:" + state);
     await this.store.delete("oauth:" + state);
-    if (!pending || pending.exp < Date.now()) return page("Sign-in expired", "Start again from the Odie app.");
+    if (!pending || pending.exp < Date.now()) return page("Sign-in expired", "Start again from the Morph app.");
     const code = url.searchParams.get("code");
     if (!code) return page("Sign-in cancelled", "You can close this tab.");
 
@@ -316,8 +316,8 @@ export class Account {
     const email = (who.email || "").toLowerCase();
     if (owner && who.email_verified && email !== owner) {  // maybe a family member
       const m = (await this.members()).find((x) => x.email === email);
-      if (!m) return page("Not on this Odie", `${escapeHtml(who.email)} hasn't been invited. Ask whoever set up Odie to add you.`);
-      if (m.paused) return page("Paused", "Your Odie access is paused. Ask whoever set up Odie to turn it back on.");
+      if (!m) return page("Not on this Morpheus", `${escapeHtml(who.email)} hasn't been invited. Ask whoever set up Morpheus to add you.`);
+      if (m.paused) return page("Paused", "Your Morpheus access is paused. Ask whoever set up Morpheus to turn it back on.");
       const r = await this.memberStub(m.id).fetch("https://odie/internal/signin", {
         method: "POST",
         body: JSON.stringify({ id: m.id, name: pending.name, email: who.email, refresh_token: t.refresh_token, scope: t.scope,
@@ -325,10 +325,10 @@ export class Account {
       });
       const { token } = await r.json();
       await this.store.put("pending:" + pending.challenge, { token, email: who.email, exp: Date.now() + 600_000 });
-      return page("You're signed in", `Welcome, ${escapeHtml(m.name || who.email)}. Go back to the Odie app; you can close this tab.`);
+      return page("You're signed in", `Welcome, ${escapeHtml(m.name || who.email)}. Go back to the Morph app; you can close this tab.`);
     }
     if (!owner || !who.email_verified || email !== owner) {
-      return page("Not your Odie", `${escapeHtml(who.email)} isn't the account this Odie belongs to.`);
+      return page("Not your Morpheus", `${escapeHtml(who.email)} isn't the account this Morpheus belongs to.`);
     }
     const old = (await this.store.get("google")) || {};
     await this.store.put("google", {
@@ -339,7 +339,7 @@ export class Account {
     if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 5_000);
     const token = await this.issue("session", pending.name);
     await this.store.put("pending:" + pending.challenge, { token, email: who.email, exp: Date.now() + 600_000 });
-    return page("You're signed in", `Signed in as ${escapeHtml(who.email)}. Go back to the Odie app; you can close this tab.`);
+    return page("You're signed in", `Signed in as ${escapeHtml(who.email)}. Go back to the Morph app; you can close this tab.`);
   }
 
   async collectToken(request) {
@@ -448,7 +448,7 @@ export class Account {
     const list = await this.members();
     let m = list.find((x) => x.email === email);
     if (!m) {
-      if (list.length >= 10) return json({ error: "Odie supports up to 10 family members" }, 400);
+      if (list.length >= 10) return json({ error: "Morpheus supports up to 10 family members" }, 400);
       m = { id: randomHex(8), email, added: Date.now() };
       list.push(m);
     }
@@ -466,7 +466,7 @@ export class Account {
     return json({ ok: true });
   }
 
-  // Calls between Odie's own objects. index.js never routes /internal/ from outside.
+  // Calls between Morpheus's own objects. index.js never routes /internal/ from outside.
   async internal(p, request) {
     const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
     if (p === "/internal/signin") {
@@ -774,7 +774,7 @@ export class Account {
   // A live block's text: one short line from Claude with its tools, kept out of the chat history.
   async liveAnswer(ask) {
     const s = await this.settings();
-    if (s.paused) return "Odie is paused.";
+    if (s.paused) return "Morpheus is paused.";
     if (costUsd((await this.store.get("usage:" + month())) || {}, s.rates) >= s.monthly_cap_usd) return "This month's budget is used up.";
     const system = [{ type: "text", text: systemPrompt(s, []) + "\nThis answer is shown as text on a small widget, not spoken: one short line, no face tag." }];
     try {
@@ -802,7 +802,7 @@ export class Account {
   // A card from Odysseus Studio. The PC does the work; this only shows the card and passes the answer back.
   async studioCard({ id, title, details }) {
     const list = await this.approvals();
-    if (list.filter((a) => a.kind === "studio").length >= 10) return json({ error: "Too many cards" }, 409);  // leaves room for Odie's own
+    if (list.filter((a) => a.kind === "studio").length >= 10) return json({ error: "Too many cards" }, 409);  // leaves room for Morpheus's own
     if (!/^[0-9a-f]{16}$/.test(id) || list.some((a) => a.id === id) || typeof title !== "string" || !title.trim()
       || title.length > 200 || typeof details !== "string" || details.length > 20000) return json({ error: "Bad card" }, 400);
     await this.propose({ id, kind: "studio", summary: title, details });
@@ -920,9 +920,9 @@ export class Account {
     const older = (await this.store.get("history:older")) || [];
     if (older.length < SUMMARIZE_AT) return;
     await this.store.delete("history:older");
-    const transcript = older.map((m) => `${m.role === "user" ? "Owner" : "Odie"}: ${m.content}`).join("\n");
+    const transcript = older.map((m) => `${m.role === "user" ? "Owner" : "Morpheus"}: ${m.content}`).join("\n");
     const summary = await this.claude(await this.settings(),
-      "Summarize this part of a conversation between Odie (an AI companion) and its owner in one or two plain sentences, "
+      "Summarize this part of a conversation between Morpheus (an AI companion) and its owner in one or two plain sentences, "
       + "keeping names, decisions and plans. No preamble.",
       [{ role: "user", content: transcript.slice(0, 12000) }], 150);
     await this.remember("summary", `[${new Date().toISOString().slice(0, 10)}] ${summary.trim()}`);

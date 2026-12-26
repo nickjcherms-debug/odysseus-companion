@@ -2,7 +2,7 @@ import urllib.error
 import urllib.request
 import os
 from pathlib import Path
-"""Odie account (sign-in against a stand-in Worker, brain bridge) and the USB device helpers."""
+"""Morpheus account (sign-in against a stand-in Worker, brain bridge) and the USB device helpers."""
 import asyncio
 import json
 import threading
@@ -137,7 +137,7 @@ def test_auto_brain_goes_local_then_cheapest_key_and_tracks_spend(monkeypatch):
     acct = OdieAccount(Config(), MemoryStore(), vault)
     acct.data["odysseus_token"] = "ody_x"
     monkeypatch.setattr(acct, "ask_odysseus", lambda text: "[happy] local")
-    ask = {"mode": "auto", "system": "You are Odie", "messages": [{"role": "user", "content": "hi"}]}
+    ask = {"mode": "auto", "system": "You are Morpheus", "messages": [{"role": "user", "content": "hi"}]}
     assert answer(acct, **ask)[0]["brain"] == "local"
 
     def down(text):
@@ -157,7 +157,7 @@ def test_auto_brain_goes_local_then_cheapest_key_and_tracks_spend(monkeypatch):
     got = answer(acct, **ask)[0]
     assert got["brain"] == "gemini" and got["text"] == "[happy] from gemini"
     assert got["cost_usd"] == pytest.approx(0.25 + 0.15)  # 1M in at $0.25 + 100k out at $1.50
-    assert seen[-1][2:] == ("gemini-3.1-flash-lite", "You are Odie", [{"role": "user", "content": "hi"}], 400)
+    assert seen[-1][2:] == ("gemini-3.1-flash-lite", "You are Morpheus", [{"role": "user", "content": "hi"}], 400)
     answer(acct, **ask, voice=True)
     assert seen[-1][-1] == 150, "spoken questions ask for a short reply"
     assert vault.public()["providers"]["gemini"]["key"] == "…" + "y" * 4, "only the last four characters show"

@@ -18,7 +18,7 @@ function fakeCtx() {
   };
 }
 
-// Google, as far as these calls go: records what Odie asks for.
+// Google, as far as these calls go: records what Morpheus asks for.
 function fakeGoogle() {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
@@ -36,13 +36,13 @@ async function setup() {
   const a = new Account(fakeCtx(), { GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s" });
   await a.store.put("google", { email: "me@example.com", refresh_token: "r" });
   const app = await a.issue("session", "Phone");
-  const dev = await a.issue("device", "Odie");
+  const dev = await a.issue("device", "Morpheus");
   const call = (method, path, token, body) => a.fetch(new Request("https://odie.test" + path, {
     method, headers: { Authorization: "Bearer " + token }, body: body ? JSON.stringify(body) : undefined }));
   return { a, app, dev, call, tools: a.codeTools() };
 }
 
-test("Odie adds a water tracker; taps count up, the round device can't touch it, and Remove uninstalls it", async () => {
+test("Morpheus adds a water tracker; taps count up, the round device can't touch it, and Remove uninstalls it", async () => {
   fakeGoogle();
   const { app, dev, call, tools } = await setup();
   const { id } = await tools.makeWidget({ title: "Water", reset: "daily",
@@ -90,7 +90,7 @@ test("widget descriptions are checked before they're saved", () => {
   assert.equal(w.blocks[0].every_min, 60, "refreshes no more than hourly");
 });
 
-test("look: Odie's shape and color are checked, and only two widgets sit around the face", async () => {
+test("look: Morpheus's shape and color are checked, and only two widgets sit around the face", async () => {
   fakeGoogle();
   const { tools } = await setup();
   const w = cleanWidget({ title: "x", icon: "rocket", color: "#f00", blocks: [{ type: "text", text: "hi" }] });

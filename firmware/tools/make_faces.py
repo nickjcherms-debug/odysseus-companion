@@ -1,6 +1,6 @@
-"""Render Odie's Liquid light faces to PNGs for the firmware (python tools/make_faces.py).
+"""Render Morpheus's Liquid light faces to PNGs for the firmware (python tools/make_faces.py).
 
-Drawn from the same shapes as the "Odie character previews" design canvas.
+Drawn from the same shapes as the "Morpheus character previews" design canvas.
 Needs: pip install cairosvg
 """
 import pathlib, cairosvg
@@ -21,8 +21,10 @@ def face(k,cx=100,ey=98):
     if k=="listening": return cap(L,ey-3,31)+cap(R,ey-3,31)+ln(f"M{cx-18} {ey-14} L{cx-6} {ey-16}")+ln(f"M{cx+6} {ey-16} L{cx+18} {ey-14}")+f'<circle cx="{cx}" cy="{ey+40}" r="4.5" fill="{DK}" stroke="{W}" stroke-width="3"></circle>'
     if k=="confused": return cap(L,ey)+cap(R,ey+5,20)+ln(f"M{cx-18} {ey-13} L{cx-6} {ey-8}")+ln(f"M{cx+6} {ey-4} L{cx+18} {ey-6}")+ln(f"M{cx-9} {ey+37} q4.5 -5 9 0 t 9 0")+f'<text x="{cx+36}" y="{ey-10}" font-family="Space Grotesk" font-weight="700" font-size="26" fill="{W}">?</text>'
     if k=="proud": return ln(f"M{L-1} {ey+12} q6 -11 12 0",5)+ln(f"M{R+1} {ey+12} q6 -11 12 0",5)+ln(f"M{cx-18} {ey-10} L{cx-6} {ey-13}")+ln(f"M{cx+6} {ey-13} L{cx+18} {ey-10}")+ln(f"M{cx-10} {ey+32} q10 9 20 0")+spark(cx-52,ey-36,.7,.8)+spark(cx+50,ey-24,.55,.7)+spark(cx+40,ey+60,.45,.6)
+MOON="M94.5 39.8 A70 70 0 1 0 164.3 126 A76 76 0 0 1 94.5 39.8 Z"
 def liquid(i,k="neutral",sp=1):
-    return f'<path d="{DROP}" fill="{B}" filter="url(#g{i})" opacity=".8"></path><path d="{DROP}" fill="{B}"></path><ellipse cx="80" cy="88" rx="8" ry="14" fill="#fff" opacity=".35"></ellipse><ellipse cx="100" cy="186" rx="44" ry="5" fill="{B}" opacity=".35"></ellipse>'+face(k)+spark(100,156,.8*sp)
+    edge=f'stroke="{B}" stroke-width="8" stroke-linejoin="round"'
+    return f'<path d="{MOON}" fill="{B}" {edge} filter="url(#g{i})" opacity=".8"></path><path d="{MOON}" fill="{B}" {edge}></path><ellipse cx="46" cy="98" rx="7" ry="14" fill="#fff" opacity=".35"></ellipse><ellipse cx="100" cy="186" rx="44" ry="5" fill="{B}" opacity=".35"></ellipse>'+'<g transform="translate(-16 12)">'+face(k)+'</g>'+spark(84,164,.7*sp)
 
 FACES = ["neutral", "listening", "thinking", "happy", "confused", "proud"]
 OUT = pathlib.Path(__file__).resolve().parent.parent / "main" / "faces"
@@ -39,7 +41,7 @@ if __name__ == "__main__":
         print("wrote", OUT / f"{k}.png")
 
 
-# ---- widget shapes: Odie folded into a widget's icon (same shapes as phone/lib/widgets/odie_shape.dart) ----
+# ---- widget shapes: Morpheus folded into a widget's icon (same shapes as phone/lib/widgets/odie_shape.dart) ----
 import math
 def eyes(x1, x2, y, h=22, w=10): return cap(x1, y, h, w) + cap(x2, y, h, w)
 def smile(y): return ln(f"M93 {y} q7 6 14 0")

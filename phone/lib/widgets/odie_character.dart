@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// Odie, the pink liquid-light shapeshifter, drawn in code from the approved design
-/// (a 200x200 drop with a soft glow and an expressive face). [face] is one of
+/// Morpheus, a pink crescent moon who changes shape, drawn in code
+/// (200x200, with a soft glow and an expressive face). [face] is one of
 /// neutral, happy, thinking, listening, confused, proud or sleepy.
 class OdieCharacter extends StatelessWidget {
   const OdieCharacter({super.key, this.face = 'neutral', this.size = 200, this.color = odiePink});
@@ -11,7 +11,7 @@ class OdieCharacter extends StatelessWidget {
   final double size;
   final Color color;
 
-  /// The pet's feeling (pet.dart) shown as one of Odie's faces.
+  /// The pet's feeling (pet.dart) shown as one of Morpheus's faces.
   static String faceFor(String feeling) => switch (feeling) {
         'happy' => 'happy',
         'sleepy' => 'sleepy',
@@ -21,7 +21,7 @@ class OdieCharacter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-        label: 'Odie, looking $face',
+        label: 'Morpheus, looking $face',
         image: true,
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 220),
@@ -38,11 +38,10 @@ class _OdiePainter extends CustomPainter {
 
   static const white = Color(0xFFFFFFFF);
   static const dark = Color(0xFF1A0B14);
-  static final drop = Path()
-    ..moveTo(100, 28)
-    ..cubicTo(118, 58, 150, 88, 150, 122)
-    ..arcToPoint(const Offset(50, 122), radius: const Radius.circular(50))
-    ..cubicTo(50, 88, 82, 58, 100, 28)
+  static final moon = Path()
+    ..moveTo(94.5, 39.8)
+    ..arcToPoint(const Offset(164.3, 126), radius: const Radius.circular(70), largeArc: true, clockwise: false)
+    ..arcToPoint(const Offset(94.5, 39.8), radius: const Radius.circular(76))
     ..close();
 
   final _line = Paint()
@@ -70,14 +69,22 @@ class _OdiePainter extends CustomPainter {
   @override
   void paint(Canvas c, Size size) {
     c.scale(size.width / 200);
-    c.drawPath(drop, Paint()
+    c.drawPath(moon, Paint()
       ..color = body.withValues(alpha: .8)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9));
-    c.drawPath(drop, Paint()..color = body);
-    c.drawOval(Rect.fromCenter(center: const Offset(80, 88), width: 16, height: 28), Paint()..color = white.withValues(alpha: .35));
+    c.drawPath(moon, Paint()..color = body);
+    c.drawPath(moon, Paint()
+      ..color = body
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 8
+      ..strokeJoin = StrokeJoin.round);
+    c.drawOval(Rect.fromCenter(center: const Offset(46, 98), width: 14, height: 28), Paint()..color = white.withValues(alpha: .35));
     c.drawOval(Rect.fromCenter(center: const Offset(100, 186), width: 88, height: 10), Paint()..color = body.withValues(alpha: .35));
+    c.save();
+    c.translate(-16, 12);  // into the thick of the crescent
     _face(c);
-    if (face != 'sleepy') _spark(c, 100, 156, .8, 1);
+    c.restore();
+    if (face != 'sleepy') _spark(c, 84, 164, .7, 1);
   }
 
   // Positions follow the design: eyes at y 98, left eye x 84, right eye x 106.

@@ -114,7 +114,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: Odie-apk
+          name: Morpheus-apk
           path: phone/build/app/outputs/flutter-apk/app-release.apk
 
   relay:
@@ -140,7 +140,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo useradd studio
           cd desktop && sudo env ODIE_SEAL_TESTS=1 "$(which python)" -m pytest -q tests/test_studio_workspace.py
-      - name: Odie device route tests
+      - name: Morpheus device route tests
         run: cd relay && node --test test/*.mjs
       - name: End-to-end test (local relay, desktop connector, simulated phone)
         run: |
@@ -177,7 +177,7 @@ jobs:
           path: odysseus-kit/github_mcp/dist/odysseus-github-mcp.exe
 
   firmware:
-    name: Odie device firmware (ESP32-S3)
+    name: Morpheus device firmware (ESP32-S3)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -191,7 +191,7 @@ jobs:
           command: echo ${{ github.run_number }} > version.txt && idf.py build && idf.py merge-bin -o odie-firmware.bin && cp build/odie.bin build/odie-app.bin
       - uses: actions/upload-artifact@v4
         with:
-          name: Odie-firmware
+          name: Morpheus-firmware
           path: |
             firmware/build/odie-firmware.bin
             firmware/build/odie-app.bin
@@ -215,7 +215,7 @@ jobs:
           fi
       - uses: actions/download-artifact@v4
         if: steps.newest.outputs.skip != 'true'
-      # Every Odie setup (desktop app, phone app, round device) reads this to spot a newer build.
+      # Every Morpheus setup (desktop app, phone app, round device) reads this to spot a newer build.
       - run: echo ${{ github.run_number }} > version.txt
         if: steps.newest.outputs.skip != 'true'
       - uses: softprops/action-gh-release@v2
@@ -227,16 +227,16 @@ jobs:
           make_latest: true
           body: |
             Built from ${{ github.sha }}.
-            Odie build ${{ github.run_number }}
+            Morpheus build ${{ github.run_number }}
             - **OdysseusDesktop.exe**: Windows app (run it; no install needed)
-            - **app-release.apk**: Odie for Android (uninstall the previous Odie first)
+            - **app-release.apk**: Morpheus for Android (uninstall the previous Morpheus first)
             - **odysseus-github-mcp.exe**: GitHub connector for Odysseus (see odysseus-kit/README.md)
-            - **odie-firmware.bin**: Odie round-screen firmware. Flash it from the desktop app's Round device page.
+            - **odie-firmware.bin**: Morpheus round-screen firmware. Flash it from the desktop app's Round device page.
             - **odie-app.bin** and **version.txt**: what the round device and desktop app download to update themselves.
           files: |
             OdysseusDesktop-exe/OdysseusDesktop.exe
-            Odie-apk/app-release.apk
+            Morpheus-apk/app-release.apk
             odysseus-github-mcp-exe/odysseus-github-mcp.exe
-            Odie-firmware/odie-firmware.bin
-            Odie-firmware/odie-app.bin
+            Morpheus-firmware/odie-firmware.bin
+            Morpheus-firmware/odie-app.bin
             version.txt

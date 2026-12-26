@@ -68,7 +68,7 @@ class Connector:
             return {"projects": [{k: r[k] for k in ("project", "name", "kind", "source")} for r in s.installer.installed()]}
 
         def search_shared_memory(query: str) -> dict:
-            """What Odie and Odysseus remember about the owner that fits this question. Search it before work about them or
+            """What Morpheus and Odysseus remember about the owner that fits this question. Search it before work about them or
             their projects."""
             return {"memories": s.memory.search(query)}
 

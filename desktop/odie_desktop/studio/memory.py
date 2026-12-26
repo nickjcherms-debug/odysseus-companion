@@ -1,4 +1,4 @@
-"""One memory: Odysseus searches, adds to and forgets from Odie's memory on the owner's Worker."""
+"""One memory: Odysseus searches, adds to and forgets from Morpheus's memory on the owner's Worker."""
 from __future__ import annotations
 
 from .jobs import Job, Jobs
@@ -6,11 +6,11 @@ from .ody_api import OdyApi
 
 HOW_TO = {
     "name": "shared-memory", "category": "general", "status": "published",
-    "description": "Use the memory Odysseus shares with Odie: search it for anything about the owner, save lasting facts",
+    "description": "Use the memory Odysseus shares with Morpheus: search it for anything about the owner, save lasting facts",
     "when_to_use": "When a task is about the owner, their family, preferences or projects, or they ask you to remember or forget.",
     "procedure": ["Call search_shared_memory with the topic before you start.",
                   "When the owner states a lasting fact, call add_shared_memory with one plain sentence.",
-                  "When the owner asks you to forget something, tell them to remove it on the Odie page of the desktop app."],
+                  "When the owner asks you to forget something, tell them to remove it on the Morpheus page of the desktop app."],
     "pitfalls": ["Never save passwords, keys, card numbers or anything the owner didn't say.",
                  "If memory is unavailable, say so and carry on without it."],
 }
@@ -58,14 +58,14 @@ class SharedMemory:
             new = [t for t in texts if t not in have]
             for i in range(0, len(new), 100):
                 self._call("POST", "/api/memory", {"texts": new[i:i + 100]})
-            # Only once everything is safely in Odie's memory.
+            # Only once everything is safely in Morpheus's memory.
             for key in ("memory_enabled", "auto_memory"):
                 ody.call("PUT", "/api/prefs/" + key, {"value": False})
             if not any(s["name"] == HOW_TO["name"] for s in ody.call("GET", "/api/skills")["skills"]):
                 ody.call("POST", "/api/skills/add", HOW_TO)
-            return {"message": f"Copied {len(new)}. Odysseus now uses Odie's memory."}
+            return {"message": f"Copied {len(new)}. Odysseus now uses Morpheus's memory."}
         note = f"\n\nNot copied, too long: {len(long)}. They stay in Odysseus." if long else ""
         return jobs.propose(
-            "copy_memory", f"Share one memory: copy {len(texts)} from Odysseus to Odie",
+            "copy_memory", f"Share one memory: copy {len(texts)} from Odysseus to Morpheus",
             "Odysseus's own memory is then switched off. Nothing is deleted from it, so you can switch it back on in its "
             "settings.\n\nThis would be copied:\n\n" + "\n".join(f"- {t}" for t in texts) + note, run)

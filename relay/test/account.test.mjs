@@ -52,7 +52,7 @@ test("round device links with an on-screen code and can't change settings", asyn
   const { code, poll } = await (await call(a, "POST", "/link/start")).json();
   assert.match(code, /^[A-Z2-9]{6}$/);
   assert.equal((await (await call(a, "POST", "/link/poll", { body: { poll } })).json()).status, "pending");
-  assert.equal((await call(a, "POST", "/link/approve", { token: app, body: { code: code.toLowerCase(), name: "Odie" } })).status, 200);
+  assert.equal((await call(a, "POST", "/link/approve", { token: app, body: { code: code.toLowerCase(), name: "Morpheus" } })).status, 200);
   const done = await (await call(a, "POST", "/link/poll", { body: { poll } })).json();
   assert.equal(done.status, "ok");
   assert.equal((await call(a, "POST", "/link/poll", { body: { poll } })).status, 410, "token is handed out once");
@@ -160,7 +160,7 @@ test("auto brain asks the PC's AI accounts with the full prompt and counts what 
   const r = await (await call(a, "POST", "/odie/ask", { token: app, body: { text: "hello" } })).json();
   assert.deepEqual(r, { face: "happy", text: "From Gemini.", brain: "gemini", cost_usd: 0.002 });
   assert.equal(asks[0].mode, "auto");
-  assert.match(asks[0].system, /You are Odie/);
+  assert.match(asks[0].system, /You are Morpheus/);
   assert.deepEqual(asks[0].messages, [{ role: "user", content: "hello" }]);
   assert.equal(calls.length, 0, "the Worker's own Claude isn't used");
   const usage = await (await call(a, "GET", "/api/usage", { token: app })).json();
@@ -206,7 +206,7 @@ test("voice: Whisper turbo hears base64 audio, the reply is short, and the origi
     throw new Error("no voice in tests");
   } };
   const a = new Account(fakeCtx(), { ...env, AI });
-  const dev = await a.issue("device", "Odie");
+  const dev = await a.issue("device", "Morpheus");
   await a.store.put("settings", { brain: "cloud" });
   const calls = mockClaude("[happy] Why did the robot blush? It saw the motherboard.");
   const talk = () => a.fetch(new Request("https://odie.test/odie/talk",

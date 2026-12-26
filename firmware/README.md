@@ -1,19 +1,19 @@
-# Odie device firmware
+# Morpheus device firmware
 
 Firmware for the Waveshare **ESP32-S3-Touch-AMOLED-1.75C** round screen.
 
-Hold the screen and talk, then let go. Odie sends what you said to your Cloudflare Worker
-(`/odie/talk` in `relay/`). The Worker turns it into text, gets a reply from Odie's brain (Claude,
-or Odysseus on your PC), and streams the spoken answer back. Odie's face changes to match.
+Hold the screen and talk, then let go. Morpheus sends what you said to your Cloudflare Worker
+(`/odie/talk` in `relay/`). The Worker turns it into text, gets a reply from Morpheus's brain (Claude,
+or Odysseus on your PC), and streams the spoken answer back. Morpheus's face changes to match.
 
-Not yet: the "Hey Odie" wake word, raise to wake, Bluetooth through the phone, and your custom voice.
+Not yet: the "Hey Morpheus" wake word, raise to wake, Bluetooth through the phone, and your custom voice.
 
 ## Set it up
 
 Use the desktop app (Odysseus Companion). The **Round device** page flashes the newest firmware
-from the GitHub release over USB-C and sends your Wi-Fi and Worker address. Then Odie shows a
-6-letter link code; enter it on the desktop app's Odie page or in the phone app. See the
-"Set up Odie with Google sign-in" section in the top-level README first.
+from the GitHub release over USB-C and sends your Wi-Fi and Worker address. Then Morpheus shows a
+6-letter link code; enter it on the desktop app's Morpheus page or in the phone app. See the
+"Set up Morpheus with Google sign-in" section in the top-level README first.
 
 The firmware keeps Wi-Fi, the Worker address and its device token in its own storage (NVS).
 Flashing from the desktop app leaves them in place. To unlink it, remove it from "Signed-in
@@ -35,10 +35,10 @@ If flashing doesn't start, hold BOOT while you plug the board in.
 
 ## Faces
 
-`main/faces/*.png` are drawn from the "Odie character previews" design. To redraw them after a
+`main/faces/*.png` are drawn from the "Morpheus character previews" design. To redraw them after a
 design change: `pip install cairosvg`, then `python tools/make_faces.py`.
 
 ## Things to tune on the real board
 
-- Microphone gain (`esp_codec_dev_set_in_gain`, now 30 dB) if Odie mishears you or the sound clips.
+- Microphone gain (`esp_codec_dev_set_in_gain`, now 30 dB) if Morpheus mishears you or the sound clips.
 - Speaker volume (`esp_codec_dev_set_out_vol`, now 75).

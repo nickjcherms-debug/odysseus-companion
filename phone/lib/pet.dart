@@ -1,6 +1,6 @@
 import 'dart:math';
 
-/// Odie's simple personality: mood rises when you talk and drifts back over
+/// Morpheus's simple personality: mood rises when you talk and drifts back over
 /// time, energy follows the clock and drops with use, chattiness is a setting.
 class PetState {
   PetState({this.mood = 0.6, this.energy = 0.8, this.chattiness = 0.4, DateTime? updated})

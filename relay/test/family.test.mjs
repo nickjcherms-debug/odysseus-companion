@@ -63,7 +63,7 @@ async function signIn(env, email) {
   return { page, token: got.status === 200 ? (await got.json()).token : null };
 }
 
-test("the owner invites family; each gets a private Odie with the owner's limit", async () => {
+test("the owner invites family; each gets a private Morpheus with the owner's limit", async () => {
   const { env, objects } = familyEnv();
   const owner = (await signIn(env, "me@example.com")).token;
   assert.ok(owner && !owner.includes("."));
@@ -107,7 +107,7 @@ test("the owner invites family; each gets a private Odie with the owner's limit"
   assert.equal((await (await send(env, "POST", "/odie/ask", { token: wife, body: { text: "tell me a joke" } })).json()).brain, "paused");
   await send(env, "PUT", "/api/settings", { token: owner, body: { paused: false } });
 
-  // Removing her deletes her Odie and signs her out everywhere.
+  // Removing her deletes her Morpheus and signs her out everywhere.
   assert.equal((await send(env, "DELETE", "/api/members/" + added.id, { token: owner })).status, 200);
   assert.equal((await send(env, "GET", "/api/me", { token: wife })).status, 401);
   assert.equal((await (await send(env, "GET", "/api/members", { token: owner })).json()).length, 0);
