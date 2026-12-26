@@ -423,6 +423,8 @@ def test_preview_cannot_use_webrtc(page):
     page.evaluate(at_works("(RTC)(window)"))
     page.wait_for_timeout(2000)
     assert "tcp" in works  # a page that isn't sealed does get out
+    page.evaluate("() => { try { pvFrame(''); } catch (e) { return; } throw new Error('made an unguarded frame'); }")
+    page.evaluate("pvSeal()")
     hits, aimed = trap()  # its own listener, so nothing late from the check above counts
     for name, html in FRAMES.items():
         page.evaluate("h => document.body.append(pvFrame(h))", aimed(html))
@@ -430,6 +432,22 @@ def test_preview_cannot_use_webrtc(page):
         assert hits == [], name
     assert page.problems and all("not a constructor" in p or "cross-origin" in p for p in page.problems)  # the pages ran and found nothing to use
     page.problems.clear()
+
+
+def test_the_guard_inside_the_page_holds_on_its_own(browser, site):
+    """The browser's own guard can attach late. The page itself must not depend on it."""
+    ctx = browser.new_context()
+    pg = ctx.new_page()
+    pg.add_init_script(f"if (window === top) {{ const GUARD = {json.dumps(GUARD)}; {STUB} }}")  # no browser guard at all
+    pg.goto(site)
+    pg.wait_for_selector("#ct-chats button")
+    pg.evaluate("pvSeal()")
+    hits, aimed = trap()
+    for _ in range(4):
+        pg.evaluate("h => document.body.append(pvFrame(h))", aimed(FRAMES["itself"]))
+        pg.wait_for_timeout(1000)
+    assert hits == []
+    ctx.close()
 
 
 def test_nothing_is_previewed_if_it_cannot_be_sealed(page):
