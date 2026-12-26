@@ -155,6 +155,8 @@ class OdieCloud {
     final m = (await _send('GET', '/api/pictures/now'))['now'];
     return m is Map ? Map<String, dynamic>.from(m) : null;
   }
+  /// The round device's build and when it last changed: {build, at, from}, or {} before it has checked in.
+  Future<Map<String, dynamic>> deviceUpdate() async => Map<String, dynamic>.from(await _send('GET', '/api/device-update'));
   Future<List<dynamic>> approvals() async => List<dynamic>.from(await _send('GET', '/api/approvals'));
   Future<String> decide(String id, bool approve) async =>
       '${(await _send('POST', '/api/approvals/${Uri.encodeComponent(id)}', body: {'approve': approve}))['message'] ?? ''}';

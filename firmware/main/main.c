@@ -446,8 +446,9 @@ static bool play_reply(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
 
 // ---- automatic updates -----------------------------------------------------------
 // CI publishes version.txt (the build number) and odie-app.bin with every build of main.
-// Morpheus checks every 6 hours, says when an update is ready, and installs it once you
-// haven't talked to it for 2 minutes. A new build that can't reach Wi-Fi rolls itself back.
+// Morpheus checks every 6 hours and installs a new build at midnight where you live (the Worker
+// says how long that is), once you haven't talked to it for 2 minutes. If the Worker can't be
+// reached it doesn't wait for midnight. A new build that can't reach Wi-Fi rolls itself back.
 #define RELEASES "https://github.com/nickjcherms-debug/odysseus-companion/releases/latest/download/"
 static volatile bool updating;
 static volatile int64_t last_talk_us;
@@ -481,6 +482,22 @@ static int latest_build(void)
     int build = esp_http_client_perform(h) == ESP_OK && esp_http_client_get_status_code(h) == 200 ? atoi(buf) : 0;
     esp_http_client_cleanup(h);
     return build;
+}
+
+// Tells the Worker which build this is, and gets back the seconds until midnight there. -1 if it can't.
+static int seconds_to_midnight(void)
+{
+    static char buf[32], url[220], auth[100];
+    buf[0] = 0;
+    snprintf(url, sizeof(url), "%s/api/update-wait?build=%d", cfg_url, my_build());
+    snprintf(auth, sizeof(auth), "Bearer %s", cfg_token);
+    esp_http_client_config_t cfg = {.url = url, .crt_bundle_attach = esp_crt_bundle_attach, .event_handler = text_cb,
+                                    .user_data = buf, .timeout_ms = 15000};
+    esp_http_client_handle_t h = esp_http_client_init(&cfg);
+    esp_http_client_set_header(h, "Authorization", auth);
+    int s = esp_http_client_perform(h) == ESP_OK && esp_http_client_get_status_code(h) == 200 ? atoi(buf) : -1;
+    esp_http_client_cleanup(h);
+    return s >= 0 && s <= 86400 ? s : -1;
 }
 
 static void install_update(int build)
@@ -525,14 +542,10 @@ static void update_task(void *arg)
 {
     vTaskDelay(pdMS_TO_TICKS(60 * 1000));  // let Wi-Fi and the first question settle
     for (;;) {
-        int latest = latest_build();
-        ESP_LOGI(TAG, "build %d, newest published %d", my_build(), latest);
+        int latest = latest_build(), wait = seconds_to_midnight();
+        ESP_LOGI(TAG, "build %d, newest published %d, midnight in %d s", my_build(), latest, wait);
         if (latest > my_build()) {
-            if (!holding && esp_timer_get_time() - last_talk_us > 30LL * 1000000) {
-                static char msg[96];
-                snprintf(msg, sizeof(msg), "Update ready: build %d.\nI'll install it when you're not talking to me.", latest);
-                show(F_HAPPY, msg);
-            }
+            if (wait > 0) vTaskDelay(pdMS_TO_TICKS(wait * 1000LL));  // the rest of the day as usual
             while (holding || esp_timer_get_time() - last_talk_us < 2LL * 60 * 1000000) vTaskDelay(pdMS_TO_TICKS(5000));
             updating = true;
             install_update(latest);

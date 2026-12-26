@@ -313,3 +313,61 @@ test("the phone sees how far a picture is, never what it's of", async () => {
   await a.store.put("making", { step: "rendering", at: Date.now() - 20 * 60_000 });
   assert.equal(await now(), null, "a PC that went away isn't still drawing");
 });
+
+// ---- nightly updates and the morning report ------------------------------------------------------------------------------
+test("the device waits until midnight where the owner lives, and its build is recorded", async () => {
+  const { untilMidnight } = await import("../src/account.js");
+  assert.equal(untilMidnight("America/Los_Angeles", new Date("2026-12-26T20:58:00Z")), 11 * 3600 + 2 * 60);  // 12:58 PM
+  assert.equal(untilMidnight("America/Los_Angeles", new Date("2026-12-27T08:00:00Z")), 86400);
+  const c = ctx(), a = new Account(c, {});
+  const dev = await a.issue("device", "Round"), app = await a.issue("session", "Phone");
+  const wait = (t, b) => a.fetch(new Request("https://odie.test/api/update-wait?build=" + b, { headers: { Authorization: "Bearer " + t } }));
+  const r = await wait(dev, 405);
+  assert.ok(Number(await r.text()) > 0 && Number(await r.text().catch(() => "1")) <= 86400);
+  assert.equal(c.m.get("device:build").build, 405);
+  assert.equal(c.m.get("device:build").from, undefined, "a first check-in isn't an update");
+  await wait(dev, 412);
+  assert.deepEqual([c.m.get("device:build").build, c.m.get("device:build").from], [412, 405]);
+  assert.equal((await wait(app, 999)).status, 403);
+});
+
+test("the morning report goes once a day after 7, to the owner only, and says what changed", async () => {
+  const c = ctx(), a = new Account(c, {}), app = await a.issue("session", "PC");
+  await c.storage.put("google", { email: "me@example.com", refresh_token: "r" });
+  await c.storage.put("settings", { timezone: "America/Los_Angeles" });
+  const post = (body) => a.fetch(new Request("https://odie.test/api/changes", { method: "POST", headers: { Authorization: "Bearer " + app }, body: JSON.stringify(body) }));
+  assert.equal((await post({ items: [] })).status, 400);
+  assert.equal((await post({ items: [{ what: "Added the Blender skill", why: "you asked for 3D", undo: "Studio page, Remove" }] })).status, 200);
+  await c.storage.put("device:build", { build: 412, from: 405, at: Date.now() });
+  const sent = [];
+  web({ "oauth2.googleapis.com": () => Response.json({ access_token: "AT", expires_in: 3600 }),
+    "www.googleapis.com": (init, u) => { sent.push([u.pathname, JSON.parse(init.body)]); return Response.json({ id: "m" }); } });
+  await a.dailyReport(new Date("2026-12-27T14:30:00Z"));  // 6:30 AM there
+  assert.equal(sent.length, 0);
+  await a.dailyReport(new Date("2026-12-27T15:05:00Z"));  // 7:05 AM
+  await a.dailyReport(new Date("2026-12-27T17:00:00Z"));
+  assert.equal(sent.length, 1, "once a day");
+  assert.equal(sent[0][0], "/gmail/v1/users/me/messages/send");
+  const mail = Buffer.from(sent[0][1].raw.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString();
+  assert.match(mail, /^To: me@example\.com\r\n/);
+  const body = Buffer.from(mail.split("\r\n\r\n")[1], "base64").toString();
+  assert.match(body, /Added the Blender skill \(you asked for 3D\)\n  To undo: Studio page, Remove/);
+  assert.match(body, /build 412 \(from 405\)/);
+  await a.dailyReport(new Date("2026-12-28T15:05:00Z"));
+  assert.match(Buffer.from(Buffer.from(sent[1][1].raw.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString().split("\r\n\r\n")[1], "base64").toString(), /- Nothing new\./);
+});
+
+test("an old sign-in without send permission is explained; turned off, nothing is sent", async () => {
+  const c = ctx(), a = new Account(c, {});
+  await c.storage.put("google", { email: "me@example.com", refresh_token: "r" });
+  web({ "oauth2.googleapis.com": () => Response.json({ access_token: "AT", expires_in: 3600 }),
+    "www.googleapis.com": () => new Response("Request had insufficient authentication scopes", { status: 403 }) });
+  await a.dailyReport(new Date("2026-12-27T16:00:00Z"));
+  assert.match(c.m.get("report:status").error, /Sign in with Google again/);
+  const c2 = ctx(), b = new Account(c2, {});
+  await c2.storage.put("google", { email: "me@example.com", refresh_token: "r" });
+  await c2.storage.put("settings", { daily_report: false });
+  const seen = web({});
+  await b.dailyReport(new Date("2026-12-27T16:00:00Z"));
+  assert.equal(seen.length, 0);
+});

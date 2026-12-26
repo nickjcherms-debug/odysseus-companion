@@ -58,6 +58,9 @@ async function odieLoad() {
   $("od-cap").value = st.monthly_cap_usd;
   $("od-tz").value = st.timezone;
   $("od-mem-auto").checked = st.memory_auto;
+  $("od-report").checked = st.daily_report;
+  $("od-report-status").textContent = !st.report ? "Sent from your Gmail to yourself, around 7 AM." : st.report.ok
+    ? `Last sent ${new Date(st.report.at).toLocaleString()}.` : st.report.error;
   $("rt-in").value = st.rates.claude_in_per_mtok;
   $("rt-out").value = st.rates.claude_out_per_mtok;
   $("rt-stt").value = st.rates.stt_per_minute;
@@ -350,6 +353,7 @@ function wireOdie() {
     monthly_cap_usd: parseFloat($("od-cap").value) || 0,
     timezone: $("od-tz").value.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
+  $("od-report").onchange = () => saveOdieSettings({ daily_report: $("od-report").checked });
   $("od-mem-auto").onchange = () => saveOdieSettings({ memory_auto: $("od-mem-auto").checked });
   $("od-mem-sync").onclick = async () => {
     $("od-mem-sync").disabled = true;

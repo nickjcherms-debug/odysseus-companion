@@ -58,6 +58,7 @@ const GOOGLE_SCOPES = [
   "openid", "email",
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.compose",   // drafts; Morpheus never sends without asking
+  "https://www.googleapis.com/auth/gmail.send",      // only the morning report, only to you (dailyReport)
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/drive.file",      // only files Morpheus makes or you pick
 ].join(" ");
@@ -103,6 +104,12 @@ const page = (title, body) =>
     + `<div><h1 style="color:#FF4FA3">${title}</h1><p>${body}</p></div>`, { headers: { "content-type": "text/html" } });
 const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const month = () => new Date().toISOString().slice(0, 7);
+// Seconds until the next midnight in timeZone. shortcut: on a clock-change night it's an hour off, which only moves one update.
+export function untilMidnight(timeZone, now = new Date()) {
+  const [h, m, s] = new Intl.DateTimeFormat("en-GB", { timeZone, hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    .format(now).split(":").map(Number);
+  return 86400 - ((h % 24) * 3600 + m * 60 + s);
+}
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export async function sha256Hex(text) {
@@ -141,12 +148,17 @@ export class Account {
       }
 
       if (p === "/odie/talk" && request.method === "POST") return await this.talk(request);
-      if (p === "/api/settings" && request.method === "GET") return json({ ...(await this.settings()), pc_models: this.env.PC_MODELS });
+      if (p === "/api/settings" && request.method === "GET") return json({ ...(await this.settings()), pc_models: this.env.PC_MODELS, report: (await this.store.get("report:status")) || null });
       if (p === "/api/speed" && request.method === "GET") return json(await this.speed());
+      if (p === "/api/update-wait" && request.method === "GET") return await this.updateWait(url, who);
+      if (p === "/api/device-update" && request.method === "GET") return json((await this.store.get("device:build")) || {});
       // The round screen shows and taps widgets; removing one is done by voice or in an app.
       if (p === "/api/widgets" && request.method === "GET") return json(await this.widgets());
       if (p.startsWith("/api/widgets/") && request.method === "POST") return await this.widgetAct(p.slice(13), await request.json());
       if (!app) return json({ error: "Not allowed from the round device" }, 403);
+      if (p === "/api/changes" && request.method === "POST") {
+        return member ? json({ error: "Only the person who set up this Morpheus can do that" }, 403) : await this.addChanges(await request.json());
+      }
 
       if (p === "/link/approve" && request.method === "POST") return await this.linkApprove(request);
       if (p === "/api/me") {
@@ -1107,7 +1119,66 @@ export class Account {
 
   async alarm() {
     await this.syncDrive();
+    await this.dailyReport().catch((e) => console.error("daily report:", e.message));
     if ((await this.store.get("google"))?.refresh_token) await this.ctx.storage.setAlarm(Date.now() + SYNC_EVERY);
+  }
+
+  // ---- nightly device updates and the morning report ------------------------------------------
+  // The round device asks how long to wait before installing a new build, and says which build it runs.
+  async updateWait(url, who) {
+    if (who.kind !== "device") return json({ error: "Round device only" }, 403);
+    const build = Number(url.searchParams.get("build"));
+    const was = (await this.store.get("device:build")) || {};
+    if (Number.isInteger(build) && build >= 0 && build !== was.build) {
+      await this.store.put("device:build", { build, at: Date.now(), ...(was.build !== undefined ? { from: was.build } : {}) });
+    }
+    return new Response(String(untilMidnight((await this.settings()).timezone)));
+  }
+
+  // What changed on the PC overnight (new skills and tools, and later Morpheus's own improvements), for the report.
+  async addChanges(input) {
+    const items = Array.isArray(input?.items) ? input.items : [];
+    if (!items.length || items.length > 50) return json({ error: "Say what changed" }, 400);
+    const clean = items.map((c) => ({ what: String(c?.what ?? "").slice(0, 300).trim(), why: String(c?.why ?? "").slice(0, 300).trim(),
+      undo: String(c?.undo ?? "").slice(0, 200).trim(), at: Date.now() })).filter((c) => c.what);
+    if (!clean.length) return json({ error: "Say what changed" }, 400);
+    await this.store.put("changes", [...((await this.store.get("changes")) || []), ...clean].slice(-200));
+    return json({ ok: true });
+  }
+
+  // Once a day after 7 AM where the owner is: what changed, sent from their own Gmail to themselves.
+  async dailyReport(now = new Date()) {
+    if (await this.store.get("member")) return;
+    const s = await this.settings();
+    const [day, time] = new Intl.DateTimeFormat("sv-SE", { timeZone: s.timezone, dateStyle: "short", timeStyle: "short" }).format(now).split(" ");
+    if (time < "07:00" || (await this.store.get("report:day")) === day) return;
+    const g = await this.store.get("google");
+    if (!g?.refresh_token || !g.email) return;
+    const since = (await this.store.get("report:at")) || now.getTime() - 86400_000;
+    const changes = ((await this.store.get("changes")) || []).filter((c) => c.at > since);
+    const device = (await this.store.get("device:build")) || {};
+    const u = (await this.store.get("usage:" + month())) || {}, speed = await this.speed();
+    const replaced = ((await this.store.get("replaced")) || []).filter((r) => r.at > since);
+    const lines = [`Good morning. Here's what changed in Morpheus since yesterday's report.`, "",
+      "WHAT CHANGED",
+      ...(changes.length ? changes.map((c) => `- ${c.what}${c.why ? ` (${c.why})` : ""}${c.undo ? `\n  To undo: ${c.undo}` : ""}`) : ["- Nothing new."]),
+      "", "ROUND DEVICE",
+      device.at > since ? `- Updated itself to build ${device.build}${device.from !== undefined ? ` (from ${device.from})` : ""}.`
+        : device.build !== undefined ? `- Still on build ${device.build}. No new build, or it couldn't install one (it keeps the old one if so).` : "- Hasn't checked in yet.",
+      ...(replaced.length ? ["", "MEMORY", ...replaced.map((r) => `- Replaced "${r.text}" with "${r.by}".`)] : []),
+      "", "THIS MONTH",
+      `- About $${costUsd(u, s.rates).toFixed(2)} of your $${s.monthly_cap_usd} budget, ${u.requests || 0} AI answers, ${u.rules || 0} free quick ones.`,
+      ...(speed.speaking_ms != null ? [`- Typical time until it starts talking: ${(speed.speaking_ms / 1000).toFixed(1)} seconds.`] : []),
+      "", "Morpheus sends this only to you. Turn it off on the desktop app's Morpheus page."];
+    if (!s.daily_report) return void (await this.store.put("report:day", day));
+    try {
+      await this.drive("POST", "/gmail/v1/users/me/messages/send", { type: "application/json",
+        body: JSON.stringify({ raw: gmailRaw(g.email, `Morpheus daily report, ${sayDate(now, s.timezone)}`, lines.join("\n")) }) });
+      await this.store.put({ "report:day": day, "report:at": now.getTime(), "report:status": { ok: true, at: now.getTime() } });
+    } catch (e) {  // usually the sign-in from before the report existed, without permission to send
+      await this.store.put({ "report:day": day, "report:status": { ok: false, at: now.getTime(),
+        error: /403|insufficient/i.test(e.message) ? "Sign in with Google again on the Morpheus page to allow the morning report." : e.message.slice(0, 200) } });
+    }
   }
 
   // ---- Google Drive mirror -------------------------------------------------------------

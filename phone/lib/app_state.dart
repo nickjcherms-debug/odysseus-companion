@@ -59,7 +59,8 @@ class AppState extends ChangeNotifier {
   bool handsFree = false;  // after a spoken question, listen again once Morpheus finishes speaking
   bool simpleMode = false;  // bigger text, just the Morpheus and Settings tabs
   VoidCallback? listenAgain;  // set by the Morpheus screen while it's showing
-  Map<String, dynamic>? making;  // the picture or video the PC is working on
+  Map<String, dynamic>? making;
+  Map<String, dynamic> deviceUpdate = {};  // the round device's last overnight update  // the picture or video the PC is working on
   List<dynamic> needsYou = [];  // actions Morpheus proposed that wait for an Approve tap
   List<dynamic> widgets = [];  // panels Morpheus built on request (Widgets tab)
   Map<String, dynamic>? justAdded;  // the widget Morpheus just made, offered with Undo
@@ -208,6 +209,7 @@ class AppState extends ChangeNotifier {
         await refreshWidgets();
         await refreshPicture();
         watchPictures();
+        deviceUpdate = await cloud.deviceUpdate().catchError((_) => deviceUpdate);
       } on OdieCloudException catch (e) {
         link = e.status == 401 ? Link.signInProblem : Link.offline;
         linkDetail = e.message;

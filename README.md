@@ -150,6 +150,13 @@ against their limit. Only you can change AI keys, tools, the round device and th
 emergency stop pauses everyone. Removing someone deletes their Morpheus data on the Worker and signs
 them out.
 
+### Morning report
+
+Around 7 AM Morpheus emails you a short report from your own Gmail to yourself: what changed on your PC
+overnight (new skills and tools, with how to undo each), the round device's midnight update, facts that
+replaced older ones, and spending. It only ever sends to your own address. If you signed in before this
+existed, sign in with Google again once to allow it. Turn it off on the desktop app's Morpheus page.
+
 ### Needs you
 
 Morpheus can draft an email or plan a calendar event, but it never sends mail or changes your
@@ -184,8 +191,9 @@ about it right away.
 Every build of `main` publishes a release with `version.txt` (the build number). Each Morpheus setup
 checks it every 6 hours:
 
-- **Round device:** it says "Update ready", installs the new firmware over Wi-Fi once you haven't
-  talked to it for 2 minutes, and restarts. A build that can't get back online within a minute
+- **Round device:** it installs the new firmware over Wi-Fi at midnight where you live (the time zone on
+  the Morpheus page), once you haven't talked to it for 2 minutes, and restarts. The phone app shows the
+  next morning that it updated, and so does the morning report. A build that can't get back online within a minute
   rolls itself back to the previous one. The first install of this feature needs one USB flash
   from the desktop app's Round device page, because it adds the two update slots; Wi-Fi and the
   link are kept.
