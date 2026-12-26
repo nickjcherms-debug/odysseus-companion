@@ -719,7 +719,7 @@ static void device_task(void *arg)
         int pct = -1;
         bool charging = false, on_battery = false;
         if (has_power && power_read(&pct, &charging, &on_battery)) {
-            char text[24];
+            char text[48];
             snprintf(text, sizeof(text), "%s%d%%", charging ? LV_SYMBOL_CHARGE " " : "", pct);
             bsp_display_lock(0);
             lv_label_set_text(battery_label, text);
