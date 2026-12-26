@@ -1,6 +1,5 @@
 // Runs the phone's BluFi code against test/blufi/device.py, a stand-in for the device written from ESP-IDF's own code.
 // Needs python3 with the cryptography package; skipped without it.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

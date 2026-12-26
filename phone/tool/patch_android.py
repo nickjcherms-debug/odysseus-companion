@@ -48,6 +48,9 @@ for name in ("build.gradle.kts", "build.gradle"):
         g = gradle.read_text(encoding="utf-8")
         g = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = maxOf(flutter.minSdkVersion, 23)", g)
         g = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion Math.max(flutter.minSdkVersion, 23)", g)
+        # The Bluetooth library for round-device Wi-Fi set-up builds against Android 17's SDK (API 37).
+        g = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = maxOf(flutter.compileSdkVersion, 37)", g)
+        g = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion Math.max(flutter.compileSdkVersion, 37)", g)
         gradle.write_text(g, encoding="utf-8")
 print("Patched", manifest)
 
