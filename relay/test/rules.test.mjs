@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 globalThis.WebSocketRequestResponsePair ??= class {};
-const { Account } = await import("../src/account.js");
+const { Account } = await import("./vars.mjs");
 const { matchRule, sayCard } = await import("../src/rules.js");
 const { costUsd, DEFAULT_SETTINGS } = await import("../src/odie.js");
 

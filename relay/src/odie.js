@@ -6,13 +6,13 @@ export const VOICES = ["luna", "asteria", "athena", "hera", "stella", "orion", "
 export const DEFAULT_SETTINGS = {
   brain: "auto",                // "auto" = the PC's AI accounts (local first), "cloud" = Claude through Cloudflare, "odysseus" = the PC's local AI only
   paused: false,                // emergency stop from the desktop app: only free quick commands answer
-  model: "claude-haiku-5-5",
   personality: "",              // extra notes added to Morpheus's character
   voice: "luna",
   volume: 75,
   face_color: "#FF4FA3",
   monthly_cap_usd: 10,
   memory_auto: true,            // Morpheus saves lasting facts on its own
+  daily_report: true,           // a summary each morning, emailed from your Gmail to yourself
   timezone: "America/Los_Angeles",  // for "what time is it"
   // Estimates only, in US dollars. Edit them if prices change.
   // Claude Haiku 5.5 and Workers AI list prices; cache reads cost 0.1x input, 5-minute cache writes 1.25x.
@@ -70,11 +70,23 @@ export function costUsd(u, rates) {
   return (u.claude_in || 0) / 1e6 * rates.claude_in_per_mtok
     + (u.claude_cache_read || 0) / 1e6 * rates.claude_in_per_mtok * 0.1
     + (u.claude_cache_write || 0) / 1e6 * rates.claude_in_per_mtok * 1.25
+    + (u.claude_cache_write_1h || 0) / 1e6 * rates.claude_in_per_mtok * 2
     + (u.claude_out || 0) / 1e6 * rates.claude_out_per_mtok
     + (u.stt_seconds || 0) / 60 * rates.stt_per_minute
     + (u.tts_chars || 0) / 1000 * rates.tts_per_1k_chars
+    + (u.extra_usd || 0)  // the fast lane and the paid voice, priced from wrangler.toml when they're used
     + (u.pc_usd || 0);  // what the PC's own AI accounts spent, as it reported
 }
+
+// What caching saved, after what storing the cached part cost extra. Below zero when it was stored but hardly reused.
+export function cacheSavedUsd(u, rates) {
+  return ((u.claude_cache_read || 0) * 0.9 - (u.claude_cache_write || 0) * 0.25 - (u.claude_cache_write_1h || 0))
+    / 1e6 * rates.claude_in_per_mtok;
+}
+
+// The fast lane has no tools, so it hands over anything that needs them.
+export const FAST_NOTE = "Right now you have no tools: you can't see the calendar, email, weather, news, prices, widgets or cards, and you can't "
+  + "set, send or change anything. If the question needs any of that, or you aren't sure of the answer, reply with exactly [pass] and nothing else.";
 
 // Only the fields a client may change, each checked; anything else is ignored.
 export function cleanSettings(input, current) {
@@ -85,6 +97,7 @@ export function cleanSettings(input, current) {
   if (typeof input.personality === "string") s.personality = input.personality.slice(0, 2000);
   if (VOICES.includes(input.voice)) s.voice = input.voice;
   if (typeof input.memory_auto === "boolean") s.memory_auto = input.memory_auto;
+  if (typeof input.daily_report === "boolean") s.daily_report = input.daily_report;
   if (typeof input.timezone === "string" && validTimeZone(input.timezone)) s.timezone = input.timezone;
   if (Number.isInteger(input.volume) && input.volume >= 0 && input.volume <= 100) s.volume = input.volume;
   if (typeof input.face_color === "string" && /^#[0-9a-fA-F]{6}$/.test(input.face_color)) s.face_color = input.face_color;
@@ -244,6 +257,18 @@ export const CODE_TOOLS = {
   removeWidget: {
     description: "Remove one of the owner's widgets by id (like uninstalling an app).",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
+  deviceStatus: {
+    description: "The round device's battery (percent, charging, plugged in) and screen brightness.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  setDevice: {
+    description: "Change the round device itself: brightness (5-100), screen: \"off\" (dark until touched), restart: true, "
+      + "or wifi_setup: true (it shows a code; the owner then uses Morph on the phone, Settings, Round device Wi-Fi). Give only what to change.",
+    inputSchema: {
+      type: "object",
+      properties: { brightness: { type: "integer" }, screen: { type: "string" }, restart: { type: "boolean" }, wifi_setup: { type: "boolean" } },
+    },
   },
   askToAddEvent: {
     description: "Ask the owner to approve adding an event to their Google Calendar. start and end are ISO 8601 date-times with a UTC offset. It waits in the Needs you list on their phone and is added only if they tap Approve.",

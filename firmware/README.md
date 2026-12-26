@@ -6,11 +6,22 @@ Say **"Hey Morpheus"**, wait for the chirp and ask. Stop talking and it answers.
 (`/odie/talk` in `relay/`). The Worker turns it into text, gets a reply from Morpheus's brain (Claude,
 or Odysseus on your PC), and streams the spoken answer back. Morpheus's face changes to match.
 
-Not yet: raise to wake, Bluetooth through the phone, and your custom voice.
+**Interrupt it** by saying "Hey Morpheus" while it talks (it cancels its own voice to hear you), or tap the screen to stop it.
+The battery level shows at the top; it warns at 15% and switches itself off after 30 quiet minutes on the battery
+(press the power button to wake it; hold it 4 seconds to switch off). Ask Morpheus to "dim the screen", "set brightness to 40",
+"turn the screen off", "restart yourself", "what's your battery" or "set up Wi-Fi".
+
+Not yet: raise to wake and your custom voice. Echo cancelling, the battery settings and Bluetooth set-up build on
+[xiaozhi-esp32](https://github.com/78/xiaozhi-esp32); see [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Set it up
 
-Use the desktop app (Odysseus Companion). The **Round device** page flashes the newest firmware
+**Wi-Fi from your phone:** a device with no Wi-Fi shows "Wi-Fi set-up" and a 4-digit code. In the Morph phone app, open
+Settings, then **Round device Wi-Fi**, pick the device, type the code, choose your network and enter its password. It's encrypted
+over Bluetooth, and the device ignores anyone without the code (a new code appears after five wrong tries). It also offers this when
+it can't join its own network for a minute, or when you say "set up Wi-Fi". It needs 2.4 GHz Wi-Fi.
+
+Or use the desktop app (Odysseus Companion). The **Round device** page flashes the newest firmware
 from the GitHub release over USB-C and sends your Wi-Fi and Worker address. Then Morpheus shows a
 6-letter link code; enter it on the desktop app's Morpheus page or in the phone app. See the
 "Set up Morpheus with Google sign-in" section in the top-level README first.

@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import io
+import json
 import re
 import sys
 import threading
@@ -64,6 +65,7 @@ def files(monkeypatch):
     monkeypatch.setattr(pictures, "ENGINE", {n: entry(n) for n in ("engine.zip", "cuda.zip")})
     monkeypatch.setattr(pictures, "MODELS", {k: dict(zip(MODELS[k], map(entry, "abc"))) for k in MODELS})
     monkeypatch.setattr(pictures, "_unload_ollama", lambda: None)
+    monkeypatch.setattr(pictures, "OLLAMA", "http://127.0.0.1:9")  # nothing there
     monkeypatch.setattr(pictures, "has_card", lambda: True)
     yield site
     s.shutdown()
@@ -173,6 +175,68 @@ def test_stop_failure_and_waiting_for_the_chat(pics):
     pics.make("image", "a moon", "square")
     pics.stop()
     until(lambda: pics.job["state"] == "failed")
+
+
+@pytest.mark.skipif(pictures.os.name == "nt", reason="the stand-in program is a script")
+def test_every_step_is_told_in_order_without_the_words(pics, monkeypatch):
+    told = []
+    pics.tell = told.append
+    install(pics), install(pics, "video")
+    make(pics, "my secret garden")
+    steps = [e["step"] for e in told]
+    assert list(dict.fromkeys(steps)) == ["waiting", "checking", "unloading_ollama", "loading_flux", "rendering", "ready"]
+    assert [e["progress"] for e in told] == sorted(e["progress"] for e in told) and told[-1]["progress"] == 1
+    assert "secret" not in str(told) and all(set(e) == {"kind", "step", "progress"} for e in told)
+    told.clear()
+    make(pics, "it spins", "video", "wide")
+    assert "loading_wan" in [e["step"] for e in told]
+    pics.tell = lambda e: 1 / 0
+    assert make(pics)["state"] == "done", "a phone that can't be told doesn't stop the picture"
+
+
+@pytest.fixture
+def ollama(monkeypatch):
+    """The chat model already on the card, answering the check however a test says."""
+    world = types.SimpleNamespace(loaded=["qwen3:14b"], says='{"refuse": true}', asked=[])
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, obj):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(obj).encode())
+
+        def do_GET(self):
+            self._send({"models": [{"name": n} for n in world.loaded]})
+
+        def do_POST(self):
+            world.asked.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            self._send({"message": {"content": world.says}})
+    s = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    monkeypatch.setattr(pictures, "OLLAMA", f"http://127.0.0.1:{s.server_port}")
+    yield world
+    s.shutdown()
+
+
+@pytest.mark.skipif(pictures.os.name == "nt", reason="the stand-in program is a script")
+def test_the_loaded_chat_model_checks_the_request_before_it_leaves_the_card(pics, ollama, monkeypatch):
+    order = []
+    monkeypatch.setattr(pictures, "_unload_ollama", lambda: order.append(len(ollama.asked)))
+    install(pics)
+    job = make(pics, "a photo of a famous actor at the beach")
+    assert job["state"] == "failed" and "real people" in job["error"] and order == [], "refused before anything was unloaded"
+    path, body = ollama.asked[0]
+    assert path == "/api/chat" and body["model"] == "qwen3:14b" and "famous actor" in body["messages"][1]["content"]
+    ollama.says = '{"refuse": false}'
+    assert make(pics, "a mole rat")["state"] == "done" and order == [2]
+    for ollama.says in ("I think it's fine", "{}", "[]", '{"refuse": "yes"}'):  # no proper answer: the word check already ran
+        assert make(pics)["state"] == "done"
+    asked = len(ollama.asked)
+    ollama.loaded = []
+    assert make(pics)["state"] == "done" and len(ollama.asked) == asked, "no model is loaded just for this"
 
 
 def test_what_it_will_not_take(pics):
