@@ -328,9 +328,9 @@ class Api:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "message": (r or {}).get("message", done) if isinstance(r, dict) else done}
 
-    def studio_add(self, url: str, internet: bool = False):
+    def studio_add(self, url: str):
         self._guard()
-        return self._studio(lambda: self._app.studio.installer.read(str(url), bool(internet)), "Read. Check the card below.")
+        return self._studio(lambda: self._app.studio.installer.read(str(url)), "Read. Check the card below.")
 
     def studio_copy_memory(self):
         self._guard()

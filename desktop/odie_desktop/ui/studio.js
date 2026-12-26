@@ -90,7 +90,7 @@ async function studioRefresh() {
   $("studio-installed").replaceChildren(...(s.installed.length ? s.installed.map((r) => {
     const li = el("li");
     const text = el("span", "", r.name);
-    text.append(el("span", "muted small", ` ${r.kind === "mcp" ? "connector" : "skill"}, version ${r.sha.slice(0, 7)}${r.internet ? ", can use the internet" : ""}`));
+    text.append(el("span", "muted small", ` ${r.kind === "mcp" ? "connector" : "skill"}, version ${r.sha.slice(0, 7)}`));
     const b = el("button", "btn danger", "Remove");
     b.setAttribute("aria-label", "Remove " + r.name);
     b.onclick = async () => {
@@ -109,9 +109,9 @@ $("studio-add").onclick = async () => {
   const b = $("studio-add");
   b.disabled = true;
   b.textContent = "Reading…";
-  const r = await odieCall("studio_add", $("studio-url").value, $("studio-net").checked);
+  const r = await odieCall("studio_add", $("studio-url").value);
   b.textContent = "Read this repo";
-  if (r && r.ok) { $("studio-url").value = ""; $("studio-net").checked = false; }
+  if (r && r.ok) $("studio-url").value = "";
   else if (r) { $("studio-error").hidden = false; $("studio-error").textContent = r.error; }
   studioRefresh();
 };

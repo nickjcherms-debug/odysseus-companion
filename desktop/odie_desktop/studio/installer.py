@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 from pathlib import Path
@@ -23,8 +24,16 @@ HELLO = "".join(json.dumps(m) + "\n" for m in (
 TRIAL_WAIT = 20  # seconds a connector gets to say what it can do
 
 
+def _kinds(tools) -> dict:
+    """Which of a connector's tools only read, by its own labels. Unlabeled ones count as changing something."""
+    names = [(str(t["name"]), (t.get("annotations") or {}).get("readOnlyHint") is True) for t in tools
+             if re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", str(t.get("name")))]
+    return {"reads": [n for n, r in names if r], "writes": [n for n, r in names if not r]} if names else {}
+
+
 class Installer:
-    def __init__(self, workspace: Workspace, jobs: Jobs, ody: OdyApi, records: Path):
+    def __init__(self, workspace: Workspace, jobs: Jobs, ody: OdyApi, records: Path, declare=lambda: None):
+        self.declare = declare  # tells Odysseus which tools the installed connectors have
         self.workspace, self.jobs, self.ody, self.file = workspace, jobs, ody, records
         self._lock = threading.Lock()
         self._live: set[str] = set()  # projects a card or a running job still needs
@@ -76,7 +85,7 @@ class Installer:
                 self.ody.call("DELETE", f"/api/skills/{s['name']}", missing_ok=True)
 
     # ---- adding ------------------------------------------------------------------------------------
-    def read(self, url: str, internet: bool = False) -> Job:
+    def read(self, url: str) -> Job:
         """Reads the repo and puts up the first card. Raises RepoError with the reason if it can't be used."""
         src = repos.resolve(url)
         tar = repos.download(src)
@@ -90,33 +99,33 @@ class Installer:
                  f"From: {src.url}\nLicense: {src.license or 'none found, so you may not have permission to use this'}\n")
         threading.Thread(target=self.sweep, daemon=True).start()
         if p.kind == "skill":  # nothing to try: its instructions and files are what there is to check
-            return self._offer(p, project, tar, about, False, "")
+            return self._offer(p, project, tar, about, "")
         steps = "\n".join("  " + s for s in p.setup) or "  nothing"
         trial = (f"{about}\nTrying it runs its code sealed off: it can't see your files or keys.\n"
                  f"Setup it will run:\n{steps}\n"
                  + (f"Setup needs the internet. {NET}\n" if p.setup else "It gets no internet.\n"))
-        return self.jobs.propose("trial", f"Try {p.name}", trial, lambda _j: self._try(p, project, tar, about, internet))
+        return self.jobs.propose("trial", f"Try {p.name}", trial, lambda _j: self._try(p, project, tar, about))
 
     def _need(self, r: RunResult, what: str) -> RunResult:
         if r.code:
             raise RuntimeError(f"{what} {'took too long' if r.timed_out else 'failed'}.\n\n{r.out[-3000:]}")
         return r
 
-    def _try(self, p, project, tar, about, internet) -> dict:
+    def _try(self, p, project, tar, about) -> dict:
         self._begin(project)
         try:
             self._unpack(project, tar)
-            out = ""
+            tools, out = [], ""
             if p.setup:
                 self._need(self.workspace.run(project, ["sh", "-c", " && ".join(p.setup)], net=True, seconds=900), "Setup")
             if p.kind == "mcp":
-                out = self._hello(project, p.command, internet)
+                tools, out = self._hello(project, p.command)
             elif p.kind == "wrap":
                 r = self.workspace.run(project, [*p.command, "--help"], seconds=60)
                 if r.code in (126, 127):
                     self._need(r, "Starting it")
                 out = r.out + (f"\n(it ended with code {r.code})" if r.code else "")
-            job = self._offer(p, project, tar, about, internet, out)
+            job = self._offer(p, project, tar, about, out, tools)
         except Exception:
             self._undo(project)
             raise
@@ -129,26 +138,27 @@ class Installer:
     def _unpack(self, project, tar):
         self._need(self.workspace.run(project, ["tar", "-xf", "-", "-C", "/work"], stdin=tar), "Unpacking")
 
-    def _hello(self, project, command, internet) -> str:
+    def _hello(self, project, command) -> tuple[list, str]:
         """Asks a connector for its tools. One that doesn't answer here wouldn't answer Odysseus either."""
         # The pause keeps its input open: many servers quit as soon as that closes, before answering.
         talk = ["sh", "-c", f'(cat; sleep {TRIAL_WAIT}) | timeout {TRIAL_WAIT + 5} "$@"', "sh", *command]
-        r = self.workspace.run(project, talk, net=internet, seconds=TRIAL_WAIT + 15, stdin=HELLO)
+        r = self.workspace.run(project, talk, seconds=TRIAL_WAIT + 15, stdin=HELLO)
         for line in r.out.splitlines():
             try:
                 tools = json.loads(line)["result"]["tools"]
-                return "Its tools:\n" + "\n".join(f"- {t['name']}: {' '.join(str(t.get('description') or '').split())[:300]}" for t in tools)
+                return tools, "Its tools:\n" + "\n".join(f"- {t['name']}: {' '.join(str(t.get('description') or '').split())[:300]}" for t in tools)
             except (ValueError, KeyError, TypeError):
                 continue
         raise RuntimeError("The connector started but didn't answer, so it can't be installed."
-                           + ("" if internet else " If it needs the internet, add it again with internet allowed.")
+                           + " Connectors that need the internet to start don't work in Studio yet."
                            + f"\n\n{r.out[-3000:]}")
 
-    def _offer(self, p, project, tar, about, internet, out) -> Job:
+    def _offer(self, p, project, tar, about, out, tools=()) -> Job:
         text = about
         if p.kind == "mcp":
-            text += (f"\nWhile it's installed it can use the internet. {NET} That lasts until you remove it.\n" if internet
-                     else "\nIt gets no internet. If it needs it, remove it and add it again with internet allowed.\n")
+            text += ("\nIt gets no internet, so tools that go online won't work. Odysseus restarts once to add it.\n"
+                     "\nOnce it's installed, Odysseus can use the tools it calls read-only in any chat without asking you. "
+                     "The others work only when your message names them.\n")
         elif p.kind == "skill":
             if p.files:
                 text += ("\nIt also brings these files. They stay in the sealed workspace; Odysseus can read and run them "
@@ -157,18 +167,18 @@ class Installer:
         if out:
             text += f"\nWhat it printed when tried:\n\n{out[-4000:]}\n"
         return self.jobs.propose(
-            "install", f"Install {p.name}", text, lambda j: self._install(p, project, tar, internet, j.edit),
+            "install", f"Install {p.name}", text, lambda j: self._install(p, project, tar, j.edit, tools),
             edit=repos.draft_skill(p, project) if p.kind == "wrap" else None,
             cancel=(lambda: self._undo(project)) if p.kind != "skill" else None)
 
-    def _install(self, p, project, tar, internet, edited) -> dict:
+    def _install(self, p, project, tar, edited, tools=()) -> dict:
         has_folder = p.kind != "skill" or bool(p.files)
         if p.kind == "skill":
             self._begin(project)
         self._change(drop=project, add={"project": project, "kind": "trial", "source": "", "installing": True})
         try:
             if p.kind == "mcp":
-                args = seal_args(project, p.command, net=internet, seconds=0)
+                args = seal_args(project, p.command, seconds=0)
                 r = self.ody.call("POST", "/api/mcp/servers", form={
                     "name": p.name, "transport": "stdio", "command": args[0], "args": json.dumps(args[1:])}, wait=120)
                 ody_id = r["id"]
@@ -190,13 +200,15 @@ class Installer:
             old = [r for r in self.installed() if self._same_place(r["source"], p.source)]
             self._change(drop=project, add={
                 "project": project, "kind": p.kind, "name": p.name, "source": p.source.url, "sha": p.source.sha,
-                "internet": internet, "ody_id": ody_id, "folder": has_folder})
+                "ody_id": ody_id, "folder": has_folder, **_kinds(tools)})
             self._live.discard(project)
         except Exception:
             self._undo(project)
             raise
         for r in old:  # the older version goes only after this one works
             self.remove(r["project"])
+        if p.kind == "mcp":
+            self.declare()
         return {"message": f"{p.name} is installed. Ask for it in a new Odysseus chat."}
 
     @staticmethod
@@ -217,4 +229,6 @@ class Installer:
         if r["folder"]:
             self.workspace.delete(project)
         self._change(drop=project)
+        if r["kind"] == "mcp":
+            self.declare()
         return {"message": f"{r['name']} is removed."}

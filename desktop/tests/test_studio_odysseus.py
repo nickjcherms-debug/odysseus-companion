@@ -7,9 +7,12 @@ import socket
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import types
+import urllib.parse
 import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -19,6 +22,7 @@ from odie_desktop.studio.repos import Source
 from test_studio_jobs import wait
 from test_studio_memory import Worker
 from test_studio_repos import SHA, tar_gz
+from scripted_model import Model
 
 ODY = os.environ.get("ODIE_ODYSSEUS")
 pytestmark = pytest.mark.skipif(not ODY, reason="needs a real Odysseus; see the top of this file")
@@ -41,7 +45,8 @@ const rl = require('readline').createInterface({ input: process.stdin });
 rl.on('line', (l) => {
   const m = JSON.parse(l); let r;
   if (m.method === 'initialize') r = { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'dice', version: '1' } };
-  else if (m.method === 'tools/list') r = { tools: [{ name: 'get_roll', description: 'Roll', inputSchema: { type: 'object', properties: {} } }] };
+  else if (m.method === 'tools/list') r = { tools: [{ name: 'get_roll', description: 'Roll', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: {} } },
+      { name: 'set_sides', description: 'Change the dice', inputSchema: { type: 'object', properties: {} } }] };
   else return;
   console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: r }));
 });
@@ -67,6 +72,12 @@ class Server:
 
     def __init__(self, tmp):
         self.tmp, self.port, self.proc, self.cookie, self.studio_env = tmp, port(), None, "", {}
+        self.root = tmp  # its own Python, where the desktop app looks for it
+        for d in ("venv/bin", "venv/Scripts"):
+            (tmp / d).mkdir(parents=True)
+        for exe in ("venv/bin/python", "venv/Scripts/python.exe"):
+            (tmp / exe).write_text(f'#!/bin/sh\nexec {os.environ["ODIE_ODYSSEUS_PYTHON"]} "$@"\n')
+            (tmp / exe).chmod(0o755)
 
     def start(self):
         env = {**os.environ, "ODYSSEUS_DATA_DIR": str(self.tmp / "data"), "DATABASE_URL": f"sqlite:///{self.tmp}/data/app.db",
@@ -166,12 +177,61 @@ def servers(s):
     return {x["name"]: x for x in s.ody.call("GET", "/api/mcp/servers")}
 
 
+def say(s, text, token=False):
+    """One agent message to a scripted model, from the owner's signed-in window or with an app token. Returns the stream."""
+    if not hasattr(s, "model"):
+        s.model = ThreadingHTTPServer(("127.0.0.1", 0), Model)
+        threading.Thread(target=s.model.serve_forever, daemon=True).start()
+        s.ep = s.ody.call("POST", "/api/model-endpoints", form={
+            "name": "Ollama", "base_url": f"http://127.0.0.1:{s.model.server_port}/v1", "api_key": "x"})["id"]
+        s.token = s.ody.call("POST", "/api/companion/pair?format=json")["token"]
+    Model.seen = []
+
+    def post(path, fields):
+        return urllib.request.urlopen(urllib.request.Request(
+            f"http://127.0.0.1:{s.app.server.port}{path}", urllib.parse.urlencode(fields).encode(),
+            {"Authorization": f"Bearer {s.token}"} if token else {"Cookie": s.app.server.cookie}), timeout=120).read().decode()
+    chat = json.loads(post("/api/session", {"name": "t", "endpoint_id": s.ep, "model": "script-1"}))["id"]
+    return post("/api/chat_stream", {"message": text, "session": chat, "mode": "agent", "allow_bash": "false",
+                                     "allow_web_search": "false", "selected_model": "script-1", "selected_endpoint_id": s.ep})
+
+
+def offered():
+    return {t["function"]["name"] for r in Model.seen for t in r.get("tools") or []}
+
+
+def test_the_model_is_offered_studios_tools(world):
+    mine = f"mcp__{world.data['server_id']}__"
+    say(world, "What have I installed in Studio?")
+    assert {n for n in offered() if n.startswith(mine)} == {mine + t for t in ("search_shared_memory", "get_studio_job", "list_studio_projects")}
+    say(world, "What have I installed in Studio?", token=True)
+    assert not {n for n in offered() if n.startswith("mcp__")}  # Odysseus's rule for app tokens
+    world.installer._change(add={"project": "demo", "kind": "wrap", "name": "demo", "source": "x", "sha": "0" * 40, "ody_id": "none", "folder": True})
+    try:
+        Model.plan = [("studio_run", {"project": "demo", "command": "echo ran >> log"})]
+        say(world, "Run the demo project")  # not named, so the model can't
+        assert world.run("demo", "cat log", False)["exit_code"] != 0
+        out = say(world, f"Use {mine}studio_run to run the demo project")
+        assert mine + "studio_run" in offered()
+        assert world.run("demo", "cat log", False)["output"] == "ran\n", out[-2000:]
+    finally:
+        Model.plan = []
+        world.installer._change(drop="demo")
+
+
 def test_odysseus_is_connected_and_set_up_again_changes_nothing(world):
     ours = servers(world)["Odie Studio"]
-    assert ours["status"] == "connected" and ours["tool_count"] == 8 and ours["id"] == world.data["server_id"]
+    assert ours["status"] == "connected" and ours["tool_count"] == 7 and ours["id"] == world.data["server_id"]
     assert f"mcp__{ours['id']}__search_shared_memory" in world.app.server.studio_env["ODYSSEUS_LOCAL_MCP_READ_TOOLS"]
     world._link(world.connector.url)
     assert servers(world)["Odie Studio"]["id"] == ours["id"]
+
+
+def test_the_first_versions_link_asks_to_be_set_up_again(world, monkeypatch):
+    monkeypatch.setitem(world.data, "local", False)
+    monkeypatch.setattr(world, "_status", {})
+    world.start()
+    assert "once more" in world._status["detail"] and not world.load()["linked"]
 
 
 def test_connector_repo(world, monkeypatch):
@@ -181,7 +241,13 @@ def test_connector_repo(world, monkeypatch):
     assert "get_roll" in card.details and "dice" not in servers(world)
     approve(world, card)
     got = servers(world)["dice"]
-    assert got["status"] == "connected" and got["tool_count"] == 1
+    assert got["status"] == "connected" and got["tool_count"] == 2
+    # Odysseus restarted for it: what only reads is offered in any chat, the rest only when the owner names it.
+    dice = {f"mcp__{got['id']}__{t}" for t in ("get_roll", "set_sides")}
+    say(world, "Roll the dice")
+    assert dice & offered() == {f"mcp__{got['id']}__get_roll"}
+    say(world, f"Use mcp__{got['id']}__set_sides")
+    assert dice <= offered()
     project = world.installer.installed()[0]["project"]
     assert world.installer.remove(project)["message"] == "dice is removed."
     assert "dice" not in servers(world) and world.installer.installed() == []
