@@ -160,8 +160,11 @@ esp_codec_dev_handle_t audio_start(void)
     esp_codec_dev_handle_t spk = open_codecs();
     if (!wake_init()) ESP_LOGW(TAG, "no wake word: hold the screen to talk");
     afe_start();
-    xTaskCreatePinnedToCore(feed_task, "ear_feed", 6144, NULL, 6, NULL, 0);
-    if (afe_data) xTaskCreatePinnedToCore(fetch_task, "ear_fetch", 8192, NULL, 6, NULL, 1);
+    // The wake word's model runs in whichever task uses the sound, so both get room for it. Their stacks live in
+    // the big external memory, as xiaozhi's AFE task does, to leave the chip's own memory for Wi-Fi and Bluetooth.
+    BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(feed_task, "ear_feed", 12288, NULL, 6, NULL, 0, MALLOC_CAP_SPIRAM);
+    if (afe_data) ok &= xTaskCreatePinnedToCoreWithCaps(fetch_task, "ear_fetch", 12288, NULL, 6, NULL, 1, MALLOC_CAP_SPIRAM);
+    assert(ok == pdPASS);
     return spk;
 }
 
