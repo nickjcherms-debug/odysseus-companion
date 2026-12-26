@@ -137,6 +137,8 @@ class Pictures:
     def install(self, kind: str) -> None:
         if kind not in MODELS:
             raise PictureError("There's no such kind of picture.")
+        if not has_card():
+            raise PictureError("This needs an NVIDIA graphics card with its driver installed, and Morph can't find one on this PC.")
         with self._lock:
             if self.download and not self.download["error"]:
                 raise PictureError("Something is already downloading.")
@@ -262,6 +264,10 @@ class Pictures:
         f = self._file(pic)
         f.with_suffix(".json").unlink(missing_ok=True)
         f.unlink()
+
+
+def has_card() -> bool:
+    return os.name != "nt" or (Path(os.environ["WINDIR"]) / "System32" / "nvcuda.dll").exists()
 
 
 def _lines(stream):
