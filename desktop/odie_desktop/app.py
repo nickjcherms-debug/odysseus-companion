@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import shutil
 import socket
 import sys
 import json
@@ -20,6 +21,7 @@ from . import device as odie_device
 from . import preview_guard, self_update, system
 from .account import OdieAccount
 from .chat import Chat
+from .pictures import PictureError, Pictures
 from .relay import RelayConnector
 from .server import ServerManager
 from .studio.service import Studio
@@ -364,6 +366,52 @@ class Api:
         self._guard()
         return self._chat(lambda c: c.delete(str(chat_id)))
 
+    # Pictures and videos
+    def _pictures(self, fn):
+        self._guard()
+        try:
+            return {"ok": True, "data": fn(self._app.pictures)}
+        except PictureError as e:
+            return {"ok": False, "error": str(e)}
+        except OSError as e:
+            self._app.account.log(f"Pictures: {type(e).__name__}: {e}")
+            return {"ok": False, "error": "Windows wouldn't let Morph use that folder or file."}
+
+    def pictures_load(self):
+        return self._pictures(lambda p: p.load())
+
+    def pictures_install(self, kind: str):
+        return self._pictures(lambda p: p.install(str(kind)))
+
+    def pictures_make(self, kind: str, prompt: str, shape: str, source=None):
+        return self._pictures(lambda p: p.make(str(kind), str(prompt), str(shape), source and str(source)))
+
+    def pictures_stop(self):
+        return self._pictures(lambda p: p.stop())
+
+    def pictures_data(self, pic: str):
+        return self._pictures(lambda p: p.data(str(pic)))
+
+    def pictures_delete(self, pic: str):
+        return self._pictures(lambda p: p.delete(str(pic)))
+
+    def pictures_folder(self):
+        folder = self.choose_folder()
+
+        def use(p):
+            if folder:
+                p.cfg.extra["pictures_dir"] = str(Path(folder) / "Morph pictures")
+                config_mod.save(p.cfg)
+        return self._pictures(use)
+
+    def pictures_save(self, pic: str):
+        def save(p):
+            ext = p._file(str(pic)).suffix
+            to = self._app.window.create_file_dialog(webview.SAVE_DIALOG, save_filename=f"morpheus-{pic}{ext}")
+            if to:
+                shutil.copyfile(p._file(str(pic)), to if isinstance(to, str) else to[0])
+        return self._pictures(save)
+
     def open_link(self, url: str):
         self._guard()
         if urllib.parse.urlsplit(str(url)).scheme in ("http", "https", "mailto"):
@@ -483,6 +531,7 @@ class DesktopApp:
         self._window_lock = threading.Lock()
         self._previews_guarded = False
         self.chat = Chat(self.account, self.chat_event, self.account.log)
+        self.pictures = Pictures(self.cfg, self.chat.busy, self.account.log)
         self.tray = None
         self.quitting = False
 
@@ -699,6 +748,7 @@ class DesktopApp:
     def quit(self, stop_server: bool):
         self.quitting = True
         self.relay.stop()
+        self.pictures.stop()
         if stop_server:
             self.server.stop()
         if self.tray:

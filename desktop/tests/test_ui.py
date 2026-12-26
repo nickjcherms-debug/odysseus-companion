@@ -20,6 +20,7 @@ window.calls = [];
 window.world = { chats: [{id:'a',name:'Card table',updated:'2'},{id:'b',name:'Lobby',updated:'1'}], live: {}, sendError: null, jobs: [],
   history: {a:[{id:'1',role:'user',text:'hi',steps:[],ask:null},{id:'2',role:'assistant',text:'Hello **there**',steps:[],ask:null}], b:[]},
   models: [{endpoint_id:'o',endpoint:'Ollama',model:'small',local:true},{endpoint_id:'c',endpoint:'Copilot',model:'big',local:false}] };
+world.pics = {folder:'D:\\\\Morph',free:2e11,need:{image:9e9,video:17.4e9},ready:{image:true,video:false},download:null,job:null,made:[{id:'p1',kind:'image',prompt:'a moon',size:[1024,1024],seconds:12,when:1}]};
 window.fns = {
   preview_guard: () => world.unsealed ? {ok:false,data:""} : {ok:true,data:GUARD},
   vault_load: () => ({ok:true,paused:false,pin:'auto',spent_usd:0,providers:{}}), family_load: () => ({ok:false}), widgets_load: () => ({ok:false}),
@@ -30,6 +31,8 @@ window.fns = {
      world.live[id] = {text:'',steps:[],ask:null,seq:0}; return {ok:true,data:{id}}; },
   chat_search: () => ({ok:true,data:[{id:'b',name:'Lobby',snippet:'found it'}]}),
   studio_load: () => ({ok:true,status:{ready:true,detail:'Ready.'},progress:'',error:'',linked:true,named:[{label:'Run a Studio project',name:'mcp__ab__studio_run'}],installed:[],jobs:world.jobs,models:{}}),
+  pictures_load: () => ({ok:true,data:structuredClone(world.pics)}), pictures_data: (id) => ({ok:true,data:'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="teal"/></svg>#'+id}),
+  pictures_make: () => { world.pics.job = {id:'p2',kind:'image',prompt:'a neon moon',state:'working',progress:.3,error:''}; return {ok:true,data:'p2'}; },
   odie_status: () => ({signed_in:false,signing_in:false,bridge:'off',url:'',device:{busy:'',message:'',ok:true}}),
   status: () => ({server:{running:true,port:7000},version:{git:true,short:'abc',branch:'dev',date:'d'},updates:{},settings:{},autostart:false,busy:'',relay:{state:'off',devices:[],online_phones:[],events:[]}}),
 };
@@ -292,6 +295,35 @@ def test_plain_questions_send_the_choice(page):
     page.click(".ask button:text('Blue')")
     page.wait_for_function("calls.filter(c => c[0] === 'chat_send').length === 2")
     assert sent(page, "chat_send")[1][:2] == ["n", "Blue"]
+
+
+def test_pictures(page):
+    page.click("#ct-pictures")
+    page.wait_for_selector("#pc-stage img")
+    assert page.is_visible("text=1024 × 1024, took 12 seconds") and not page.is_visible("#ct-model") and not page.is_visible("#ct-named")
+    page.fill("#ct-input", "a neon moon")
+    page.check("#pc-from")
+    page.select_option("#pc-shape", "wide")
+    page.press("#ct-input", "Enter")
+    page.wait_for_selector("text=Making your picture: a neon moon")
+    assert sent(page, "pictures_make") == [["image", "a neon moon", "wide", "p1"]] and sent(page, "chat_send") == []
+    assert page.input_value("#ct-input") == ""
+    page.evaluate("world.pics.job = {...world.pics.job, state:'done'}; world.pics.made.unshift({id:'p2',kind:'image',prompt:'a neon moon',size:[1344,768],seconds:9,when:2}); 1")
+    page.wait_for_selector("text=1344 × 768, took 9 seconds")  # the new one is shown by itself
+    page.click("#pc-move")
+    page.wait_for_selector("#pc-setup:visible")
+    assert "17 GB download" in page.inner_text("#pc-setup-text") and page.is_checked("#pc-from")
+    page.click("#pc-get")
+    assert sent(page, "pictures_install") == [["video"]]
+    page.evaluate("world.pics.download = {kind:'video',done:4.2e9,total:17.4e9,error:''}; 1")
+    page.wait_for_selector("text=4.2 of 17 GB")
+    page.evaluate("world.pics.job = {...world.pics.job, id:'p3', state:'failed', error:'The graphics card ran out of memory.'}; 1")
+    page.wait_for_selector("#ct-problem:has-text('ran out of memory')")
+    page.click("#pc-close")
+    assert page.is_visible("#ct-model") and not page.is_visible("#pics")
+    page.fill("#ct-input", "back to talking")
+    page.press("#ct-input", "Enter")
+    assert len(sent(page, "chat_send")) == 1
 
 
 def test_naming_a_studio_tool_is_written_in_the_message(page):
