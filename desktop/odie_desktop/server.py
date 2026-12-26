@@ -144,13 +144,14 @@ class ServerManager:
         self.proc: Optional[subprocess.Popen] = None
         self.log_path = log_dir() / "odysseus-server.log"
         self.last_error = ""
+        self.studio_env: dict = {}  # set by Studio once it's connected
 
     @property
     def root(self) -> Path:
         return Path(self.cfg.odysseus_dir)
 
     def extra_env(self) -> dict:
-        return {}
+        return dict(self.studio_env)
 
     def status(self) -> dict:
         healthy = is_healthy(self.cfg.port)
@@ -164,6 +165,9 @@ class ServerManager:
             "error": self.last_error,
             "log": str(self.log_path),
         }
+
+    def wait_running(self) -> bool:
+        return wait_healthy(self.cfg.port, 300)
 
     def start(self, wait: float = 120) -> bool:
         self.last_error = ""

@@ -139,7 +139,7 @@ class _OdieScreenState extends State<OdieScreen> {
                     child: ListTile(
                       leading: const Icon(Icons.pan_tool_alt_outlined, color: accent),
                       title: Text('Needs you (${appState.needsYou.length})'),
-                      subtitle: const Text('Odie is waiting for your OK'),
+                      subtitle: const Text('Waiting for your OK'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => showModalBottomSheet(context: context, showDragHandle: true, builder: (_) => const NeedsYouSheet()),
                     ),
@@ -203,7 +203,7 @@ class _OdieScreenState extends State<OdieScreen> {
   }
 }
 
-/// Actions Odie proposed (send an email, add an event). Nothing happens without Approve.
+/// Actions Odie or Studio proposed (send an email, install a skill). Nothing happens without Approve.
 class NeedsYouSheet extends StatelessWidget {
   const NeedsYouSheet({super.key});
 
@@ -225,6 +225,16 @@ class NeedsYouSheet extends StatelessWidget {
                     padding: const EdgeInsets.all(14),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('${a['summary']}', style: const TextStyle(fontSize: 16, height: 1.35)),
+                      if ('${a['details'] ?? ''}'.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        // Everything the card covers, so nothing is approved unseen.
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 260),
+                          child: SingleChildScrollView(
+                            child: SelectableText('${a['details']}', style: const TextStyle(fontSize: 14, height: 1.4)),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                         TextButton(

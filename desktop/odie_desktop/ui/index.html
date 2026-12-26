@@ -18,6 +18,7 @@
     <button class="nav" data-page="ai">AI accounts</button>
     <button class="nav" data-page="family">Family</button>
     <button class="nav" data-page="tools">Tools</button>
+    <button class="nav" data-page="studio">Studio <span class="badge" id="studio-badge" hidden></span></button>
     <button class="nav" data-page="widgets">Widgets</button>
     <button class="nav" data-page="usage">Usage</button>
     <button class="nav" data-page="device">Round device</button>
@@ -170,6 +171,38 @@
         <div class="row"><button class="btn primary" id="tl-save">Save tool</button><button class="btn" id="tl-new">Clear</button></div>
       </div>
       <div class="card"><h2>Your tools</h2><ul id="tl-list" class="devices"></ul></div>
+    </section>
+
+    <!-- STUDIO -->
+    <section class="page" id="page-studio" hidden aria-labelledby="studio-title">
+      <header class="page-head"><div><h1 id="studio-title" tabindex="-1">Studio</h1>
+        <p class="muted">Turn public GitHub repos into skills and connectors for Odysseus. Their code runs in a separate, sealed Linux workspace, and nothing is installed or paid for until you approve it.</p></div></header>
+      <div class="card">
+        <h2>Workspace</h2>
+        <p class="muted" id="studio-status" role="status">Checking…</p>
+        <p class="studio-error" id="studio-error" role="alert" hidden></p>
+        <div class="row"><button class="btn primary" id="studio-setup">Set up</button></div>
+      </div>
+      <div id="studio-cards" aria-live="polite" class="studio-list"></div>
+      <div class="card form">
+        <h2>Add from GitHub</h2>
+        <label class="field">Repo link <input id="studio-url" type="url" placeholder="https://github.com/owner/repo"></label>
+        <label class="check"><input type="checkbox" id="studio-net"> If it's a connector, let it use the internet while it's installed</label>
+        <p class="muted small">Internet access also lets it reach other devices on your home network. Leave this off unless it needs to go online.</p>
+        <button class="btn primary" id="studio-add">Read this repo</button>
+      </div>
+      <div class="card"><h2>Installed</h2><ul id="studio-installed" class="devices"></ul></div>
+      <div class="card">
+        <h2>One memory</h2>
+        <p class="muted">Copy what Odysseus remembers into Odie's memory, so both share it. You see the whole list before anything is copied.</p>
+        <div class="row"><button class="btn" id="studio-memory">Show what would be copied</button></div>
+      </div>
+      <div class="card form">
+        <h2>Paid AI for big jobs</h2>
+        <p class="muted small">Studio asks every time and shows the most it can cost, worked out from these prices (US$ per million tokens). Keys and monthly caps are on the AI accounts page.</p>
+        <div id="studio-models" class="studio-list"></div>
+        <button class="btn" id="studio-models-save">Save</button>
+      </div>
     </section>
 
     <section class="page" id="page-widgets" hidden aria-labelledby="widgets-title">
@@ -325,5 +358,6 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 <script src="odie.js"></script>
+<script src="studio.js"></script>
 </body>
 </html>

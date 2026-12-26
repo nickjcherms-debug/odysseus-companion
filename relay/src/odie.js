@@ -145,7 +145,7 @@ export function renderMemoryFile(kind, items) {
 }
 
 export function parseMemoryFile(md) {
-  return md.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2).trim().slice(0, 600)).filter(Boolean);
+  return md.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2).trim().slice(0, 2000)).filter(Boolean);
 }
 
 // What changed in a memory file someone edited: lines are matched by their exact text.

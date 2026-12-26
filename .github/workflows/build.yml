@@ -36,7 +36,14 @@ jobs:
           "BUILD = ${{ github.run_number }}" | Out-File -Encoding ascii odie_desktop\_build.py
           python -m PyInstaller --noconfirm --clean --onefile --windowed `
             --name OdysseusDesktop --icon odie_desktop\ui\icon.ico `
-            --add-data "odie_desktop\ui;ui" --collect-data esptool run_odysseus.py
+            --add-data "odie_desktop\ui;ui" --add-data "odie_desktop\studio\guest;studio\guest" `
+            --hidden-import anyio._backends._asyncio --collect-submodules mcp.server --collect-submodules mcp.shared `
+            --collect-submodules mcp.types --collect-submodules uvicorn --collect-data esptool run_odysseus.py
+      - name: Check Studio's connector works in the built exe
+        run: |
+          $p = Start-Process dist\OdysseusDesktop.exe -ArgumentList "--studio-check" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "The check never finished" }
+          if ($p.ExitCode -ne 0) { throw "Studio's connector doesn't work in the exe (exit $($p.ExitCode))" }
       - uses: actions/upload-artifact@v4
         with:
           name: OdysseusDesktop-exe
@@ -122,6 +129,12 @@ jobs:
           python -m pip install -r ../desktop/requirements.txt pytest uvicorn starlette python-multipart
         env:
           PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      - name: Attack Studio's seal (bubblewrap, as in the real workspace)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo useradd studio
+          cd desktop && sudo env ODIE_SEAL_TESTS=1 "$(which python)" -m pytest -q tests/test_studio_workspace.py
       - name: Odie device route tests
         run: cd relay && node --test test/*.mjs
       - name: End-to-end test (local relay, desktop connector, simulated phone)

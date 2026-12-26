@@ -18,6 +18,7 @@ from . import self_update, system
 from .account import OdieAccount
 from .relay import RelayConnector
 from .server import ServerManager
+from .studio.service import Studio
 from .updater import UpdateError, Updater
 
 SINGLE_INSTANCE_PORT = 47613
@@ -310,6 +311,45 @@ class Api:
         acct._ody_session = ""
         return {"ok": True, "message": f"Odie will ask {choice[1]} · {choice[2]} first"}
 
+    # Odysseus Studio
+    def studio_load(self):
+        self._guard()
+        return {**self._app.studio.load(), "models": self._app.account.vault.public()["studio"]}
+
+    def studio_setup(self):
+        self._guard()
+        self._app.studio.set_up()
+        return {"ok": True}
+
+    def _studio(self, fn, done=None):
+        try:
+            r = fn()
+        except Exception as e:  # noqa: BLE001 - every reason is written for the owner
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "message": (r or {}).get("message", done) if isinstance(r, dict) else done}
+
+    def studio_add(self, url: str, internet: bool = False):
+        self._guard()
+        return self._studio(lambda: self._app.studio.installer.read(str(url), bool(internet)), "Read. Check the card below.")
+
+    def studio_copy_memory(self):
+        self._guard()
+        s = self._app.studio
+        return self._studio(lambda: s.memory.copy_from_odysseus(s.ody, s.jobs), "Check the card below.")
+
+    def studio_decide(self, job_id: str, approve: bool, text: str = None):
+        self._guard()
+        jobs = self._app.studio.jobs
+        if approve is True and isinstance(text, str):
+            jobs.edit(job_id, text[:50_000])
+        if not jobs.decide(job_id, approve is True):
+            return {"ok": False, "error": "That card was already handled or has expired."}
+        return {"ok": True, "message": "Approved" if approve is True else "Declined"}
+
+    def studio_remove(self, project: str):
+        self._guard()
+        return self._studio(lambda: self._app.studio.installer.remove(project))
+
     def odie_link_odysseus(self):
         self._guard()
         got = self._app.odysseus_token_for_odie()
@@ -366,6 +406,7 @@ class DesktopApp:
         self.window = None
         self.ody_window = None
         self.home_url = ""
+        self.studio = Studio(self)
         self.tray = None
         self.quitting = False
 
@@ -666,6 +707,7 @@ class DesktopApp:
             self.start_tray()
             threading.Thread(target=self.nightly_loop, daemon=True).start()
             threading.Thread(target=self.self_update_loop, daemon=True).start()
+            self.studio.start()  # before Odysseus, which connects to it while starting
             if self.cfg.start_server_on_launch:
                 self.background("Starting Odysseus", self.server.start)
             if self.cfg.relay_enabled:
@@ -677,6 +719,10 @@ class DesktopApp:
 
 
 def main():
+    if "--studio-check" in sys.argv:
+        from .studio.connector import self_check
+        self_check()
+        return
     DesktopApp(background="--background" in sys.argv).run()
 
 

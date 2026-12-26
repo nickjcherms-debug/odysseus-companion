@@ -110,8 +110,32 @@ def health_checks(port: int) -> list[dict]:
     return results
 
 
+# What Studio calls. Signed out, Odysseus answers 401 for any /api/ address, real or not, so asking the
+# running server can't tell. Asking its code can.
+STUDIO_ROUTES = ("/api/mcp/servers", "/api/mcp/servers/{server_id}", "/api/skills",
+                 "/api/skills/add", "/api/skills/{skill_id}", "/api/skills/{skill_id}/markdown", "/api/memory",
+                 "/api/prefs/{key}")
+ROUTE_CHECK = """
+import json, sys
+sys.path.insert(0, ".")
+from app import app
+have = app.openapi()["paths"]  # app.routes hides the routes of included routers in newer FastAPI versions
+print("MISSING" + json.dumps([p for p in json.loads(sys.argv[1]) if p not in have]))
+"""
+
+
+def studio_route_check(py: Path, stage: Path, env: dict) -> dict:
+    r = subprocess.run([str(py), "-c", ROUTE_CHECK, json.dumps(STUDIO_ROUTES)], cwd=stage, env={**os.environ, **env},
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
+                       creationflags=srv.CREATE_NO_WINDOW)
+    line = next((x for x in r.stdout.splitlines() if x.startswith("MISSING")), None)
+    missing = json.loads(line[7:]) if line else ["the app didn't load"]
+    return {"name": "Studio connector routes", "ok": not missing, "detail": ", ".join(missing) or "all there"}
+
+
 class Updater:
     def __init__(self, cfg: Config, live: "srv.ServerManager"):
+        self.check_studio_routes = False  # Studio turns this on once it's connected
         self.cfg = cfg
         self.live = live
         self.lock = threading.Lock()
@@ -257,6 +281,8 @@ class Updater:
                 # 5. Health checks.
                 self._step(idx, "running"); on_change and on_change()
                 checks = health_checks(self.cfg.test_port)
+                if self.check_studio_routes:
+                    checks.append(studio_route_check(py, stage, env))
                 self._set(checks=checks)
                 passed = sum(c["ok"] for c in checks)
                 ok = passed == len(checks)
