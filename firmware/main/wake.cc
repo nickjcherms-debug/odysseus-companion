@@ -17,7 +17,7 @@ extern const uint8_t model_end[] asm("_binary_hey_morpheus_tflite_end");
 static const char *TAG = "wake";
 static const int ARENA = 64 * 1024, STEP_MS = 10, WINDOW_MS = 30, BANDS = 40;
 static const int AVERAGE = 5;         // answers averaged, one every 30 ms
-static const int CUTOFF = 230;        // of 255; see firmware/README.md for what this catches and lets through
+static const int CUTOFF = 242;        // of 255; see firmware/README.md for what this catches and lets through
 static const int SETTLE = 33;         // answers ignored after a reset, about a second
 
 static FrontendState frontend;
