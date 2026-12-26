@@ -32,6 +32,8 @@ class OdieAccount:
         except (OSError, ValueError):
             self.data = {}
         self.signing_in = False
+        self._warmed = 0.0
+        self.card_busy = lambda: False  # a picture is being made, so leave the graphics card alone
         self.bridge_state = "off"
         self._bridge_thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
@@ -143,7 +145,53 @@ class OdieAccount:
         out = [(str(e.get("endpoint_id")), str(e.get("name", "")), str(m)) for e in eps for m in (e.get("models") or [])]
         return sorted(out, key=lambda c: not any(h in (c[1] + " " + c[2]).lower() for h in self.LOCAL_HINTS))
 
-    def ask_odysseus(self, text: str) -> str:
+    def _ody_stream(self, text: str, model: tuple, timeout: float, on_part) -> str:
+        """The same answer as /api/chat, handed over word by word."""
+        form = urllib.parse.urlencode({"message": text, "session": self._ody_session, "mode": "chat", "allow_bash": "false",
+                                       "selected_model": model[2], "selected_endpoint_id": model[0]}).encode()
+        req = urllib.request.Request(self.cfg.base_url + "/api/chat_stream", form,
+                                     {"Authorization": "Bearer " + self.data.get("odysseus_token", "")})
+        said, final = "", ""
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                for raw in r:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    if line[5:].strip() == "[DONE]":
+                        break
+                    e = json.loads(line[5:])
+                    if not isinstance(e, dict):
+                        continue
+                    if not e.get("type") and isinstance(e.get("delta"), str) and not e.get("thinking"):
+                        said += e["delta"]
+                        on_part(e["delta"])
+                    elif e.get("type") == "final_response":
+                        final = str(e.get("content") or "")
+                    elif e.get("error") and not said:
+                        raise ValueError(str(e["error"])[:200])
+        except urllib.error.HTTPError as e:
+            if e.code not in (404, 405):
+                raise
+            return ""  # an older Odysseus, without streaming
+        except (OSError, ValueError):
+            if not said:  # nothing was spoken yet, so another model can still take over
+                raise
+        return (said or final).strip()
+
+    def warm(self):
+        """The owner just started talking: have Ollama load the model now, so it's ready when they finish."""
+        chosen = self.data.get("odysseus_model")
+        if not chosen or "ollama" not in str(chosen[1]).lower() or self.card_busy() or time.time() - self._warmed < 60:
+            return
+        self._warmed = time.time()
+        try:
+            urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:11434/api/generate", json.dumps(
+                {"model": chosen[2], "keep_alive": "30m"}).encode(), {"Content-Type": "application/json"}), timeout=60).close()
+        except OSError:
+            pass  # it loads with the question instead
+
+    def ask_odysseus(self, text: str, on_part=None) -> str:
         """One question to the local Odysseus chat, in a session kept for Morpheus."""
         chosen = self.data.get("odysseus_model")  # [endpoint id, name, model] that last answered
         candidates = ([tuple(chosen)] if chosen else []) + [c for c in self.odysseus_models() if list(c) != chosen]
@@ -162,7 +210,7 @@ class OdieAccount:
                     self._ody_session = str(self._ody_req("/api/session", form, "application/x-www-form-urlencoded")["id"])
                     self._ody_model = c
                 body = json.dumps({"message": text, "session": self._ody_session}).encode()
-                answer = str(self._ody_req("/api/chat", body, "application/json", left).get("response", "")).strip()
+                answer = (self._ody_stream(text, c, left, on_part) if on_part else "") or str(self._ody_req("/api/chat", body, "application/json", left).get("response", "")).strip()
             except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
                 self._ody_session = ""
                 self._ody_failed[c] = time.time()
@@ -232,13 +280,29 @@ class OdieAccount:
             m = json.loads(raw)
         except ValueError:
             return
+        if m.get("type") == "warm":
+            return await asyncio.to_thread(self.warm)
         if m.get("type") != "ask":
             return
         text = str(m.get("text", ""))[:4000]
+        loop, on_part, sender, words = asyncio.get_running_loop(), None, None, asyncio.Queue()
+        if m.get("parts") is True:
+            def on_part(piece):
+                loop.call_soon_threadsafe(words.put_nowait, piece)
+
+            async def send_words():
+                while (piece := await words.get()) is not None:
+                    await ws.send(json.dumps({"type": "part", "id": m.get("id"), "text": piece}))
+            sender = asyncio.create_task(send_words())
+
+        async def words_sent():  # the answer goes last, after every word before it
+            if sender:
+                loop.call_soon(words.put_nowait, None)
+                await sender
 
         def local():
             try:
-                return self.ask_odysseus(text)
+                return self.ask_odysseus(text, on_part)
             except Exception:
                 self._ody_session = ""
                 raise
@@ -253,7 +317,9 @@ class OdieAccount:
                 answer, brain, cost = await asyncio.to_thread(local), "odysseus", 0.0
         except (NoAnswer, Exception) as e:  # noqa: BLE001 - tell the Worker at once so it can fall back
             self.log(f"No answer from this PC: {e}")
+            await words_sent()
             await ws.send(json.dumps({"type": "answer", "id": m.get("id"), "text": None}))
             return
+        await words_sent()
         await ws.send(json.dumps({"type": "answer", "id": m.get("id"), "text": answer, "brain": brain,
                                   "cost_usd": round(cost, 6)}))

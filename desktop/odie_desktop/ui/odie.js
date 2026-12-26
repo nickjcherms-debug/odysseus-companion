@@ -66,6 +66,7 @@ async function odieLoad() {
   renderChecklist();
   renderTools(r.tools);
   renderUsage(r.usage);
+  renderSpeed(r.speed);
   loadMemory();
 }
 
@@ -138,6 +139,15 @@ function renderUsage(u) {
   $("us-months").replaceChildren(...u.months.map((m) =>
     listItem(m.month, `$${m.cost_usd.toFixed(2)} · ${m.requests || 0} AI answers · ${m.rules || 0} free quick answers`, [])));
   if (!u.months.length) $("us-months").append(el("li", "muted", "No usage yet."));
+}
+
+function renderSpeed(s) {
+  const steps = [["heard", "Understands your words"], ["remembered", "Looks up what it remembers"], ["first_words", "Starts writing the answer"],
+    ["speaking", "Starts talking"], ["written", "Finishes writing"]];
+  $("us-speed").replaceChildren(...(s && s.count ? steps.filter(([k]) => s[k + "_ms"] != null)
+    .map(([k, name]) => listItem(name, `${(s[k + "_ms"] / 1000).toFixed(1)} seconds after you stop talking`, [])) : []));
+  $("us-speed-note").textContent = s && s.count ? `Typical times from your last ${s.count} spoken question${s.count === 1 ? "" : "s"}.`
+    : "Ask Morpheus something out loud on the round device and the timing shows up here.";
 }
 
 // ---- Family ----

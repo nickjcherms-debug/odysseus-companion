@@ -192,6 +192,11 @@ The round device opens its connection and streams your words to the Worker while
 keeps the connection for the next question. The Worker uses Whisper large-v3 turbo (with the
 original Whisper as a backup), and spoken replies are capped at about two sentences.
 
+Morpheus starts talking before the whole answer is written: each sentence is turned into speech as soon as it's done,
+and the next ones follow in order. When you start talking, the Worker also tells your PC to load its model. **Usage and
+costs → How fast Morpheus answers** shows how long each step typically takes. It keeps times only, never your words.
+A device without this update still gets its answer the old way, all at once.
+
 ### AI accounts (keys stay on your PC)
 
 The desktop app's **AI accounts** page holds your Claude, Gemini and OpenAI API keys, encrypted

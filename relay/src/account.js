@@ -47,6 +47,7 @@ import {
   extractMemories, cosine, renderMemoryFile, parseMemoryFile, diffMemories,
   CODE_TOOLS, CODE_TOOL_GUIDE, cleanText, clampInt, gmailRaw, cleanEvent, cleanWidget, MAX_WIDGETS,
 } from "./odie.js";
+import { Speaker, readClaudeStream } from "./speak.js";
 import { matchRule, sayTime, sayDate, sayCard } from "./rules.js";
 
 const GOOGLE_SCOPES = [
@@ -108,6 +109,7 @@ export class Account {
     this.env = env;
     this.store = ctx.storage;
     this.waiting = new Map();  // Odysseus requests waiting for the PC's answer
+    this.parts = new Map();    // and where its words go as they arrive
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
@@ -133,6 +135,7 @@ export class Account {
 
       if (p === "/odie/talk" && request.method === "POST") return await this.talk(request);
       if (p === "/api/settings" && request.method === "GET") return json(await this.settings());
+      if (p === "/api/speed" && request.method === "GET") return json(await this.speed());
       // The round screen shows and taps widgets; removing one is done by voice or in an app.
       if (p === "/api/widgets" && request.method === "GET") return json(await this.widgets());
       if (p.startsWith("/api/widgets/") && request.method === "POST") return await this.widgetAct(p.slice(13), await request.json());
@@ -505,13 +508,15 @@ export class Account {
 
   // ---- the brain ----------------------------------------------------------------
   // voice: the round device is waiting on the line, so the PC gets less time before the Worker answers itself.
-  async reply(text, { voice = false, showing = "" } = {}) {
+  // say: called with pieces of the answer as they're written. mark: called with the name of each step as it ends.
+  async reply(text, { voice = false, showing = "", say = null, mark = () => {} } = {}) {
     this.shown = null;  // set by the showWidget tool during this answer
     const quick = matchRule(text);
     if (quick) {
       const out = await this.runRule(quick).catch((e) => (console.error("rule:", quick.rule, e.message), null));
       if (out) {
         await this.addUsage({ rules: 1 });
+        say?.(`[${out.face}] ${out.text}`);
         return { ...out, brain: "rule" };
       }
     }
@@ -523,6 +528,9 @@ export class Account {
     }
     const history = (await this.store.get("history")) || [];
     const recalled = await this.recall(text).catch((e) => (console.error("recall:", e.message), []));
+    mark("remembered");
+    let said = "";
+    const tell = say && ((piece) => { said += piece; say(piece); });
     let raw, brain = s.brain, cost;
     const onScreen = showing && (await this.widgets()).find((w) => w.id === showing);
     const widgetTalk = this.env.LOADER && s.brain === "auto"
@@ -538,13 +546,15 @@ export class Account {
           voice,
         });
       }
-      const pc = await this.askPc(ask, voice ? PC_WAIT_VOICE_MS : PC_WAIT_MS).catch(() => null);
+      const pc = await this.askPc(ask, voice ? PC_WAIT_VOICE_MS : PC_WAIT_MS, tell).catch(() => null);
       if (pc) {
         raw = pc.text;
+        if (!said) say?.(raw);
         if (s.brain === "auto") brain = pc.brain;
         cost = pc.cost_usd;
         await this.addUsage({ requests: 1, pc_usd: cost });
-      } else brain = "cloud-fallback";  // PC off, or none of its AIs could answer
+      } else if (said) raw = said;  // it broke off partway; starting over with another AI would say it twice
+      else brain = "cloud-fallback";  // PC off, or none of its AIs could answer
     }
     if (raw == null) {
       const system = [{ type: "text", text: systemPrompt(s, await this.tools()), cache_control: { type: "ephemeral" } }];
@@ -553,12 +563,16 @@ export class Account {
       if (onScreen) system.push({ type: "text", text: `The round screen is showing the widget "${onScreen.title}" (id ${onScreen.id}); "this" or "it" probably means it.` });
       const messages = [...history, { role: "user", content: text }];
       try {
-        raw = await this.claude(s, system, messages, voice ? VOICE_MAX_TOKENS : 300);
+        raw = await this.claude(s, system, messages, voice ? VOICE_MAX_TOKENS : 300, tell);
       } catch (e) {  // Claude down, out of credit or bad key: the free small model, then a plain apology
         console.error("claude:", e.message);
-        raw = await this.small(system, messages).catch((e2) => (console.error("small model:", e2.message), null));
-        brain = raw == null ? "offline" : "cloud-small";
-        raw ??= "[confused] I can't think right now. Try again in a little while.";
+        if (said) raw = said;
+        else {
+          raw = await this.small(system, messages).catch((e2) => (console.error("small model:", e2.message), null));
+          brain = raw == null ? "offline" : "cloud-small";
+          raw ??= "[confused] I can't think right now. Try again in a little while.";
+          say?.(raw);
+        }
       }
     }
     const { text: spoken, facts } = extractMemories(raw);
@@ -577,11 +591,11 @@ export class Account {
   }
 
   // With a Worker Loader bound, Claude gets the single run_code tool (Code Mode); without one it just talks.
-  async claude(s, system, messages, maxTokens = 300) {
+  async claude(s, system, messages, maxTokens = 300, say = null) {
     const tools = this.env.LOADER ? [(await loadCodemode()).tool] : null;
     const convo = [...messages];
     for (let round = 0; ; round++) {
-      const body = { model: s.model, max_tokens: tools ? Math.max(maxTokens, CODE_MAX_TOKENS) : maxTokens, system, messages: convo };
+      const body = { ...(say ? { stream: true } : {}), model: s.model, max_tokens: tools ? Math.max(maxTokens, CODE_MAX_TOKENS) : maxTokens, system, messages: convo };
       if (tools) Object.assign(body, { tools }, round >= CODE_ROUNDS ? { tool_choice: { type: "none" } } : {});
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -589,7 +603,7 @@ export class Account {
         body: JSON.stringify(body),
       });
       if (!r.ok) throw new Error(`Claude ${r.status}: ${(await r.text()).slice(0, 200)}`);
-      const data = await r.json();
+      const data = say ? await readClaudeStream(r.body, say) : await r.json();
       const u = data.usage || {};
       await this.addUsage({
         claude_in: u.input_tokens || 0, claude_out: u.output_tokens || 0,
@@ -599,8 +613,10 @@ export class Account {
       const text = data.content.filter((c) => c.type === "text").map((c) => c.text).join(" ").trim();
       const calls = data.content.filter((c) => c.type === "tool_use");
       if (data.stop_reason !== "tool_use" || !calls.length || round >= CODE_ROUNDS) {
+        if (!text) say?.("[confused] That got away from me. Try asking a simpler way.");
         return text || "[confused] That got away from me. Try asking a simpler way.";
       }
+      say?.("\n");  // whatever it said before using its tools is a sentence of its own
       convo.push({ role: "assistant", content: data.content });
       convo.push({ role: "user", content: await Promise.all(calls.map((c) => this.runCode(c))) });
     }
@@ -1029,29 +1045,32 @@ export class Account {
     }
   }
 
-  async askPc(ask, waitMs = PC_WAIT_MS) {
+  async askPc(ask, waitMs = PC_WAIT_MS, onPart = null) {
     if (await this.store.get("member")) {  // the PC is connected to the owner's object
       const r = await this.ownerStub().fetch("https://odie/internal/askpc", { method: "POST", body: JSON.stringify({ ask, waitMs }) });
       if (!r.ok) throw new Error("PC unavailable");
       return r.json();
     }
-    return this.askBridge(ask, waitMs);
+    return this.askBridge(ask, waitMs, onPart);
   }
 
-  askBridge(ask, waitMs) {
+  askBridge(ask, waitMs, onPart = null) {
     const pc = this.ctx.getWebSockets("pc")[0];
     if (!pc) return Promise.reject(new Error("PC offline"));
     const id = randomHex(8);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.waiting.delete(id); reject(new Error("PC timeout")); }, waitMs);
-      this.waiting.set(id, (answer) => { clearTimeout(timer); answer ? resolve(answer) : reject(new Error("PC had no answer")); });
-      pc.send(JSON.stringify({ type: "ask", id, ...ask }));
+      const late = () => { this.waiting.delete(id); this.parts.delete(id); reject(new Error("PC timeout")); };
+      let timer = setTimeout(late, waitMs);
+      if (onPart) this.parts.set(id, (piece) => { clearTimeout(timer); timer = setTimeout(late, waitMs); onPart(piece); });
+      this.waiting.set(id, (answer) => { clearTimeout(timer); this.parts.delete(id); answer ? resolve(answer) : reject(new Error("PC had no answer")); });
+      pc.send(JSON.stringify({ type: "ask", id, ...ask, ...(onPart ? { parts: true } : {}) }));
     });
   }
 
   webSocketMessage(ws, msg) {
     let m;
     try { m = JSON.parse(msg); } catch { return; }
+    if (m.type === "part") return void (typeof m.text === "string" && this.parts.get(m.id)?.(m.text.slice(0, 4000)));
     if (m.type !== "answer") return;
     const cost = Number(m.cost_usd);
     this.waiting.get(m.id)?.(typeof m.text === "string" && m.text.trim()
@@ -1077,7 +1096,11 @@ export class Account {
   }
 
   async talk(request) {
+    // This starts while the owner is still talking, so the PC can load its model in the meantime.
+    try { this.ctx.getWebSockets("pc")[0]?.send(JSON.stringify({ type: "warm" })); } catch {}  // only a head start
     const pcm = new Uint8Array(await request.arrayBuffer());
+    const steps = { start: Date.now() };
+    const mark = (step) => { steps[step] ??= Date.now() - steps.start; };
     if (pcm.length < 8000 || pcm.length > MAX_PCM) return new Response("Audio must be 0.25 to 20 seconds", { status: 400 });
     const wav = new Uint8Array(44 + pcm.length);
     wav.set(wavHeader(pcm.length));
@@ -1087,19 +1110,22 @@ export class Account {
     let heard = null;
     try {
       heard = (await this.transcribe(wav)).trim();
+      mark("heard");
       await this.addUsage({ stt_seconds: pcm.length / 32000 });
     } catch (e) {  // usually today's free Workers AI allowance is used up
       console.error("odie listen:", e.message);
       out = { face: "confused", text: "I can't listen right now; today's free speech allowance may be used up. The phone app still works." };
     }
+    if (request.headers.get("x-odie-stream") === "1") return this.talkStream(request, heard, out, steps, mark);
     if (heard) {
       try {
-        out = await this.reply(heard, { voice: true, showing: (request.headers.get("x-odie-showing") || "").slice(0, 40) });
+        out = await this.reply(heard, { voice: true, mark, showing: (request.headers.get("x-odie-showing") || "").slice(0, 40) });
       } catch (e) {
         console.error("odie talk:", e.message);
         out = { face: "confused", text: "My brain hiccuped. Try again in a moment." };
       }
     }
+    mark("written");
     const after = await this.settings();  // a quick command may have just changed the volume
     // shortcut: a stock Aura voice; the custom voice runs on the phone or PC in a later phase.
     let body = wavHeader(0);  // no voice: the device still shows the words
@@ -1111,6 +1137,8 @@ export class Account {
       );
       body = audio.body ?? audio;
       await this.addUsage({ tts_chars: out.text.length });
+      mark("speaking");
+      await this.timed(steps, out.brain);
     } catch (e) {
       console.error("odie speak:", e.message);
     }
@@ -1123,5 +1151,58 @@ export class Account {
         "x-odie-widget": out.widget || "",
       },
     });
+  }
+
+  // The same answer, spoken sentence by sentence while it's being written (frames: see speak.js).
+  async talkStream(request, heard, sorry, steps, mark) {
+    const { readable, writable } = new TransformStream();
+    const writer = writable.getWriter();
+    const s = await this.settings();
+    const speaker = new Speaker({
+      volume: s.volume,
+      write: (bytes) => writer.write(bytes),
+      tts: async (text) => {
+        const r = await this.env.AI.run("@cf/deepgram/aura-1", { text, speaker: s.voice, encoding: "linear16", container: "none", sample_rate: 16000 }, { returnRawResponse: true });
+        await this.addUsage({ tts_chars: text.length });
+        return r.body ?? r;
+      },
+    });
+    const run = async () => {
+      try {
+        let out = sorry;
+        if (heard) {
+          const say = (piece) => { mark("first_words"); speaker.push(piece); };
+          out = await this.reply(heard, { voice: true, showing: (request.headers.get("x-odie-showing") || "").slice(0, 40), say, mark })
+            .catch((e) => (console.error("odie talk:", e.message), { face: "confused", text: "My brain hiccuped. Try again in a moment." }));
+        }
+        if (!speaker.spoke && !speaker.sentences.rest.trim()) speaker.push(`[${out.face}] ${out.text}`);
+        mark("written");
+        await speaker.end();
+        await speaker.show({ face: speaker.sentences.face, text: speaker.said.slice(0, 1000), volume: (await this.settings()).volume, widget: out.widget || "" });
+        if (speaker.first) steps.speaking = speaker.first - steps.start;
+        await this.timed(steps, out.brain);
+        await writer.close();
+      } catch (e) {  // the device hung up
+        console.error("odie stream:", e.message);
+        await writer.abort(e).catch(() => {});
+      }
+    };
+    this.ctx.waitUntil(run());
+    return new Response(readable, { headers: { "content-type": "application/x-morpheus" } });
+  }
+
+  // How long each step took after the owner stopped talking, for the last 60 spoken questions. No words are kept.
+  async timed({ start, ...steps }, brain) {
+    const list = (await this.store.get("timings")) || [];
+    await this.store.put("timings", [...list, { at: start, brain: brain || "none", ...steps }].slice(-60));
+  }
+
+  async speed() {
+    const list = (await this.store.get("timings")) || [];
+    const middle = (k) => {
+      const v = list.map((t) => t[k]).filter((x) => x >= 0).sort((a, b) => a - b);
+      return v.length ? v[v.length >> 1] : null;
+    };
+    return { count: list.length, ...Object.fromEntries(["heard", "remembered", "first_words", "written", "speaking"].map((k) => [k + "_ms", middle(k)])), recent: list.slice(-20) };
   }
 }

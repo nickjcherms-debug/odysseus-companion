@@ -207,6 +207,7 @@ static void wifi_init(void)
 // ---- talking to the Worker -------------------------------------------------
 static char reply_face[16];
 static char reply_text[512];
+static bool framed;  // the answer comes in pieces
 static char reply_widget[16];  // "show my water tracker": the widget page to slide to
 static char showing[16];       // the widget on screen when you started talking ("add one to this")
 static int reply_volume = -1;
@@ -230,6 +231,7 @@ static esp_err_t http_cb(esp_http_client_event_t *e)
 {
     if (e->event_id == HTTP_EVENT_ON_HEADER) {
         if (!strcasecmp(e->header_key, "x-odie-face")) strlcpy(reply_face, e->header_value, sizeof(reply_face));
+        if (!strcasecmp(e->header_key, "content-type")) framed = !strcasecmp(e->header_value, "application/x-morpheus");
         if (!strcasecmp(e->header_key, "x-odie-text")) url_decode(reply_text, e->header_value, sizeof(reply_text));
         if (!strcasecmp(e->header_key, "x-odie-volume")) reply_volume = atoi(e->header_value);
         if (!strcasecmp(e->header_key, "x-odie-widget")) strlcpy(reply_widget, e->header_value, sizeof(reply_widget));
@@ -273,8 +275,10 @@ static esp_http_client_handle_t brain_open(int len)
         brain = esp_http_client_init(&cfg);
         esp_http_client_set_header(brain, "Authorization", brain_auth);
         esp_http_client_set_header(brain, "Content-Type", "application/octet-stream");
+        esp_http_client_set_header(brain, "X-Odie-Stream", "1");
     }
     reply_face[0] = reply_text[0] = reply_widget[0] = 0;
+    framed = false;
     if (showing[0]) esp_http_client_set_header(brain, "X-Odie-Showing", showing);
     else esp_http_client_delete_header(brain, "X-Odie-Showing");
     reply_volume = -1;
@@ -338,6 +342,64 @@ static void upload_task(void *arg)
     vTaskDelete(NULL);
 }
 
+static bool read_all(esp_http_client_handle_t h, uint8_t *p, int n)
+{
+    while (n > 0) {
+        int got = esp_http_client_read(h, (char *)p, n);
+        if (got <= 0) return false;
+        p += got;
+        n -= got;
+    }
+    return true;
+}
+
+// The answer in pieces, spoken while the rest is still being written (relay/src/speak.js): a letter, four bytes of
+// length, then what to show (J) or sound (A).
+static bool play_frames(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
+{
+    static uint8_t buf[CHUNK];
+    static char json[2048];
+    uint8_t head[5];
+    bool any = false;
+    while (read_all(h, head, 5)) {
+        uint32_t len = head[1] | head[2] << 8 | head[3] << 16 | (uint32_t)head[4] << 24;
+        if (head[0] == 'J' && len < sizeof(json)) {
+            if (!read_all(h, (uint8_t *)json, len)) break;
+            json[len] = 0;
+            cJSON *o = cJSON_Parse(json);
+            const char *face = cJSON_GetStringValue(cJSON_GetObjectItem(o, "face"));
+            const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(o, "text"));
+            const char *widget = cJSON_GetStringValue(cJSON_GetObjectItem(o, "widget"));
+            cJSON *volume = cJSON_GetObjectItem(o, "volume");
+            if (text) {
+                // The newest words matter most when the answer outgrows the screen.
+                size_t n = strlen(text);
+                if (n >= sizeof(reply_text)) {
+                    text += n - sizeof(reply_text) + 1;
+                    while ((*text & 0xC0) == 0x80) text++;  // not into the middle of a letter
+                }
+                strlcpy(reply_text, text, sizeof(reply_text));
+            }
+            if (widget) strlcpy(reply_widget, widget, sizeof(reply_widget));
+            if (cJSON_IsNumber(volume) && volume->valueint >= 0 && volume->valueint <= 100) esp_codec_dev_set_out_vol(spk, volume->valueint);
+            show(face_index(face ? face : ""), reply_text);
+            cJSON_Delete(o);
+            any = true;
+        } else {
+            for (uint32_t left = len; left;) {
+                int n = left < sizeof(buf) ? left : sizeof(buf);
+                if (!read_all(h, buf, n)) goto broken;
+                if (head[0] == 'A') esp_codec_dev_write(spk, buf, n);  // anything newer than this firmware is skipped
+                left -= n;
+            }
+        }
+    }
+    if (esp_http_client_is_complete_data_received(h)) return true;
+broken:
+    if (!any) show(F_CONFUSED, "Lost the connection. Try again?");
+    return false;
+}
+
 // Shows the reply and plays the spoken answer as it streams in.
 // Returns false when the connection can't be reused for the next question.
 static bool play_reply(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
@@ -360,6 +422,7 @@ static bool play_reply(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
         show(F_CONFUSED, msg);
         return false;
     }
+    if (framed) return play_frames(h, spk);
     show(face_index(reply_face), reply_text);
     if (reply_volume >= 0 && reply_volume <= 100) esp_codec_dev_set_out_vol(spk, reply_volume);
 
