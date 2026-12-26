@@ -405,7 +405,8 @@ FRAMES = {
 }
 
 
-def test_preview_cannot_use_webrtc(page):
+def trap():
+    """A listener that notes whatever reaches it. Returns its notes and a function that aims a page at it."""
     hits, kept = [], []
     udp, tcp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket()
     for s in (udp, tcp):
@@ -413,16 +414,16 @@ def test_preview_cannot_use_webrtc(page):
     tcp.listen(50)
     threading.Thread(target=lambda: [hits.append("udp") for _ in iter(lambda: udp.recvfrom(999), None)], daemon=True).start()
     threading.Thread(target=lambda: [(kept.append(c), hits.append("tcp")) for c in iter(tcp.accept, None)], daemon=True).start()
+    return hits, lambda html: (html.replace("RTC)", RTC + ")").replace("`RTC`", "`" + RTC + "`")
+                               .replace("@U", str(udp.getsockname()[1])).replace("@T", str(tcp.getsockname()[1])))
 
-    def aimed(html):
-        return (html.replace("RTC)", RTC + ")").replace("`RTC`", "`" + RTC + "`")
-                .replace("@U", str(udp.getsockname()[1])).replace("@T", str(tcp.getsockname()[1])))
-    page.evaluate(aimed("(RTC)(window)"))
+
+def test_preview_cannot_use_webrtc(page):
+    works, at_works = trap()
+    page.evaluate(at_works("(RTC)(window)"))
     page.wait_for_timeout(2000)
-    assert "tcp" in hits  # the trap works
-    page.evaluate("kept.close()")
-    page.wait_for_timeout(500)
-    hits.clear()
+    assert "tcp" in works  # a page that isn't sealed does get out
+    hits, aimed = trap()  # its own listener, so nothing late from the check above counts
     for name, html in FRAMES.items():
         page.evaluate("h => document.body.append(pvFrame(h))", aimed(html))
         page.wait_for_timeout(2000)
