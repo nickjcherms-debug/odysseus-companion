@@ -3,11 +3,14 @@ on: { push: { branches: [tmp-engine-check] } }
 jobs:
   engine:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     defaults: { run: { working-directory: desktop } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: python -m pip install -r requirements.txt pefile
-      - run: python diag.py
+      - run: python -m pip install -r requirements.txt
+      - run: python tests/pictures_engine.py --draw
+        env: { PYTHONUTF8: "1" }
+      - run: python -c "import base64,glob;[print('B64',f,base64.b64encode(open(f,'rb').read()).decode()) for f in sorted(glob.glob('made*.png'))]"
+        if: always()
