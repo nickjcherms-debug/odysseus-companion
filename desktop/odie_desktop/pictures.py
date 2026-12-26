@@ -26,8 +26,10 @@ HF = "https://huggingface.co/"
 ENGINE_AT = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1307-0a45f1e/"
 # name: (address, SHA-256, bytes). Every model here is Apache 2.0, so what they make may be used commercially.
 ENGINE = {
-    "engine.zip": (ENGINE_AT + "sd-master-0a45f1e-bin-win-cuda12-x64.zip", "", 0),
-    "cuda.zip": (ENGINE_AT + "cudart-sd-bin-win-cu12-x64.zip", "", 0),
+    "engine.zip": (ENGINE_AT + "sd-master-0a45f1e-bin-win-cuda12-x64.zip",
+                   "b5af0f0f6ef5e758646ff217bada1ac2a922890c9ffab1871120efcd1a9f51c7", 450331959),
+    "cuda.zip": (ENGINE_AT + "cudart-sd-bin-win-cu12-x64.zip",
+                 "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d", 563452046),
 }
 MODELS = {
     "image": {  # FLUX.2 klein 4B: makes pictures, and changes ones it's given
