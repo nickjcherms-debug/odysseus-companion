@@ -40,7 +40,9 @@ without the internet once it's set up. It needs an NVIDIA card; 16 GB is comfort
 - **The first time**, press Download: about 10 GB for pictures and 17 GB more for videos. Each file is a fixed version and is checked before use.
 - **Change a picture:** tick *Start from the one shown* and say what to change. **Make it move** turns a picture into a five-second video, without sound.
 - The chat's local model and this don't fit on the card together. Morph waits for an answer to finish, and takes Ollama's model off the card first.
-- It refuses requests with sexual words. That's a simple word check, so it can miss things.
+- It refuses requests with sexual words. If a local chat model is already loaded, that model also checks for sexual content and realistic
+  pictures of real people before it's taken off the card. Either check can miss things.
+- Morph on your PC and phone shows each step: checking, making room on the card, loading the model, drawing. The phone never gets the words.
 
 It uses [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) (MIT) with FLUX.2 klein 4B and FastWan 2.2 (both Apache 2.0, so
 you may sell what you make).
@@ -114,6 +116,10 @@ These are answered by simple rules on the Worker, instantly and at no cost. Anyt
 - "Remember that …" (saved to memory even with auto-save off)
 - "Look up card Liliana Vess", "Card Llanowar Elves" (from Scryfall, kept for a day)
 - "How much have you cost this month?"
+- "PC status", "Is my PC on?"
+- "Remind me to call Mom at 5 pm", "Remind me to stretch in 20 minutes", "Set a timer for 10 minutes". These go straight onto your
+  Google Calendar as a five-minute event with an alert, and don't mark you as busy. Say am or pm; a time that has passed means tomorrow.
+  Anything less clear, or for another day, goes to Morpheus's brain.
 
 If Claude can't answer (down, out of credit), a small free Cloudflare model answers instead. If the
 day's free speech allowance runs out, the round device still shows the words.
@@ -122,7 +128,11 @@ day's free speech allowance runs out, the round device still shows the words.
 
 Morpheus remembers lasting things you tell it (people, projects, routines, preferences) on its own.
 It also turns older conversation into short summaries. With every question it looks up the
-memories closest in meaning and uses them. All your devices share one memory.
+memories closest in meaning and uses them. When many are close, a second free model picks the most useful. All your devices share one memory.
+
+When a new fact makes an old one untrue ("my dentist is Dr. Park now"), the new one takes its place, whether you said it or edited it in
+Drive. A small free model judges that, and it can be wrong, so the last 50 replaced facts stay readable under Memory on the desktop
+Morpheus page. Forgetting a fact also deletes the versions it replaced.
 
 The same memory is mirrored to an **Odie Memory** folder in your Google Drive, as `facts.md` and
 `conversation-summaries.md`. Edit or delete a line there, or in `G:\My Drive\Odie Memory` on your
@@ -143,7 +153,7 @@ them out.
 ### Needs you
 
 Morpheus can draft an email or plan a calendar event, but it never sends mail or changes your
-calendar on its own. When it wants to, the request waits in **Needs you** on the phone app's
+calendar on its own (a reminder or timer you ask for in plain words is the one exception). When it wants to, the request waits in **Needs you** on the phone app's
 home screen ("Send the email "Game night" to sam@example.com", with the subject and recipient
 read from Gmail itself). Nothing happens until you tap **Approve**, and each tap does it once.
 Deny or leave it, and it's gone after a week. The round device can ask, but only an app can
@@ -185,6 +195,27 @@ checks it every 6 hours:
   Android asks. Android doesn't let apps install themselves without that tap.
 - **Worker:** Cloudflare Workers Builds (connected to this repo) deploys `relay/` on every
   push to `main`.
+
+### Models and optional paid extras
+
+The Worker's models are in `wrangler.toml`, under `[vars]`. Change one, push to `main`, and every app and the round device use it without a
+new build. `relay/wrangler.toml` holds the same list; keep both alike (a test checks). A Claude model chosen on the Morpheus page, or a
+model or price changed on the AI accounts page, still wins.
+
+| Setting | What it does |
+|---|---|
+| `CLAUDE_MODEL` | Claude through Cloudflare. If its price differs, change the rates on the Usage page too. |
+| `CLAUDE_CACHE_TTL` | How long Claude keeps the unchanging part of each request: `5m`, or `1h` if you ask things more than 5 minutes apart. |
+| `SMALL_MODEL`, `EMBED_MODEL`, `RERANK_MODEL` | Free backup answers, finding memories, and picking the best ones (`""` turns that off). |
+| `STT_MODEL`, `STT_FALLBACK_MODEL`, `TTS_MODEL` | Hearing and speaking. |
+| `[vars.PC_MODELS]` | Models and prices the AI accounts on your PC start from. |
+
+These are **off** until you turn them on. They cost money, count toward your monthly budget, and stop when it's used up:
+
+| Extra | Turn it on | Good to know |
+|---|---|---|
+| **Fast lane:** a quick AI for short questions to the round device | `FAST_LLM_PROVIDER = "groq"` and `npx wrangler secret put GROQ_API_KEY`, or `"gemini"` and `GEMINI_API_KEY`; set `FAST_LLM_MODEL` and its two prices | It goes before your PC, so your question, recent chat and matching memories go to that company. It hands over anything that needs your calendar, email or other tools. It's never used when the brain is set to Odysseus only. |
+| **Better voice** on the round device | `PAID_TTS_PROVIDER = "aura-2"` (no key), or `"elevenlabs"` with `ELEVENLABS_VOICE_ID` and `npx wrangler secret put ELEVENLABS_API_KEY`; set `PAID_TTS_USD_PER_1K` | What it says goes to that company. If it fails, the usual voice carries on; if that fails too, the words still show. |
 
 ### Voice speed
 

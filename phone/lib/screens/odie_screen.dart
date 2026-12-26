@@ -4,6 +4,7 @@ import '../app_state.dart';
 import '../main.dart';
 import '../updates.dart';
 import '../widgets/odie_character.dart';
+import '../widgets/picture_progress.dart';
 
 class OdieScreen extends StatefulWidget {
   const OdieScreen({super.key});
@@ -130,6 +131,7 @@ class _OdieScreenState extends State<OdieScreen> {
                     ),
                   ),
                 ),
+              PictureProgress(making: appState.making),
               if (appState.needsYou.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),

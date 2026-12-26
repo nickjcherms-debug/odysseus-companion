@@ -212,6 +212,9 @@
           <label class="check"><input type="checkbox" id="od-mem-auto"> Morpheus remembers things on its own</label>
           <p class="muted small" id="od-mem-drive">Also kept in the "Odie Memory" folder in your Google Drive, where you can edit or delete lines.</p>
           <ul id="od-memory" class="devices"></ul>
+          <details id="od-replaced" hidden><summary>Facts that newer ones replaced</summary>
+            <p class="muted small">Morpheus no longer uses these. If one shouldn't have gone, tell Morpheus to remember it again.</p>
+            <ul id="od-replaced-list" class="devices"></ul></details>
         </div>
         <div class="card">
           <h2>Signed-in devices</h2>
@@ -316,7 +319,7 @@
       <div class="grid4">
         <div class="card stat"><span class="label">This month</span><strong id="us-cost">…</strong><span class="sub" id="us-cap"></span></div>
         <div class="card stat"><span class="label">Questions</span><strong id="us-req">…</strong><span class="sub" id="us-free"></span></div>
-        <div class="card stat"><span class="label">Claude tokens</span><strong id="us-tok">…</strong><span class="sub">in / out</span></div>
+        <div class="card stat"><span class="label">Claude tokens</span><strong id="us-tok">…</strong><span class="sub" id="us-cache">in / out</span></div>
         <div class="card stat"><span class="label">Speech</span><strong id="us-speech">…</strong><span class="sub">heard / spoken</span></div>
       </div>
       <div class="card"><h2>How fast Morpheus answers</h2><p class="muted" id="us-speed-note"></p><ul id="us-speed" class="devices"></ul></div>
