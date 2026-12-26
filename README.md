@@ -32,6 +32,19 @@ Under **Settings** you can make the app open on the old Overview page instead.
 - **Do something in Studio…** writes a tool's full name into your message. Odysseus needs to see it there before it hands the
   model a tool that does something.
 
+## Pictures and videos
+
+Set the message box to **Picture** or **Video**, or press **Pictures and videos**. Everything is made on your own graphics card, free and
+without the internet once it's set up. It needs an NVIDIA card; 16 GB is comfortable.
+
+- **The first time**, press Download: about 10 GB for pictures and 17 GB more for videos. Each file is a fixed version and is checked before use.
+- **Change a picture:** tick *Start from the one shown* and say what to change. **Make it move** turns a picture into a five-second video, without sound.
+- The chat's local model and this don't fit on the card together. Morph waits for an answer to finish, and takes Ollama's model off the card first.
+- It refuses requests with sexual words. That's a simple word check, so it can miss things.
+
+It uses [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) (MIT) with FLUX.2 klein 4B and FastWan 2.2 (both Apache 2.0, so
+you may sell what you make).
+
 ## Odysseus Studio
 
 The desktop app's **Studio** page turns public GitHub repos into skills and connectors for Odysseus.
