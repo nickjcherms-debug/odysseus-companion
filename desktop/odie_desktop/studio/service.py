@@ -21,7 +21,9 @@ from .workspace import GUEST, Workspace
 SERVER = "Odie Studio"
 READS = ("search_shared_memory", "get_studio_job", "list_studio_projects")
 # These change only things kept by this app: a sealed project's own files, a memory, or a card waiting for the owner.
-WRITES = ("studio_run", "studio_add_repo", "add_shared_memory", "ask_paid_ai")
+NAMED = {"studio_run": "Run a Studio project", "studio_add_repo": "Add a GitHub repo",
+         "add_shared_memory": "Remember something", "ask_paid_ai": "Ask paid AI"}
+WRITES = tuple(NAMED)
 
 
 class Studio:
@@ -93,6 +95,15 @@ class Studio:
         sets += [(r["ody_id"], r.get("reads", []), r.get("writes", [])) for r in self.installer.installed() if r["kind"] == "mcp"]
         return tuple([f"mcp__{sid}__{t}" for sid, *kinds in sets for t in kinds[i]] for i in (0, 1))
 
+    def named_tools(self) -> list[dict]:
+        """Tools Odysseus gives the model only when the owner's message has their full name."""
+        if not self.data.get("local"):
+            return []
+        mine = f"mcp__{self.data['server_id']}__"
+        return [{"label": label, "name": mine + tool} for tool, label in NAMED.items()] + [
+            {"label": f"{r['name']}: {t}", "name": f"mcp__{r['ody_id']}__{t}"}
+            for r in self.installer.installed() if r["kind"] == "mcp" for t in r.get("writes", [])]
+
     def declare(self):
         """After installing or removing a connector. Odysseus reads its settings when it starts."""
         before = dict(self.app.server.studio_env)
@@ -160,4 +171,4 @@ class Studio:
     def load(self) -> dict:
         return {"ok": True, "status": self._status, "progress": self.progress, "error": self.error,
                 "linked": bool(self.data.get("local")), "installed": self.installer.installed(),
-                "jobs": [j.public() for j in reversed(self.jobs.recent()) if j.kind != "run"]}
+                "named": self.named_tools(), "jobs": [j.public() for j in reversed(self.jobs.recent()) if j.kind != "run"]}

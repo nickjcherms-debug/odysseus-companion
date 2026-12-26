@@ -124,6 +124,8 @@ def self_check() -> None:
 
     assert b"--unshare-all" in GUEST.read_bytes()
     assert b"ODIE_STUDIO_URL" in GUEST.with_name("studio-bridge.py").read_bytes()
+    ui = GUEST.parents[2] / "ui"
+    assert all((ui / f).is_file() for f in ("chat.js", "chat.css", "markdown.js", "preview.js")) and list((ui / "fonts").glob("*.woff2"))
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]

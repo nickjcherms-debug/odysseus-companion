@@ -26,6 +26,15 @@ class OdyApi:
         script = (f"var o={json.dumps(opts)};var b={payload};if(b!==null)o.body=b;"
                   f"fetch({json.dumps(path)},o).then(async r=>{{var t=await r.text();var j=null;try{{j=JSON.parse(t)}}catch(e){{}}"
                   "window.__odie={status:r.status,body:j}}).catch(()=>{window.__odie={status:0}})")
+        return self._result(script, wait, missing_ok)
+
+    def start_stream(self, path: str, form: dict) -> None:
+        """Starts an answer as the signed-in owner. Odysseus keeps writing it after this lets go; someone else reads it."""
+        self._result(f"fetch({json.dumps(path)},{{method:'POST',credentials:'same-origin',body:new URLSearchParams({json.dumps(form)})}})"
+                     ".then(async r=>{var j=null;if(!r.ok){try{j=await r.json()}catch(e){}}else if(r.body)r.body.cancel();"
+                     "window.__odie={status:r.status,body:j}}).catch(()=>{window.__odie={status:0}})", 60, False)
+
+    def _result(self, script: str, wait: float, missing_ok: bool):
         with self._lock:
             r = self._js(script, wait)
         status = (r or {}).get("status") or 0

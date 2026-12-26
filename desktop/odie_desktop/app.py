@@ -4,9 +4,11 @@ from __future__ import annotations
 import os
 import socket
 import sys
+import json
 import threading
 import time
 import urllib.parse
+import webbrowser
 from dataclasses import asdict
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from . import config as config_mod
 from . import device as odie_device
 from . import self_update, system
 from .account import OdieAccount
+from .chat import Chat
 from .relay import RelayConnector
 from .server import ServerManager
 from .studio.service import Studio
@@ -311,6 +314,67 @@ class Api:
         acct._ody_session = ""
         return {"ok": True, "message": f"Odie will ask {choice[1]} · {choice[2]} first"}
 
+    # The chat
+    def _chat(self, fn):
+        try:
+            return {"ok": True, "data": fn(self._app.chat)}
+        except Exception as e:  # noqa: BLE001 - ChatError and OdyError are written for the owner
+            if type(e).__name__ not in ("ChatError", "OdyError"):
+                self._app.account.log(f"Chat: {type(e).__name__}: {e}")
+                return {"ok": False, "error": "Something went wrong in the chat. Try again."}
+            return {"ok": False, "error": str(e), "chat": getattr(e, "chat_id", None)}
+
+    def chat_list(self):
+        self._guard()
+        return self._chat(lambda c: c.chats())
+
+    def chat_search(self, q: str):
+        self._guard()
+        return self._chat(lambda c: c.search(str(q)[:200]))
+
+    def chat_models(self):
+        self._guard()
+        return self._chat(lambda c: c.models())
+
+    def chat_open(self, chat_id: str):
+        self._guard()
+        return self._chat(lambda c: c.open(str(chat_id)))
+
+    def chat_send(self, chat_id, text: str, endpoint_id: str, model: str, tools: bool):
+        self._guard()
+        return self._chat(lambda c: c.send(chat_id and str(chat_id), str(text), str(endpoint_id), str(model), tools is True,
+                                           self._app.studio.ody))
+
+    def chat_answer(self, chat_id: str, approval_id: str, decision: str):
+        self._guard()
+        return self._chat(lambda c: c.answer(str(chat_id), str(approval_id), str(decision), self._app.studio.ody))
+
+    def chat_stop(self, chat_id: str):
+        self._guard()
+        return self._chat(lambda c: c.stop(str(chat_id)))
+
+    def chat_rename(self, chat_id: str, name: str):
+        self._guard()
+        return self._chat(lambda c: c.rename(str(chat_id), str(name)))
+
+    def chat_delete(self, chat_id: str):
+        self._guard()
+        return self._chat(lambda c: c.delete(str(chat_id)))
+
+    def open_link(self, url: str):
+        self._guard()
+        if urllib.parse.urlsplit(str(url)).scheme in ("http", "https", "mailto"):
+            webbrowser.open(str(url))
+
+    def preview_open(self, html: str):
+        """Opens a page Odie made in the normal browser."""
+        self._guard()
+        folder = config_mod.app_dir() / "previews"
+        folder.mkdir(exist_ok=True)
+        page = folder / "page.html"
+        page.write_text(str(html), encoding="utf-8")
+        webbrowser.open(page.as_uri())
+
     # Odysseus Studio
     def studio_load(self):
         self._guard()
@@ -407,6 +471,7 @@ class DesktopApp:
         self.ody_window = None
         self.home_url = ""
         self.studio = Studio(self)
+        self.chat = Chat(self.account, self.chat_event, self.account.log)
         self.tray = None
         self.quitting = False
 
@@ -455,6 +520,10 @@ class DesktopApp:
             self.home_url = url
         if url.startswith(self.cfg.base_url):
             self.window.evaluate_js(BACK_BAR_JS)
+
+    def chat_event(self, event: dict):
+        if self.on_home_page():  # away from it, nothing is lost: the page asks for the whole answer when it's back
+            self.window.evaluate_js(f"window.chatEvent && chatEvent({json.dumps(event)})")
 
     # --- the round device over USB ------------------------------------------------
     def device_log(self, text: str):
@@ -714,6 +783,8 @@ class DesktopApp:
                 self.relay.start()
             self.account.start_bridge()
 
+        # Previews get their own process, so a page stuck in a loop can't freeze the chat.
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--site-per-process"
         storage = str(config_mod.app_dir() / "webview")
         webview.start(after_start, private_mode=False, storage_path=storage)
 
