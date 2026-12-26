@@ -1,8 +1,6 @@
 """One memory: Odysseus searches, adds to and forgets from Odie's memory on the owner's Worker."""
 from __future__ import annotations
 
-import urllib.parse
-
 from .jobs import Job, Jobs
 from .ody_api import OdyApi
 
@@ -12,7 +10,7 @@ HOW_TO = {
     "when_to_use": "When a task is about the owner, their family, preferences or projects, or they ask you to remember or forget.",
     "procedure": ["Call search_shared_memory with the topic before you start.",
                   "When the owner states a lasting fact, call add_shared_memory with one plain sentence.",
-                  "When the owner asks you to forget something, search for it, then call forget_shared_memory with its id."],
+                  "When the owner asks you to forget something, tell them to remove it on the Odie page of the desktop app."],
     "pitfalls": ["Never save passwords, keys, card numbers or anything the owner didn't say.",
                  "If memory is unavailable, say so and carry on without it."],
 }
@@ -40,9 +38,6 @@ class SharedMemory:
 
     def add(self, text: str) -> None:
         self._call("POST", "/api/memory", {"texts": [text]})
-
-    def forget(self, mem_id: str) -> None:
-        self._call("DELETE", "/api/memory/" + urllib.parse.quote(mem_id, safe=""))
 
     @staticmethod
     def _in_odysseus(ody: OdyApi) -> list[str]:

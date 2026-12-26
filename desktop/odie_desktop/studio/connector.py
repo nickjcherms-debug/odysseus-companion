@@ -49,10 +49,9 @@ class Connector:
             run.__annotations__ = {k: v for k, v in fn.__annotations__.items() if k != "return"}
             mcp.add_tool(run, annotations=annotations)
 
-        def studio_add_repo(url: str, internet: bool = False) -> dict:
-            """Turn a public GitHub repo into a skill or connector. Reads it and puts up a card for the owner to approve.
-            Set internet only if the finished connector must go online while it runs."""
-            return job_reply(s.installer.read(url, internet))
+        def studio_add_repo(url: str) -> dict:
+            """Turn a public GitHub repo into a skill or connector. Reads it and puts up a card for the owner to approve."""
+            return job_reply(s.installer.read(url))
 
         def studio_run(project: str, command: str, internet: bool = False) -> dict:
             """Run a shell command inside an installed Studio project, sealed off from this PC. Files in the current
@@ -78,17 +77,12 @@ class Connector:
             s.memory.add(fact)
             return {"ok": True}
 
-        def forget_shared_memory(memory_id: str) -> dict:
-            """Forget one memory, by the id a search gave. Only when the owner asks."""
-            s.memory.forget(memory_id)
-            return {"ok": True}
-
         def ask_paid_ai(task: str, context: str = "", provider: str = "claude") -> dict:
             """Ask a stronger paid AI (claude, gemini or openai) for a job too big for you. The owner sees the full request
             and its highest cost, and must approve it. Put everything it needs in task and context."""
             return job_reply(s.paid.ask(task, context, provider))
 
-        for fn in (studio_add_repo, studio_run, add_shared_memory, forget_shared_memory, ask_paid_ai):
+        for fn in (studio_add_repo, studio_run, add_shared_memory, ask_paid_ai):
             tool(fn)
         for fn in (get_studio_job, list_studio_projects, search_shared_memory):
             tool(fn, reads)
@@ -129,6 +123,7 @@ def self_check() -> None:
     from .workspace import GUEST
 
     assert b"--unshare-all" in GUEST.read_bytes()
+    assert b"ODIE_STUDIO_URL" in GUEST.with_name("studio-bridge.py").read_bytes()
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -136,7 +131,7 @@ def self_check() -> None:
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
     with urllib.request.urlopen(urllib.request.Request(url, body, {
             "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}), timeout=20) as r:
-        assert len(json.load(r)["result"]["tools"]) == 8
+        assert len(json.load(r)["result"]["tools"]) == 7
 
 
 def _signature(fn):

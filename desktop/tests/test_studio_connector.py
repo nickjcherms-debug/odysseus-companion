@@ -51,7 +51,7 @@ def ask(studio, *calls):
 def test_tools_and_their_labels(studio):
     tools, _ = ask(studio)
     assert set(tools) == {"studio_add_repo", "studio_run", "get_studio_job", "list_studio_projects", "search_shared_memory",
-                          "add_shared_memory", "forget_shared_memory", "ask_paid_ai"}
+                          "add_shared_memory", "ask_paid_ai"}
     assert tools["search_shared_memory"].annotations.readOnlyHint and not tools["studio_run"].annotations
     assert tools["studio_run"].inputSchema["required"] == ["project", "command"]
 

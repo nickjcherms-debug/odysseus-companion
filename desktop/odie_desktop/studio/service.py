@@ -1,23 +1,27 @@
 """Studio as the desktop app sees it: puts the parts together and remembers what's set up."""
 from __future__ import annotations
 
+import json
 import secrets
+import shutil
 import threading
 import time
 
 from ..config import app_dir
 from ..secret_store import SecretStore
+from ..server import venv_python
 from .connector import WAIT, Connector, job_reply
 from .installer import NET, Installer
 from .jobs import Jobs
 from .memory import SharedMemory
 from .ody_api import OdyApi
 from .paid import PaidAI
-from .workspace import Workspace
+from .workspace import GUEST, Workspace
 
 SERVER = "Odie Studio"
 READS = ("search_shared_memory", "get_studio_job", "list_studio_projects")
-WRITES = ("add_shared_memory", "forget_shared_memory")
+# These change only things kept by this app: a sealed project's own files, a memory, or a card waiting for the owner.
+WRITES = ("studio_run", "studio_add_repo", "add_shared_memory", "ask_paid_ai")
 
 
 class Studio:
@@ -32,7 +36,7 @@ class Studio:
         self.jobs.mirror(app.account)
         self.workspace = Workspace()
         self.ody = OdyApi(app.odysseus_js)
-        self.installer = Installer(self.workspace, self.jobs, self.ody, app_dir() / "studio.json")
+        self.installer = Installer(self.workspace, self.jobs, self.ody, app_dir() / "studio.json", self.declare)
         self.memory = SharedMemory(app.account)
         self.paid = PaidAI(app.account, self.jobs)
         self.connector = None
@@ -43,8 +47,9 @@ class Studio:
     # ---- starting up ---------------------------------------------------------------------------
     def start(self):
         """With the app. Does nothing until the owner has pressed Set up once."""
-        if not self.data.get("server_id"):
-            self._status = {"ready": False, "detail": "Not set up yet."}
+        if not self.data.get("local"):  # the first version linked by address, which hid the tools from the model
+            self._status = {"ready": False, "detail": "Press Set up once more. Studio connects to Odysseus in a new way."
+                            if self.data.get("server_id") else "Not set up yet."}
             return
         self._env()
         try:
@@ -75,12 +80,25 @@ class Studio:
         return self.connector.url
 
     def _env(self):
-        """Tells Odysseus these tools stay on this PC's own memory, so it doesn't ask before every one."""
-        def names(tools):
-            return ",".join(f"mcp__{self.data['server_id']}__{t}" for t in tools)
-        self.app.server.studio_env = {"ODYSSEUS_LOCAL_MCP_READ_TOOLS": names(READS),
-                                      "ODYSSEUS_LOCAL_MCP_WRITE_TOOLS": names(WRITES)}
+        """Odysseus offers a connector's tools to a model only if its owner declares them here. Reading tools are then
+        always offered. The others only when the owner's message names them, and it asks first once a run has seen
+        anything from outside."""
+        self.app.server.studio_env = {"ODYSSEUS_LOCAL_MCP_READ_TOOLS": ",".join(self.tool_names()[0]),
+                                      "ODYSSEUS_LOCAL_MCP_WRITE_TOOLS": ",".join(self.tool_names()[1])}
         self.app.updater.check_studio_routes = True
+
+    def tool_names(self) -> tuple[list, list]:
+        """(reading, changing) tools as Odysseus names them, installed connectors included."""
+        sets = [(self.data["server_id"], READS, WRITES)] if self.data.get("server_id") else []
+        sets += [(r["ody_id"], r.get("reads", []), r.get("writes", [])) for r in self.installer.installed() if r["kind"] == "mcp"]
+        return tuple([f"mcp__{sid}__{t}" for sid, *kinds in sets for t in kinds[i]] for i in (0, 1))
+
+    def declare(self):
+        """After installing or removing a connector. Odysseus reads its settings when it starts."""
+        before = dict(self.app.server.studio_env)
+        self._env()
+        if self.app.server.studio_env != before:
+            self.app.server.restart()
 
     def set_up(self):
         """Workspace, connector, and Odysseus's link to it. Safe to press again after fixing what it complains about."""
@@ -103,20 +121,23 @@ class Studio:
 
     def _link(self, url: str):
         ours = [s for s in self.ody.call("GET", "/api/mcp/servers") if s["name"] == SERVER]
-        good = next((s for s in ours if s["url"] == url and s["status"] == "connected"), None)
+        # As a local program: Odysseus never offers a model the tools of a connector it reaches by address.
+        bridge = app_dir() / "studio-bridge.py"  # a copy, because the app's own files move when it updates
+        shutil.copyfile(GUEST.with_name("studio-bridge.py"), bridge)
+        command, args, env = str(venv_python(self.app.server.root)), [str(bridge)], {"ODIE_STUDIO_URL": url}
+        good = next((s for s in ours if (s["command"], s["args"], s["env"], s["status"]) == (command, args, env, "connected")), None)
         for s in ours:
             if s is not good:
                 self.ody.call("DELETE", f"/api/mcp/servers/{s['id']}", missing_ok=True)
         if not good:
-            good = self.ody.call("POST", "/api/mcp/servers", form={"name": SERVER, "transport": "http", "url": url}, wait=120)
+            good = self.ody.call("POST", "/api/mcp/servers", form={
+                "name": SERVER, "transport": "stdio", "command": command, "args": json.dumps(args), "env": json.dumps(env)}, wait=120)
             if not good.get("connected"):
                 raise RuntimeError(f"Odysseus couldn't connect to Studio: {good.get('error') or good.get('status')}")
-        if self.data.get("server_id") != good["id"]:
-            self.data["server_id"] = good["id"]
-            self.store.save(self.data)
-            self._env()
-            self.progress = "Restarting Odysseus once…"
-            self.app.server.restart()
+        self.data.update(server_id=good["id"], local=True)
+        self.store.save(self.data)
+        self.progress = "Restarting Odysseus if it needs to…"
+        self.declare()
 
     # ---- used by the connector and the page ---------------------------------------------------------
     def run(self, project: str, command: str, internet: bool) -> dict:
@@ -138,5 +159,5 @@ class Studio:
 
     def load(self) -> dict:
         return {"ok": True, "status": self._status, "progress": self.progress, "error": self.error,
-                "linked": bool(self.data.get("server_id")), "installed": self.installer.installed(),
+                "linked": bool(self.data.get("local")), "installed": self.installer.installed(),
                 "jobs": [j.public() for j in reversed(self.jobs.recent()) if j.kind != "run"]}

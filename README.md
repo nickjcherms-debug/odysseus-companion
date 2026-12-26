@@ -26,10 +26,12 @@ The desktop app's **Studio** page turns public GitHub repos into skills and conn
 - Repo code runs only in the workspace, sealed again for every run. It can't see Windows files, other projects, or any key.
   If the seal can't be set up, nothing runs. All projects together can use at most 40 GB.
 - A skill's instructions go to Odysseus only after you've seen all of them. Any other files it brings stay in the workspace.
-- No internet unless you allow it. Allowing it also lets the code reach other devices on your home network.
+- No internet unless you allow it for one run. Allowing it also lets the code reach other devices on your home network.
+- Odysseus offers Studio's reading tools to the model by itself. The ones that do something (run, add a repo, remember, ask paid
+  AI) are offered only when your message names them, such as `mcp__1a2b3c4d__studio_run`. That's Odysseus's own rule for connectors.
 - Paid AI is asked only after you approve a card showing the full request and the most it can cost.
 
-**What it doesn't do:** private repos, connectors that need their own key, or checking whether a skill's *instructions* are
+**What it doesn't do:** private repos, connectors that need their own key or the internet, or checking whether a skill's *instructions* are
 sensible. Read them on the card, because Odysseus will follow them.
 
 **One memory:** *Show what would be copied* lists Odysseus's memories. Approving copies them to Odie's memory, which both then use.
