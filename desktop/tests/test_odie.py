@@ -118,15 +118,47 @@ def answer(acct, **ask):
 
 def test_bridge_answers_with_odysseus(monkeypatch):
     acct = OdieAccount(Config(), MemoryStore(), Vault(MemoryStore()))
-    monkeypatch.setattr(acct, "ask_odysseus", lambda text: "[happy] Odysseus says " + text)
+    monkeypatch.setattr(acct, "ask_odysseus", lambda text, on_part=None: "[happy] Odysseus says " + text)
     assert answer(acct) == [{"type": "answer", "id": "a1", "text": "[happy] Odysseus says hi",
                              "brain": "odysseus", "cost_usd": 0.0}]
+
+
+def test_bridge_passes_words_on_as_they_come_when_asked(monkeypatch):
+    acct = OdieAccount(Config(), MemoryStore(), Vault(MemoryStore()))
+
+    def say(text, on_part=None):
+        for w in ("[happy] It ", "is ", "ten."):
+            on_part(w)
+        return "[happy] It is ten."
+    monkeypatch.setattr(acct, "ask_odysseus", say)
+    got = answer(acct, parts=True)
+    assert [m.get("type") for m in got] == ["part"] * 3 + ["answer"] and "".join(m["text"] for m in got[:3]) == got[3]["text"]
+
+
+def test_warm_loads_only_a_local_model_and_never_during_a_picture(monkeypatch):
+    acct = OdieAccount(Config(), MemoryStore(), Vault(MemoryStore()))
+    asked = []
+
+    class R:
+        def close(self):
+            pass
+    monkeypatch.setattr("urllib.request.urlopen", lambda r, timeout: asked.append(json.loads(r.data)) or R())
+    acct.data["odysseus_model"] = ["an", "Anthropic", "claude"]
+    acct.warm()
+    acct.data["odysseus_model"] = ["ol", "Ollama", "qwen3:14b"]
+    acct.card_busy = lambda: True
+    acct.warm()
+    assert asked == []
+    acct.card_busy = lambda: False
+    acct.warm()
+    acct.warm()
+    assert asked == [{"model": "qwen3:14b", "keep_alive": "30m"}]
 
 
 def test_bridge_says_no_answer_at_once_when_odysseus_fails(monkeypatch):
     acct = OdieAccount(Config(), MemoryStore(), Vault(MemoryStore()))
 
-    def boom(text):
+    def boom(text, on_part=None):
         raise OSError("not running")
     monkeypatch.setattr(acct, "ask_odysseus", boom)
     assert answer(acct) == [{"type": "answer", "id": "a1", "text": None}]  # the Worker falls back without waiting
@@ -136,11 +168,11 @@ def test_auto_brain_goes_local_then_cheapest_key_and_tracks_spend(monkeypatch):
     vault = Vault(MemoryStore())
     acct = OdieAccount(Config(), MemoryStore(), vault)
     acct.data["odysseus_token"] = "ody_x"
-    monkeypatch.setattr(acct, "ask_odysseus", lambda text: "[happy] local")
+    monkeypatch.setattr(acct, "ask_odysseus", lambda text, on_part=None: "[happy] local")
     ask = {"mode": "auto", "system": "You are Morpheus", "messages": [{"role": "user", "content": "hi"}]}
     assert answer(acct, **ask)[0]["brain"] == "local"
 
-    def down(text):
+    def down(text, on_part=None):
         raise OSError("off")
     monkeypatch.setattr(acct, "ask_odysseus", down)
     seen = []

@@ -205,7 +205,8 @@ class Api:
                 return {"ok": False, "error": "Couldn't reach your Morpheus Worker" if status == 0
                         else f"The Worker said {status} for {key}"}
             out[key] = body
-        return {"ok": True, **out}
+        status, body = acct.call("GET", "/api/speed")  # a Worker from before this has none
+        return {"ok": True, **out, "speed": body if status == 200 else None}
 
     def _odie(self, method, path, body=None, done="Saved"):
         status, resp = self._app.account.call(method, path, body)
@@ -532,6 +533,7 @@ class DesktopApp:
         self._previews_guarded = False
         self.chat = Chat(self.account, self.chat_event, self.account.log)
         self.pictures = Pictures(self.cfg, self.chat.busy, self.account.log)
+        self.account.card_busy = lambda: (self.pictures.job or {}).get("state") in ("waiting", "working")
         self.tray = None
         self.quitting = False
 

@@ -116,3 +116,18 @@ def test_deny_does_nothing(ready):
     finish(ready.events, 60)
     assert documents(ready) == before
     assert ready.chat.open(cid)["messages"][-1]["ask"] is None
+
+
+def test_a_spoken_question_gets_its_words_as_they_come(ready):
+    """What the round device's questions go through."""
+    import urllib.parse
+    from odie_desktop.config import Config
+    from test_odie import MemoryStore
+    cfg = Config(port=ready.world.app.server.port)
+    acct = OdieAccount(cfg, MemoryStore())
+    acct.data.update(ready.chat.account.data)
+    parts = []
+    answer = acct.ask_odysseus("answer slowly, please", lambda p: parts.append((time.time(), p)))
+    assert answer.startswith("Here is the page.") and "".join(p for _, p in parts).strip() == answer
+    assert len(parts) > 10 and parts[-1][0] - parts[0][0] > 2, "handed over while it was being written"
+    assert acct.ask_odysseus("hello")  # and the way without pieces still works
