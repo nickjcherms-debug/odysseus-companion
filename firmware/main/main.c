@@ -455,7 +455,7 @@ static void install_update(int build)
     vTaskDelay(pdMS_TO_TICKS(2000));
     esp_restart();
 failed:
-    show(F_CONFUSED, "The update didn't install. I'll try again later.\nHold the screen to talk");
+    show(F_CONFUSED, "The update didn't install. I'll try again later.\nSay \"Hey Morpheus\" or hold the screen");
 }
 
 static void update_task(void *arg)
@@ -528,7 +528,7 @@ static void link_device(void)
                 cfg_set("token", cfg_token);
                 widgets_refresh();
                 cJSON_Delete(r);
-                show(F_HAPPY, "Linked! Hold the screen to talk");
+                show(F_HAPPY, "Linked! Say \"Hey Morpheus\" or hold the screen");
                 return;
             }
             cJSON_Delete(r);
@@ -616,9 +616,9 @@ static void talk_task(void *arg)
     if (!cfg_token[0]) link_device();
     else if (just_updated) {
         static char msg[80];
-        snprintf(msg, sizeof(msg), "I updated myself to build %d.\nHold the screen to talk", my_build());
+        snprintf(msg, sizeof(msg), "I updated myself to build %d.\nSay \"Hey Morpheus\" or hold the screen", my_build());
         show(F_PROUD, msg);
-    } else show(F_NEUTRAL, "Hold the screen to talk");
+    } else show(F_NEUTRAL, "Say \"Hey Morpheus\" or hold the screen");
 
     static int16_t ear[CHUNK / 2];
     bool can_wake = wake_init();
@@ -643,21 +643,32 @@ static void talk_task(void *arg)
         chirp(spk, 660, 990);
         rec_len = 0;
         rec_done = false;
-        xTaskCreatePinnedToCore(upload_task, "upload", 8192, NULL, 4, NULL, 0);
-        int len = 0, quiet_ms = 0;
+        // Hands-free, nothing is sent until someone really speaks, so waking by mistake shares nothing.
+        bool sending = !hands_free;
+        if (sending) xTaskCreatePinnedToCore(upload_task, "upload", 8192, NULL, 4, NULL, 0);
+        int len = 0, quiet_ms = 0, heard_ms = 0;
         bool spoke = false;
         while ((hands_free || holding) && len + CHUNK <= MAX_REC) {
             esp_codec_dev_read(mic, rec + len, CHUNK);
             if (hands_free) {
-                bool loud = loudness((const int16_t *)(rec + len), CHUNK / 2) > room * 2 + 60;
+                bool loud = loudness((const int16_t *)(rec + len), CHUNK / 2) > room * 2 + 60 && heard_ms > 400;  // past its own chirp
+                heard_ms += HEAR_MS;
                 spoke |= loud;
                 quiet_ms = loud ? 0 : quiet_ms + HEAR_MS;
                 if (quiet_ms >= (spoke ? PAUSE_MS : START_MS)) break;
             }
             len += CHUNK;
             rec_len = len;
+            if (spoke && !sending) {
+                sending = true;
+                xTaskCreatePinnedToCore(upload_task, "upload", 8192, NULL, 4, NULL, 0);
+            }
         }
-        if (hands_free && !spoke) len = 0;  // woken by mistake, or nothing was asked
+        if (!sending) {  // woken by mistake, or nothing was asked
+            show(F_NEUTRAL, "I didn't hear a question");
+            wake_reset();
+            continue;
+        }
         rec_done = true;
         if (len >= MIN_REC) {
             show(F_THINKING, "Thinking...");
@@ -666,7 +677,7 @@ static void talk_task(void *arg)
         xSemaphoreTake(up_done, portMAX_DELAY);
         if (len < MIN_REC) {
             brain_reset();  // the half-sent question is abandoned with its connection
-            show(F_NEUTRAL, hands_free ? "I didn't hear a question" : "Hold the screen while you talk");
+            show(F_NEUTRAL, "Hold the screen while you talk");
             wake_reset();
             continue;
         }
@@ -710,6 +721,6 @@ void app_main(void)
     xTaskCreate(usb_task, "usb", 4096, NULL, 3, NULL);
     xTaskCreate(screen_task, "screen", 3072, NULL, 2, NULL);
     if (cfg_ssid[0]) wifi_init();
-    xTaskCreatePinnedToCore(talk_task, "talk", 8192, NULL, 5, NULL, 1);
+    xTaskCreatePinnedToCore(talk_task, "talk", 12288, NULL, 5, NULL, 1);
     ESP_LOGI(TAG, "Morpheus ready");
 }

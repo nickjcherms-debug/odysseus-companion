@@ -2,11 +2,11 @@
 
 Firmware for the Waveshare **ESP32-S3-Touch-AMOLED-1.75C** round screen.
 
-Hold the screen and talk, then let go. Morpheus sends what you said to your Cloudflare Worker
+Say **"Hey Morpheus"**, wait for the chirp and ask. Stop talking and it answers. Or hold the screen and talk, then let go. Morpheus sends what you said to your Cloudflare Worker
 (`/odie/talk` in `relay/`). The Worker turns it into text, gets a reply from Morpheus's brain (Claude,
 or Odysseus on your PC), and streams the spoken answer back. Morpheus's face changes to match.
 
-Not yet: the "Hey Morpheus" wake word, raise to wake, Bluetooth through the phone, and your custom voice.
+Not yet: raise to wake, Bluetooth through the phone, and your custom voice.
 
 ## Set it up
 

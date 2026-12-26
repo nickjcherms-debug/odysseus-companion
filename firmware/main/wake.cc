@@ -9,7 +9,7 @@
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
 #include "tensorflow/lite/micro/micro_resource_variable.h"
-#include "tensorflow/lite/schema/schema_generated.h"
+#include "tensorflow/lite/micro/schema/schema_generated.h"
 
 extern const uint8_t model_start[] asm("_binary_hey_morpheus_tflite_start");
 extern const uint8_t model_end[] asm("_binary_hey_morpheus_tflite_end");
@@ -53,7 +53,7 @@ extern "C" bool wake_init(void)
     auto *model = (uint8_t *)heap_caps_aligned_alloc(16, size, MALLOC_CAP_SPIRAM);
     auto *arena = (uint8_t *)heap_caps_aligned_alloc(16, ARENA, MALLOC_CAP_INTERNAL);
     if (!arena) arena = (uint8_t *)heap_caps_aligned_alloc(16, ARENA, MALLOC_CAP_SPIRAM);
-    static uint8_t vars_arena[1024] __attribute__((aligned(16)));
+    static uint8_t vars_arena[2048] __attribute__((aligned(16)));
     if (!model || !arena || !frontend_start()) return false;
     memcpy(model, model_start, size);
 
@@ -62,6 +62,7 @@ extern "C" bool wake_init(void)
     ops.AddFullyConnected(); ops.AddLogistic(); ops.AddQuantize(); ops.AddReadVariable(); ops.AddReshape();
     ops.AddSplitV(); ops.AddStridedSlice(); ops.AddVarHandle();
     auto *vars = tflite::MicroResourceVariables::Create(tflite::MicroAllocator::Create(vars_arena, sizeof(vars_arena)), 20);
+    if (!vars) return false;
     static tflite::MicroInterpreter it(tflite::GetModel(model), ops, arena, ARENA, vars);
     if (it.AllocateTensors() != kTfLiteOk || it.input(0)->dims->data[2] != BANDS) {
         ESP_LOGE(TAG, "the wake word model didn't load");
