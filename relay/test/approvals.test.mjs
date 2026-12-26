@@ -18,7 +18,7 @@ function fakeCtx() {
   };
 }
 
-// Google, as far as these calls go: records what Odie asks for.
+// Google, as far as these calls go: records what Morpheus asks for.
 function fakeGoogle() {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
@@ -36,7 +36,7 @@ async function setup() {
   const a = new Account(fakeCtx(), { GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s" });
   await a.store.put("google", { email: "me@example.com", refresh_token: "r" });
   const app = await a.issue("session", "Phone");
-  const dev = await a.issue("device", "Odie");
+  const dev = await a.issue("device", "Morpheus");
   const call = (method, path, token, body) => a.fetch(new Request("https://odie.test" + path, {
     method, headers: { Authorization: "Bearer " + token }, body: body ? JSON.stringify(body) : undefined }));
   return { a, app, dev, call, tools: a.codeTools() };

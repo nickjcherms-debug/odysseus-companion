@@ -37,7 +37,7 @@ class _PairScreenState extends State<PairScreen> {
   static const _codeScanner = MethodChannel('odie/code_scanner');
 
   /// Google's code scanner first (runs in Google Play services, so it doesn't
-  /// depend on Odie's own camera code); Odie's scanner page if that can't open.
+  /// depend on Morpheus's own camera code); Morpheus's scanner page if that can't open.
   Future<void> _scan() async {
     String? raw;
     try {
@@ -83,11 +83,11 @@ class _PairScreenState extends State<PairScreen> {
             const Spacer(),
             const Center(child: OdieCharacter(face: 'happy', size: 180)),
             const SizedBox(height: 20),
-            const Text('Meet Odie', textAlign: TextAlign.center,
+            const Text('Meet Morpheus', textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             const Text(
-              'Sign in with the same Google account as your desktop app to use Odie anywhere, with or without your PC.',
+              'Sign in with the same Google account as your desktop app to use Morpheus anywhere, with or without your PC.',
               textAlign: TextAlign.center,
               style: TextStyle(color: muted, height: 1.5),
             ),
@@ -97,7 +97,7 @@ class _PairScreenState extends State<PairScreen> {
             ],
             const Spacer(),
             FilledButton.icon(
-              // One tap: opens Google sign-in straight away (Odie's Worker is built in), then shows the account.
+              // One tap: opens Google sign-in straight away (Morpheus's Worker is built in), then shows the account.
               onPressed: busy
                   ? null
                   : () {
@@ -123,7 +123,7 @@ class _PairScreenState extends State<PairScreen> {
             const SizedBox(height: 8),
             TextButton(
               onPressed: busy ? null : _otherWays,
-              child: const Text('Other ways to scan (Odie\'s camera, or a photo)', style: TextStyle(color: muted)),
+              child: const Text('Other ways to scan (Morpheus\'s camera, or a photo)', style: TextStyle(color: muted)),
             ),
           ]),
         ),
@@ -203,7 +203,7 @@ class _ScannerState extends State<_Scanner> {
         const SizedBox(height: 12),
         Text(
           error.errorCode == MobileScannerErrorCode.permissionDenied
-              ? 'Odie needs the camera to scan. Allow it in Android Settings → Apps → Odie → Permissions.'
+              ? 'Morpheus needs the camera to scan. Allow it in Android Settings → Apps → Morpheus → Permissions.'
               : "The live scanner couldn't start. Use one of the buttons below instead.",
           textAlign: TextAlign.center,
         ),

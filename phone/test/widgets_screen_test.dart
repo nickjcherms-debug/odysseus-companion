@@ -12,7 +12,7 @@ import 'package:odie/screens/widgets_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('draws a widget Odie made as a round face, with the rest underneath', (tester) async {
+  testWidgets('draws a widget Morpheus made as a round face, with the rest underneath', (tester) async {
     FlutterSecureStorage.setMockInitialValues({'odie_url': 'https://o.test', 'odie_token': 'T'});
     await appState.cloud.load();
     appState.widgets = [

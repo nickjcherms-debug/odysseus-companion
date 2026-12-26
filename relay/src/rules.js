@@ -1,7 +1,7 @@
 // Quick commands answered without any AI: instant and free. matchRule() only reads the words;
 // Account.runRule() carries them out. Anything not matched goes to the brain as before.
 
-const PREFIX = /^(hey |ok |okay )?odie[,!.]?\s+/i;
+const PREFIX = /^(hey |ok |okay )?(morpheus|morph|odie)[,!.]?\s+/i;
 
 const RULES = [
   ["time", /^(what('s| is) the time|what time is it)( now| right now)?$/],
@@ -15,7 +15,7 @@ const RULES = [
   ["usage", /^(how much (have you|did you) (cost|spend)|what('s| is) (my|your|the) (usage|cost|spend(ing)?))( so far)?( this month)?$/],
 ];
 
-// "Hey Odie, what time is it?" -> { rule: "time" }
+// "Hey Morpheus, what time is it?" -> { rule: "time" }
 export function matchRule(text) {
   const t = String(text || "").trim().replace(PREFIX, "").replace(/[\s.!?]+$/, "");
   const lower = t.toLowerCase();

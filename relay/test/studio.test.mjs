@@ -36,7 +36,7 @@ async function setup({ member } = {}) {
   const a = new Account(ctx, { AI });
   if (member) await a.store.put("member", member);
   const app = await a.issue("session", "Desktop");
-  const dev = await a.issue("device", "Odie");
+  const dev = await a.issue("device", "Morpheus");
   const call = async (method, path, body, token = app) => {
     const r = await a.fetch(new Request("https://odie.test" + path, {
       method, headers: { Authorization: "Bearer " + token }, body: body === undefined ? undefined : JSON.stringify(body) }));
@@ -115,7 +115,7 @@ test("family members and the round device can't use Studio, but members keep the
   assert.equal((await o.call("POST", "/api/memory", { texts: ["x"] }, o.dev)).status, 403);
 });
 
-test("restarting the PC app clears only Studio's cards, and they never crowd out Odie's", async () => {
+test("restarting the PC app clears only Studio's cards, and they never crowd out Morpheus's", async () => {
   const { a, call } = await setup();
   await a.propose({ kind: "send", draft_id: "d", summary: "Send it" });
   const card = (i) => call("POST", "/api/studio/approvals", { id: i.toString(16).padStart(16, "0"), title: "t", details: "d" });

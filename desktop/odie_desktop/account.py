@@ -1,5 +1,5 @@
-"""Odie account on your Cloudflare Worker: Google sign-in, settings, tools, usage,
-linked devices, and the bridge that lets Odie use Odysseus on this PC as its brain."""
+"""Morpheus account on your Cloudflare Worker: Google sign-in, settings, tools, usage,
+linked devices, and the bridge that lets Morpheus use Odysseus on this PC as its brain."""
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +19,7 @@ from .config import Config, log_dir
 from .secret_store import SecretStore
 from .vault import NoAnswer, Vault
 
-DEFAULT_WORKER = "https://odie-relay.nickjcherms.workers.dev"  # the Odie Worker on Cloudflare
+DEFAULT_WORKER = "https://odie-relay.nickjcherms.workers.dev"  # the Morpheus Worker on Cloudflare
 
 
 class OdieAccount:
@@ -84,7 +84,7 @@ class OdieAccount:
     # ---- Google sign-in -----------------------------------------------------------
     def sign_in(self, on_done: Callable[[], None] = lambda: None) -> dict:
         if not self.url.startswith(("https://", "http://127.0.0.1:")):  # 127.0.0.1: wrangler dev
-            return {"ok": False, "error": "Enter your Odie Worker address (https://…) first."}
+            return {"ok": False, "error": "Enter your Morpheus Worker address (https://…) first."}
         if self.signing_in:
             return {"ok": True}
         verifier = secrets.token_urlsafe(48)
@@ -124,7 +124,7 @@ class OdieAccount:
         self.store.save(self.data)
 
     # Odysseus lists every chat model it knows, cloud ones (GitHub Copilot, NVIDIA, ...) included, and
-    # some of them may not work. Odie tries the one that last worked first, then models on this PC
+    # some of them may not work. Morpheus tries the one that last worked first, then models on this PC
     # (Ollama and the like), skips any that fail, and remembers the first that answers.
     LOCAL_HINTS = ("ollama", "local", "lm studio", "llama", "localhost", "127.0.0.1")
     ODYSSEUS_TIMEOUT = 25  # seconds: past this the Worker has already moved on to another AI
@@ -144,7 +144,7 @@ class OdieAccount:
         return sorted(out, key=lambda c: not any(h in (c[1] + " " + c[2]).lower() for h in self.LOCAL_HINTS))
 
     def ask_odysseus(self, text: str) -> str:
-        """One question to the local Odysseus chat, in a session kept for Odie."""
+        """One question to the local Odysseus chat, in a session kept for Morpheus."""
         chosen = self.data.get("odysseus_model")  # [endpoint id, name, model] that last answered
         candidates = ([tuple(chosen)] if chosen else []) + [c for c in self.odysseus_models() if list(c) != chosen]
         if not candidates:

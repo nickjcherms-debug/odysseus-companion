@@ -82,7 +82,7 @@ const call = (a, method, path, token, body) => a.fetch(new Request("https://odie
 }));
 const ask = async (a, token, text) => (await call(a, "POST", "/odie/ask", token, { text })).json();
 
-test("remember lines are pulled out of what Odie says", () => {
+test("remember lines are pulled out of what Morpheus says", () => {
   assert.deepEqual(extractMemories("[happy] Noted!\n[remember] My owner's wife loves romantasy."),
     { text: "[happy] Noted!", facts: ["My owner's wife loves romantasy."] });
 });
@@ -93,7 +93,7 @@ test("memory files round-trip and edits show up as adds and removes", () => {
   assert.deepEqual(diffMemories(items, ["Plays Commander", "Has a Liliana deck"]), { add: ["Has a Liliana deck"], remove: ["a"] });
 });
 
-test("Odie saves a fact on its own, doesn't say it aloud, and recalls it later", async () => {
+test("Morpheus saves a fact on its own, doesn't say it aloud, and recalls it later", async () => {
   const a = new Account(fakeCtx(), env);
   const t = await a.issue("session", "Phone");
   const web = fakeWeb(["[happy] Nice!\n[remember] My owner's wife loves romantasy novels.", "[neutral] Romantasy."]);

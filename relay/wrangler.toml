@@ -26,7 +26,7 @@ binding = "AI"
 binding = "LOADER"
 
 # Set the registration key once with:  npx wrangler secret put REGISTRATION_KEY
-# For Odie (sign-in, devices, brain):  npx wrangler secret put ANTHROPIC_API_KEY
+# For Morpheus (sign-in, devices, brain):  npx wrangler secret put ANTHROPIC_API_KEY
 #                                      npx wrangler secret put GOOGLE_CLIENT_ID
 #                                      npx wrangler secret put GOOGLE_CLIENT_SECRET
 #                                      npx wrangler secret put ODIE_OWNER_EMAIL   (your Google address)

@@ -4,7 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// Where new Odie builds are published (the repo's "Latest build" release).
+/// Where new Morpheus builds are published (the repo's "Latest build" release).
 const _latestRelease =
     'https://api.github.com/repos/nickjcherms-debug/odysseus-companion/releases/latest';
 
@@ -22,7 +22,7 @@ Future<(String, int)> installedVersion() async {
   return (info.version, int.tryParse(info.buildNumber) ?? 0);
 }
 
-/// Asks GitHub which Odie build is newest. Throws on network problems.
+/// Asks GitHub which Morpheus build is newest. Throws on network problems.
 Future<UpdateInfo> checkForUpdate() async {
   final (_, mine) = await installedVersion();
   final r = await http.get(Uri.parse(_latestRelease),
@@ -31,7 +31,7 @@ Future<UpdateInfo> checkForUpdate() async {
     throw Exception('GitHub answered ${r.statusCode}');
   }
   final data = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-  final m = RegExp(r'Odie build (\d+)').firstMatch('${data['body'] ?? ''}');
+  final m = RegExp(r'Morpheus build (\d+)').firstMatch('${data['body'] ?? ''}');
   final latest = m == null ? 0 : int.parse(m.group(1)!);
   String? url;
   for (final a in (data['assets'] as List? ?? [])) {

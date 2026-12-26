@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 import 'e2e.dart';
 import 'odysseus_api.dart';
 
-/// An http client that carries Odysseus API calls through your Odie relay,
+/// An http client that carries Odysseus API calls through your Morpheus relay,
 /// encrypted end to end with the PC. OdysseusApi uses it like any http client.
 class RelayClient extends http.BaseClient {
   RelayClient(this.pairing);

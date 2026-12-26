@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import '../odie_cloud.dart';
 
-/// Odie account: the same controls as the desktop app's Odie, Tools and Usage pages.
+/// Morpheus account: the same controls as the desktop app's Morpheus, Tools and Usage pages.
 class CloudScreen extends StatefulWidget {
   const CloudScreen({super.key});
   @override
@@ -47,7 +47,7 @@ class _CloudScreenState extends State<CloudScreen> {
   bool member = false;
 
   Future<void> _load() => _run(() async {
-        // Family members get their own private Odie; tools, the round device and the stop button are the owner's.
+        // Family members get their own private Morpheus; tools, the round device and the stop button are the owner's.
         member = (await cloud.me())['role'] == 'member';
         final results = await Future.wait([cloud.settings(), member ? Future.value(<dynamic>[]) : cloud.tools(), cloud.usage(), cloud.devices(), cloud.memory()]);
         settings = results[0] as Map<String, dynamic>;
@@ -74,7 +74,7 @@ class _CloudScreenState extends State<CloudScreen> {
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(controller: name, maxLength: 60, decoration: const InputDecoration(labelText: 'Name')),
             TextField(controller: prompt, maxLength: 2000, maxLines: 4, minLines: 2,
-                decoration: const InputDecoration(labelText: 'What Odie should do')),
+                decoration: const InputDecoration(labelText: 'What Morpheus should do')),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Turned on'), value: enabled,
                 onChanged: (v) => set(() => enabled = v)),
           ]),
@@ -105,7 +105,7 @@ class _CloudScreenState extends State<CloudScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Odie account')),
+      appBar: AppBar(title: const Text('Morpheus account')),
       body: ListenableBuilder(
         listenable: appState,
         builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
@@ -115,7 +115,7 @@ class _CloudScreenState extends State<CloudScreen> {
               ListTile(
                 leading: const Icon(Icons.login),
                 title: Text(cloud.signingIn ? 'Finish signing in in your browser…' : 'Sign in with Google'),
-                subtitle: const Text('Links this phone, your PC and the round device. Odie also gets Gmail (read and draft), Calendar and its own Drive files.'),
+                subtitle: const Text('Links this phone, your PC and the round device. Morpheus also gets Gmail (read and draft), Calendar and its own Drive files.'),
                 onTap: cloud.signingIn
                     ? null
                     : () => _run(() async {
@@ -123,14 +123,14 @@ class _CloudScreenState extends State<CloudScreen> {
                           await _load();
                         }),
               ),
-              // Odie's own Worker is built in; only someone running their own needs this.
+              // Morpheus's own Worker is built in; only someone running their own needs this.
               ExpansionTile(
-                title: const Text('Advanced: use a different Odie Worker'),
+                title: const Text('Advanced: use a different Morpheus Worker'),
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                     child: TextField(controller: urlCtl, keyboardType: TextInputType.url,
-                        decoration: const InputDecoration(labelText: 'Worker address (leave blank for Odie\'s own)', hintText: defaultWorker)),
+                        decoration: const InputDecoration(labelText: 'Worker address (leave blank for Morpheus\'s own)', hintText: defaultWorker)),
                   ),
                 ],
               ),
@@ -141,7 +141,7 @@ class _CloudScreenState extends State<CloudScreen> {
                 subtitle: Text(cloud.url),
                 trailing: TextButton(
                     onPressed: () async {
-                      if (await _confirm('Sign this phone out of Odie?', 'Sign out')) await appState.signOut();
+                      if (await _confirm('Sign this phone out of Morpheus?', 'Sign out')) await appState.signOut();
                     },
                     child: const Text('Sign out')),
               ),
@@ -161,7 +161,7 @@ class _CloudScreenState extends State<CloudScreen> {
         SwitchListTile(
           value: s['paused'] == true,
           onChanged: (v) => _save({'paused': v}),
-          title: const Text('Pause Odie'),
+          title: const Text('Pause Morpheus'),
           subtitle: const Text('Stops every AI answer on all devices until you turn this off. Time, timers and volume still work.'),
         ),
       ]),
@@ -200,7 +200,7 @@ class _CloudScreenState extends State<CloudScreen> {
         ),
         ListTile(
           title: const Text('Monthly budget'),
-          subtitle: Text('\$${s['monthly_cap_usd']} · Odie stops answering when it reaches this'),
+          subtitle: Text('\$${s['monthly_cap_usd']} · Morpheus stops answering when it reaches this'),
           trailing: const Icon(Icons.edit_outlined),
           onTap: () async {
             final ctl = TextEditingController(text: '${s['monthly_cap_usd']}');
@@ -228,13 +228,13 @@ class _CloudScreenState extends State<CloudScreen> {
         ListTile(
           title: Text('\$${((now?['cost_usd'] ?? 0) as num).toStringAsFixed(2)} of \$${usage?['cap_usd']}'),
           subtitle: Text(member
-              ? '${now?['requests'] ?? 0} AI answers, ${now?['rules'] ?? 0} free quick answers. Your monthly limit is set by whoever set up Odie.'
+              ? '${now?['requests'] ?? 0} AI answers, ${now?['rules'] ?? 0} free quick answers. Your monthly limit is set by whoever set up Morpheus.'
               : '${now?['requests'] ?? 0} AI answers, ${now?['rules'] ?? 0} free quick answers · estimate, see your Anthropic and Cloudflare bills for exact amounts'),
         ),
       ]),
       _section('Memory', [
         SwitchListTile(
-          title: const Text('Odie remembers things on its own'),
+          title: const Text('Morpheus remembers things on its own'),
           value: s['memory_auto'] != false,
           onChanged: (v) => _save({'memory_auto': v}),
         ),
@@ -297,7 +297,7 @@ class _CloudScreenState extends State<CloudScreen> {
                 await cloud.linkDevice(codeCtl.text.trim().toUpperCase());
                 codeCtl.clear();
                 devices = await cloud.devices();
-              }, done: 'Linked. Odie should say so on its screen.'),
+              }, done: 'Linked. Morpheus should say so on its screen.'),
               child: const Text('Link'),
             ),
           ]),

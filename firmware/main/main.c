@@ -1,7 +1,7 @@
-// Odie: hold the screen to talk, let go to send.
+// Morpheus: hold the screen to talk, let go to send.
 // The Worker (/odie/talk) turns speech into a reply and streams back speech.
 // Your words stream to the Worker while you talk; new builds install themselves (see "automatic updates").
-// Set-up: the Odie desktop app sends Wi-Fi and the Worker address over USB; then the
+// Set-up: the Morph desktop app sends Wi-Fi and the Worker address over USB; then the
 // screen shows a link code that you type into the signed-in desktop or phone app.
 // Board: Waveshare ESP32-S3-Touch-AMOLED-1.75C (its BSP drives screen, touch, mics, speaker).
 
@@ -62,7 +62,7 @@ static void face_init(int i, const uint8_t *start, const uint8_t *end)
 static char cfg_ssid[33], cfg_pass[65], cfg_url[160], cfg_token[80];
 
 // ---- UI --------------------------------------------------------------------
-// Odie's face is the first page; widgets Odie built are the pages to its right (widgets.c).
+// Morpheus's face is the first page; widgets Morpheus built are the pages to its right (widgets.c).
 static lv_obj_t *tileview, *home_tile, *face_img, *caption;
 static volatile bool holding;
 static SemaphoreHandle_t press_sem;
@@ -382,7 +382,7 @@ static bool play_reply(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
 
 // ---- automatic updates -----------------------------------------------------------
 // CI publishes version.txt (the build number) and odie-app.bin with every build of main.
-// Odie checks every 6 hours, says when an update is ready, and installs it once you
+// Morpheus checks every 6 hours, says when an update is ready, and installs it once you
 // haven't talked to it for 2 minutes. A new build that can't reach Wi-Fi rolls itself back.
 #define RELEASES "https://github.com/nickjcherms-debug/odysseus-companion/releases/latest/download/"
 static volatile bool updating;
@@ -513,7 +513,7 @@ static void link_device(void)
         const char *code = cJSON_GetStringValue(cJSON_GetObjectItem(j, "code"));
         const char *poll = cJSON_GetStringValue(cJSON_GetObjectItem(j, "poll"));
         if (!code || !poll) { cJSON_Delete(j); continue; }
-        snprintf(msg, sizeof(msg), "Link code\n%s\nEnter it in the Odie app", code);
+        snprintf(msg, sizeof(msg), "Link code\n%s\nEnter it in the Morph app", code);
         snprintf(poll_body, sizeof(poll_body), "{\"poll\":\"%s\"}", poll);
         cJSON_Delete(j);
         show(F_LISTENING, msg);
@@ -536,7 +536,7 @@ static void link_device(void)
 }
 
 // ---- sound cues and screen dimming ------------------------------------------------
-// A rising chirp means "listening", a falling one "got it, thinking", so Odie can be used
+// A rising chirp means "listening", a falling one "got it, thinking", so Morpheus can be used
 // without looking at it. The screen dims after 30 s and turns off after 2 minutes; a touch
 // (which also starts listening) or a new message turns it back on.
 static void chirp(esp_codec_dev_handle_t spk, int from_hz, int to_hz)
@@ -583,7 +583,7 @@ static void talk_task(void *arg)
     up_done = xSemaphoreCreateBinary();
     assert(rec && up_done);
     if (!cfg_ssid[0]) {
-        show(F_NEUTRAL, "Plug me into your PC and open the Odie desktop app to set up Wi-Fi");
+        show(F_NEUTRAL, "Plug me into your PC and open the Morph desktop app to set up Wi-Fi");
         vTaskDelete(NULL);
     }
     show(F_NEUTRAL, "Connecting to Wi-Fi...");
@@ -615,7 +615,7 @@ static void talk_task(void *arg)
             continue;
         }
         widgets_showing(showing, sizeof(showing));
-        if (showing[0]) widgets_go_home();  // Odie listens on its own page, then slides back
+        if (showing[0]) widgets_go_home();  // Morpheus listens on its own page, then slides back
         show(F_LISTENING, "Listening...");
         chirp(spk, 660, 990);
         rec_len = 0;
@@ -649,11 +649,11 @@ static void talk_task(void *arg)
             }
         }
         if (!play_reply(h, spk)) brain_reset();
-        widgets_refresh();  // Odie may have just made, changed or removed one
+        widgets_refresh();  // Morpheus may have just made, changed or removed one
         if (reply_widget[0]) widgets_show(reply_widget);
         else if (showing[0]) widgets_show(showing);
         last_talk_us = esp_timer_get_time();
-        xSemaphoreTake(press_sem, 0);  // ignore taps made while Odie was talking
+        xSemaphoreTake(press_sem, 0);  // ignore taps made while Morpheus was talking
     }
 }
 
@@ -678,5 +678,5 @@ void app_main(void)
     xTaskCreate(screen_task, "screen", 3072, NULL, 2, NULL);
     if (cfg_ssid[0]) wifi_init();
     xTaskCreatePinnedToCore(talk_task, "talk", 8192, NULL, 5, NULL, 1);
-    ESP_LOGI(TAG, "Odie ready");
+    ESP_LOGI(TAG, "Morpheus ready");
 }

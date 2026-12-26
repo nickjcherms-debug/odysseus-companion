@@ -1,14 +1,18 @@
-# Odysseus Companion
+# Morph
+
+**Morph** is the app. **Morpheus** is the AI you talk to. Both were called Odie before, and a few things behind the scenes still
+are, so nothing you've set up gets disconnected: the Cloudflare address, the "Odie Memory" Drive folder, the "Odie Studio"
+connector and the download's file name.
 
 Two apps for a self-hosted [Odysseus](https://github.com/odysseus-dev/odysseus) server:
 
 | | What it is |
 |---|---|
 | **`desktop/`** – OdysseusDesktop.exe | A Windows window and tray icon in place of the PowerShell launcher. Starts and stops Odysseus in the background, opens the chat, connects your phone through your relay, and **tests each Odysseus update in a separate copy before it touches your real install**. |
-| **`phone/`** – Odie (Android .apk) | The Odie companion: hold to talk, read-aloud replies, a chat tab and settings. Reaches your home PC from anywhere through your own relay. |
+| **`phone/`** – Morph (Android .apk) | The Morpheus companion: hold to talk, read-aloud replies, a chat tab and settings. Reaches your home PC from anywhere through your own relay. |
 | **`odysseus-kit/`** – Odysseus kit | Runs Odysseus on Claude with a Claude-style persona and skills, plus a GitHub connector that changes your repos only through pull requests. See [odysseus-kit/README.md](odysseus-kit/README.md). |
-| **`relay/`** – Odie relay (Cloudflare Worker) | Your own relay. The PC and phone both connect *out* to it, so no router ports are opened. Everything between them is encrypted end to end, and the relay can't read it. |
-| **`firmware/`** – Odie device | Firmware for the round Waveshare ESP32-S3 AMOLED screen. Hold to talk; the relay Worker's `/odie/talk` route answers with Claude and a spoken reply. See [firmware/README.md](firmware/README.md). |
+| **`relay/`** – Morpheus relay (Cloudflare Worker) | Your own relay. The PC and phone both connect *out* to it, so no router ports are opened. Everything between them is encrypted end to end, and the relay can't read it. |
+| **`firmware/`** – Morpheus device | Firmware for the round Waveshare ESP32-S3 AMOLED screen. Hold to talk; the relay Worker's `/odie/talk` route answers with Claude and a spoken reply. See [firmware/README.md](firmware/README.md). |
 
 Both talk to Odysseus through its own companion API (`/api/companion/*`, `/api/session`, `/api/chat`) with a pairing token, and Odysseus's login stays on.
 
@@ -50,25 +54,25 @@ The desktop app's **Studio** page turns public GitHub repos into skills and conn
 **What it doesn't do:** private repos, connectors that need their own key or the internet, or checking whether a skill's *instructions* are
 sensible. Read them on the card, because Odysseus will follow them.
 
-**One memory:** *Show what would be copied* lists Odysseus's memories. Approving copies them to Odie's memory, which both then use.
+**One memory:** *Show what would be copied* lists Odysseus's memories. Approving copies them to Morpheus's memory, which both then use.
 
 **Pick a local model:** `python desktop/tools/model_trial.py gpt-oss:20b devstral-small-2 qwen3.5:9b` tries them on this PC.
 
 **Remove everything:** remove the items on the Studio page, delete *Odie Studio* under Odysseus's integrations, then run
 `wsl --unregister OdieStudio`.
 
-## Set up Odie with Google sign-in
+## Set up Morpheus with Google sign-in
 
-One Google sign-in links the desktop app, the Odie phone app and the round device. Odie also
+One Google sign-in links the desktop app, the Morph phone app and the round device. Morpheus also
 gets your Gmail (read and draft only), Calendar, and the Drive files it makes. Only the Google
 account you name below can sign in.
 
-1. **Google Cloud (once).** At [console.cloud.google.com](https://console.cloud.google.com), make a project called Odie.
+1. **Google Cloud (once).** At [console.cloud.google.com](https://console.cloud.google.com), make a project called Morpheus.
    - Under APIs & Services, turn on the **Gmail API**, the **Google Calendar API** and the **Google Drive API**.
    - Under Google Auth Platform: set the audience to **External** and add your Gmail address as a test user.
-     Then choose **Publish app**. While the app is in "Testing", Google signs Odie out every 7 days.
+     Then choose **Publish app**. While the app is in "Testing", Google signs Morpheus out every 7 days.
      A personal app doesn't need Google's review. You'll see an "unverified app" warning;
-     choose **Advanced**, then **Go to Odie**.
+     choose **Advanced**, then **Go to Morpheus**.
    - Under Clients, add a **Web application** client with this authorized redirect URI:
      `https://<your relay>.workers.dev/auth/google/callback`
 2. **Worker secrets.** From `relay/`:
@@ -79,20 +83,20 @@ account you name below can sign in.
    npx wrangler secret put ANTHROPIC_API_KEY
    npx wrangler deploy
    ```
-3. **Desktop app:** on the **Odie** page, choose **Sign in with Google**. Odie's Worker is built into the desktop app, the phone app and the round device's firmware, so there's no address to enter. (Running your own Worker? Set its address under **Advanced** on the same page.)
+3. **Desktop app:** on the **Morpheus** page, choose **Sign in with Google**. Morpheus's Worker is built into the desktop app, the phone app and the round device's firmware, so there's no address to enter. (Running your own Worker? Set its address under **Advanced** on the same page.)
 4. **Phone:** tap **Sign in with Google** on the first screen. Nothing else to enter.
 5. **Round device:** plug it in, then on the **Round device** page choose **Flash newest firmware** and
-   **Send to Odie** (Wi-Fi). It shows a 6-letter code; enter it on the Odie page or on the phone.
+   **Send to Morpheus** (Wi-Fi). It shows a 6-letter code; enter it on the Morpheus page or on the phone.
 
-On the Odie page you choose Odie's brain: Claude through Cloudflare (works with the PC off) or
+On the Morpheus page you choose Morpheus's brain: Claude through Cloudflare (works with the PC off) or
 Odysseus on this PC (falls back to Claude when the PC is off). Tools, usage against your monthly
-budget, and signed-in devices are on the desktop pages and in the phone's Odie account screen.
+budget, and signed-in devices are on the desktop pages and in the phone's Morpheus account screen.
 
 ### Quick commands (free, no AI)
 
-These are answered by simple rules on the Worker, instantly and at no cost. Anything else goes to Odie's brain.
+These are answered by simple rules on the Worker, instantly and at no cost. Anything else goes to Morpheus's brain.
 
-- "What time is it?", "What's the date?" (time zone on the desktop Odie page)
+- "What time is it?", "What's the date?" (time zone on the desktop Morpheus page)
 - "Set volume to 40", "Louder", "Quieter" (the round device)
 - "Remember that …" (saved to memory even with auto-save off)
 - "Look up card Liliana Vess", "Card Llanowar Elves" (from Scryfall, kept for a day)
@@ -103,58 +107,58 @@ day's free speech allowance runs out, the round device still shows the words.
 
 ### Memory
 
-Odie remembers lasting things you tell it (people, projects, routines, preferences) on its own.
+Morpheus remembers lasting things you tell it (people, projects, routines, preferences) on its own.
 It also turns older conversation into short summaries. With every question it looks up the
 memories closest in meaning and uses them. All your devices share one memory.
 
 The same memory is mirrored to an **Odie Memory** folder in your Google Drive, as `facts.md` and
 `conversation-summaries.md`. Edit or delete a line there, or in `G:\My Drive\Odie Memory` on your
-PC, and Odie picks up the change within 30 minutes, or right away with "Sync with Google Drive now".
-Odie can only open files it made itself. You can turn auto-saving off on the Odie page or in the
+PC, and Morpheus picks up the change within 30 minutes, or right away with "Sync with Google Drive now".
+Morpheus can only open files it made itself. You can turn auto-saving off on the Morpheus page or in the
 phone app, and forget single memories there.
 
 ### Family
 
 On the desktop app's **Family** page, invite the adults in your house by their Google email and
-give each a monthly limit (default $5). They install the Odie phone app and sign in with their own
-Google account. Each gets a private Odie: their own chat and memory (mirrored to their own Google
+give each a monthly limit (default $5). They install the Morph phone app and sign in with their own
+Google account. Each gets a private Morpheus: their own chat and memory (mirrored to their own Google
 Drive), using your PC's AI when it's on and Claude through Cloudflare when it's off, counted
 against their limit. Only you can change AI keys, tools, the round device and the family list; your
-emergency stop pauses everyone. Removing someone deletes their Odie data on the Worker and signs
+emergency stop pauses everyone. Removing someone deletes their Morpheus data on the Worker and signs
 them out.
 
 ### Needs you
 
-Odie can draft an email or plan a calendar event, but it never sends mail or changes your
+Morpheus can draft an email or plan a calendar event, but it never sends mail or changes your
 calendar on its own. When it wants to, the request waits in **Needs you** on the phone app's
 home screen ("Send the email "Game night" to sam@example.com", with the subject and recipient
 read from Gmail itself). Nothing happens until you tap **Approve**, and each tap does it once.
 Deny or leave it, and it's gone after a week. The round device can ask, but only an app can
 approve.
 
-### Ask Odie from other apps
+### Ask Morpheus from other apps
 
-Share text or a link to **Ask Odie** from Android's share menu, or select text anywhere and
-choose **Ask Odie**. It lands in the chat box for your question. In simple mode Odie answers
+Share text or a link to **Ask Morpheus** from Android's share menu, or select text anywhere and
+choose **Ask Morpheus**. It lands in the chat box for your question. In simple mode Morpheus answers
 about it right away.
 
 ### Accessibility
 
 - **Phone:** Settings, then Accessibility. **Simple mode** makes text a quarter bigger on top of
-  Android's own text size, and leaves just the Odie and Settings tabs. **Hands-free conversation**
-  listens again after Odie answers out loud; stay quiet to stop. TalkBack reads the connection
+  Android's own text size, and leaves just the Morpheus and Settings tabs. **Hands-free conversation**
+  listens again after Morpheus answers out loud; stay quiet to stop. TalkBack reads the connection
   status, the talk button and each new reply.
 - **Desktop:** Settings, then Display, for larger text (Ctrl + and Ctrl - also zoom). There's a
   visible keyboard focus, and each page's heading is announced when it opens. Windows contrast
   themes and "more contrast" are followed. Works with Narrator and NVDA.
 - **Round device:** a rising chirp means it's listening and a falling chirp means it's thinking,
   so you don't need to look at it. The screen dims after 30 seconds and turns off after 2 minutes;
-  a touch or a new reply lights it again. A custom "Hey Odie" wake word is on its way: see
+  a touch or a new reply lights it again. A custom "Hey Morpheus" wake word is on its way: see
   [docs/hey-odie-wake-word.md](docs/hey-odie-wake-word.md).
 
 ### Automatic updates
 
-Every build of `main` publishes a release with `version.txt` (the build number). Each Odie setup
+Every build of `main` publishes a release with `version.txt` (the build number). Each Morpheus setup
 checks it every 6 hours:
 
 - **Round device:** it says "Update ready", installs the new firmware over Wi-Fi once you haven't
@@ -164,7 +168,7 @@ checks it every 6 hours:
   link are kept.
 - **Desktop app:** it shows a Windows notification, waits until it isn't updating Odysseus or
   flashing the device, then swaps in the new exe and restarts. Odysseus keeps running.
-- **Phone app:** the home screen shows "Odie build N is ready"; tap it, then tap Install when
+- **Phone app:** the home screen shows "Morpheus build N is ready"; tap it, then tap Install when
   Android asks. Android doesn't let apps install themselves without that tap.
 - **Worker:** Cloudflare Workers Builds (connected to this repo) deploys `relay/` on every
   push to `main`.
@@ -179,9 +183,9 @@ original Whisper as a backup), and spoken replies are capped at about two senten
 
 The desktop app's **AI accounts** page holds your Claude, Gemini and OpenAI API keys, encrypted
 with Windows DPAPI. They never go to the Worker, Google Drive or the phone. With the **Auto** brain
-(the default), Odie asks your PC first. The PC tries Odysseus (free), then Gemini, Claude and
+(the default), Morpheus asks your PC first. The PC tries Odysseus (free), then Gemini, Claude and
 OpenAI, skipping any AI without a key or over its monthly limit, and tells the Worker the cost.
-When the PC is off, Odie falls back to Claude through Cloudflare.
+When the PC is off, Morpheus falls back to Claude through Cloudflare.
 **Test** lists the provider's models, so it never costs anything. Each phone answer shows which
 AI replied and what it cost. **Emergency stop** pauses every AI answer, on the PC and the Worker,
 until you resume; quick commands still work. Claude Pro or Google AI Pro subscriptions are not API
@@ -192,11 +196,11 @@ keys; create keys in each provider's console.
 Get both files from the **[Latest build release](https://github.com/nickjcherms-debug/odysseus-companion/releases/latest)**:
 
 - `OdysseusDesktop.exe`: the Windows app
-- `app-release.apk`: Odie for Android
+- `app-release.apk`: Morpheus for Android
 
 Every push to `main` builds and tests both apps on GitHub and updates that release.
 
-**Odie updates** install over the old app once the permanent signing key is saved as repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Every build gets a higher build number, and Odie checks for new builds under **Settings → App updates**. Without those secrets, builds use a temporary key and need a fresh install.
+**Morpheus updates** install over the old app once the permanent signing key is saved as repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Every build gets a higher build number, and Morpheus checks for new builds under **Settings → App updates**. Without those secrets, builds use a temporary key and need a fresh install.
 
 ## Set up the desktop app
 
@@ -226,7 +230,7 @@ Your own edits inside the Odysseus folder are protected. Apply uses `git merge -
 ## Phone from anywhere: your own relay
 
 ```
-Odie (phone) ──wss──▶  Odie relay (your Cloudflare account)  ◀──wss── Odysseus desktop app ──▶ Odysseus (127.0.0.1)
+Morpheus (phone) ──wss──▶  Morpheus relay (your Cloudflare account)  ◀──wss── Odysseus desktop app ──▶ Odysseus (127.0.0.1)
              └──────────── end-to-end encrypted: the relay only passes sealed messages ────────────┘
 ```
 
@@ -234,7 +238,7 @@ Odie (phone) ──wss──▶  Odie relay (your Cloudflare account)  ◀──
 - Pairing shows a QR code on your PC with a fresh 32-byte key for that phone. The key never goes through the relay.
 - Every connection makes new keys (HKDF-SHA256), and every message is sealed with ChaCha20-Poly1305 and numbered, so the relay can't read, change or replay anything.
 - The relay admits a phone only if your PC has registered it. Removing a phone in the desktop app disconnects it at once, and the app also tries to revoke its Odysseus token.
-- The desktop app forwards only the calls Odie uses (ping, models, start a chat, send a message), and only with the phone's own Odysseus token. Odysseus's login still applies.
+- The desktop app forwards only the calls Morpheus uses (ping, models, start a chat, send a message), and only with the phone's own Odysseus token. Odysseus's login still applies.
 - The app refuses to connect if Odysseus's `.env` has `LOCALHOST_BYPASS=true` or `AUTH_ENABLED=false`, because relay traffic reaches Odysseus from the PC itself.
 - Only a PC holding your **registration key** can claim a room on your relay, so other people can't use it.
 
@@ -253,9 +257,9 @@ To have it redeploy on every push, connect this repository to the Worker in the 
 **Connect the PC and pair a phone**
 1. Desktop app → **Phone** → paste the relay address and the registration key, tick **Keep this PC connected**, and save. The status should change to **Connected**.
 2. Type a name for the phone and press **Pair a phone**. Odysseus opens in a window. If it asks, sign in as the admin and press **Pair a phone** again.
-3. In Odie, tap **Scan pairing code**. Close the code on the PC once it's scanned.
+3. In Morpheus, tap **Scan pairing code**. Close the code on the PC once it's scanned.
 
-Odie does speech recognition and read-aloud on the phone, and sends only text to Odysseus.
+Morpheus does speech recognition and read-aloud on the phone, and sends only text to Odysseus.
 
 ## Develop
 
@@ -285,9 +289,9 @@ flutter test && flutter build apk --release
 
 ## Not built yet
 
-- A desktop quick launcher and a small always-on-top Odie window on the PC
+- A desktop quick launcher and a small always-on-top Morpheus window on the PC
 - Pushing Odysseus notifications to the phone
 - An Android home-screen widget for push-to-talk
 - The round device talking straight to the PC at home, without the Worker in between
-- The custom "Hey Odie" wake word (waiting on Espressif; see [docs/hey-odie-wake-word.md](docs/hey-odie-wake-word.md))
+- The custom "Hey Morpheus" wake word (waiting on Espressif; see [docs/hey-odie-wake-word.md](docs/hey-odie-wake-word.md))
 - Approving the Needs you list from the desktop app (for now it's in the phone app)

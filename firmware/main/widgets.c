@@ -1,5 +1,5 @@
 // Widgets on the round screen, drawn like the round-device mockups: true black, a thin ring
-// that fills toward the goal, Odie folded into the widget's shape, and the main number big.
+// that fills toward the goal, Morpheus folded into the widget's shape, and the main number big.
 // Layout mirrors phone/lib/screens/widgets_screen.dart (both use the 466 px mockup coordinates).
 #include <string.h>
 #include <stdio.h>
@@ -18,7 +18,7 @@ static const char *TAG = "widgets";
 LV_FONT_DECLARE(font_big);
 LV_FONT_DECLARE(font_mid);
 
-// ---- Odie's widget shapes (PNG files embedded by main/CMakeLists.txt, made by tools/make_faces.py) ----
+// ---- Morpheus's widget shapes (PNG files embedded by main/CMakeLists.txt, made by tools/make_faces.py) ----
 #define ICON(n) extern const uint8_t n##_png_start[] asm("_binary_" #n "_png_start"); \
                 extern const uint8_t n##_png_end[]   asm("_binary_" #n "_png_end");
 ICON(drop) ICON(cup) ICON(check) ICON(clock) ICON(card) ICON(note) ICON(sun) ICON(book) ICON(heart) ICON(star)
@@ -36,7 +36,7 @@ static uint32_t color_of(const char *name)
     static const struct { const char *name; uint32_t hex; } colors[] = {
         {"violet", 0xA77BFF}, {"teal", 0x3DD6C6}, {"amber", 0xFFB547}, {"green", 0x5FD39A}, {"sky", 0x5AB8FF}};
     for (int i = 0; i < 5; i++) if (name && !strcmp(name, colors[i].name)) return colors[i].hex;
-    return 0xFF4FA3;  // Odie pink
+    return 0xFF4FA3;  // Morpheus pink
 }
 
 #define TEXT   0xF4EEF6
@@ -321,7 +321,7 @@ static void build_page(page_t *p, cJSON *w)
     }
 }
 
-// Up to two pinned widgets: a short readout above Odie, and the first one's ring around the face.
+// Up to two pinned widgets: a short readout above Morpheus, and the first one's ring around the face.
 static void build_pins(cJSON *list)
 {
     char s[64];
@@ -454,7 +454,7 @@ void widgets_init(lv_obj_t *tileview, lv_obj_t *home_tile, const char *u, const 
     // Caller holds the display lock.
     home_ring = ring(home, 0xFF4FA3, 0);
     lv_obj_set_style_arc_opa(home_ring, LV_OPA_TRANSP, LV_PART_MAIN);
-    pins[0] = text(home, "", &lv_font_montserrat_16, MUTED, 52, 280);   // above Odie
+    pins[0] = text(home, "", &lv_font_montserrat_16, MUTED, 52, 280);   // above Morpheus
     pins[1] = text(home, "", &lv_font_montserrat_16, MUTED, 404, 280);  // below the caption
     lv_obj_add_event_cb(tv, tile_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
     xTaskCreatePinnedToCore(widgets_task, "widgets", 8192, NULL, 3, NULL, 0);
@@ -477,7 +477,7 @@ void widgets_show(const char *id)
     bsp_display_lock(0);
     int i = page_index(id);
     if (i >= 0) lv_tileview_set_tile_by_index(tv, i + 1, 0, LV_ANIM_ON);
-    else strlcpy(pending_show, id, sizeof(pending_show));  // a widget Odie just made: shown once it arrives
+    else strlcpy(pending_show, id, sizeof(pending_show));  // a widget Morpheus just made: shown once it arrives
     bsp_display_unlock();
     if (i < 0) widgets_refresh();
 }

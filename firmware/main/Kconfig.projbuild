@@ -1,4 +1,4 @@
-menu "Odie"
+menu "Morpheus"
     config ODIE_URL
         string "Default Worker address (no trailing slash); the desktop app can change it over USB"
         default "https://odie-relay.nickjcherms.workers.dev"

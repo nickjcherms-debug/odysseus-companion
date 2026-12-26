@@ -7,11 +7,11 @@ const { matchRule, sayCard } = await import("../src/rules.js");
 const { costUsd, DEFAULT_SETTINGS } = await import("../src/odie.js");
 
 test("quick commands are recognized, whatever the greeting or punctuation", () => {
-  assert.deepEqual(matchRule("Hey Odie, what time is it?"), { rule: "time" });
+  assert.deepEqual(matchRule("Hey Morpheus, what time is it?"), { rule: "time" });
   assert.deepEqual(matchRule("what's the date today"), { rule: "date" });
   assert.deepEqual(matchRule("Set volume to 40%"), { rule: "volume", level: 40 });
   assert.deepEqual(matchRule("louder"), { rule: "volume", step: 10 });
-  assert.deepEqual(matchRule("Odie remember that Kyle hosts game night on Fridays."),
+  assert.deepEqual(matchRule("Morpheus remember that Kyle hosts game night on Fridays."),
     { rule: "remember", fact: "Kyle hosts game night on Fridays" });
   assert.deepEqual(matchRule("look up the card Liliana Vess"), { rule: "card", name: "Liliana Vess" });
   assert.deepEqual(matchRule("How much have you cost this month?"), { rule: "usage" });
@@ -108,7 +108,7 @@ test("card lookups use Scryfall once a day", async () => {
   assert.match((await ask(a, t, "card nothing real")).text, /couldn't find a card called nothing real/);
 });
 
-test("Odie's instructions are cached and cache reads are counted", async () => {
+test("Morpheus's instructions are cached and cache reads are counted", async () => {
   const a = new Account(fakeCtx(), { ANTHROPIC_API_KEY: "k", AI: embedOnly });
   const t = await a.issue("session", "Phone");
   const calls = web();
@@ -147,7 +147,7 @@ test("saved old Claude rates are replaced by Haiku 5.5's, edited ones are kept",
 
 test("the device still gets the words when speech fails", async () => {
   const a = new Account(fakeCtx(), { ANTHROPIC_API_KEY: "k", AI: embedOnly });  // whisper and aura both fail
-  const t = await a.issue("device", "Odie");
+  const t = await a.issue("device", "Morpheus");
   web();
   const r = await a.fetch(new Request("https://odie.test/odie/talk", {
     method: "POST", headers: { Authorization: "Bearer " + t }, body: new Uint8Array(16000),

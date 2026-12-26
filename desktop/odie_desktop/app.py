@@ -167,7 +167,7 @@ class Api:
         self._guard()
         return self._app.remove_relay_phone(dev)
 
-    # Odie account (Google sign-in on your Worker) and the round device
+    # Morpheus account (Google sign-in on your Worker) and the round device
     def odie_status(self):
         self._guard()
         a = self._app
@@ -200,7 +200,7 @@ class Api:
                           ("usage", "/api/usage"), ("devices", "/api/devices")):
             status, body = acct.call("GET", path)
             if status != 200:
-                return {"ok": False, "error": "Couldn't reach your Odie Worker" if status == 0
+                return {"ok": False, "error": "Couldn't reach your Morpheus Worker" if status == 0
                         else f"The Worker said {status} for {key}"}
             out[key] = body
         return {"ok": True, **out}
@@ -241,14 +241,14 @@ class Api:
 
     def family_save(self, values: dict):
         self._guard()
-        return self._odie("PUT", "/api/members", values, done="Saved. They can sign in with Google in the Odie phone app now.")
+        return self._odie("PUT", "/api/members", values, done="Saved. They can sign in with Google in the Morph phone app now.")
 
     def family_remove(self, member_id: str):
         self._guard()
         return self._odie("DELETE", "/api/members/" + urllib.parse.quote(str(member_id), safe=""),
-                          done="Removed. Their Odie memory here is deleted and they're signed out.")
+                          done="Removed. Their Morpheus memory here is deleted and they're signed out.")
 
-    # Widgets Odie built on request; removing one is like uninstalling an app
+    # Widgets Morpheus built on request; removing one is like uninstalling an app
     def widgets_load(self):
         self._guard()
         return self._odie("GET", "/api/widgets", done=None)
@@ -271,8 +271,8 @@ class Api:
 
     def odie_link(self, code: str):
         self._guard()
-        return self._odie("POST", "/link/approve", {"code": code, "name": "Odie round screen"},
-                          done="Linked. Odie should say so on its screen.")
+        return self._odie("POST", "/link/approve", {"code": code, "name": "Morpheus round screen"},
+                          done="Linked. Morpheus should say so on its screen.")
 
     # AI accounts: keys stay on this PC
     def vault_load(self):
@@ -315,7 +315,7 @@ class Api:
         acct.data["odysseus_model"] = list(choice)
         acct.store.save(acct.data)
         acct._ody_session = ""
-        return {"ok": True, "message": f"Odie will ask {choice[1]} · {choice[2]} first"}
+        return {"ok": True, "message": f"Morpheus will ask {choice[1]} · {choice[2]} first"}
 
     # The chat
     def _chat(self, fn):
@@ -375,7 +375,7 @@ class Api:
         return self._app.guard_previews()
 
     def preview_open(self, html: str):
-        """Opens a page Odie made in the normal browser."""
+        """Opens a page Morpheus made in the normal browser."""
         self._guard()
         folder = config_mod.app_dir() / "previews"
         folder.mkdir(exist_ok=True)
@@ -427,17 +427,17 @@ class Api:
         got = self._app.odysseus_token_for_odie()
         if got.get("ok"):
             self._app.account.start_bridge()
-            return {"ok": True, "message": "Odysseus is linked. Odie asks it first, free."}
+            return {"ok": True, "message": "Odysseus is linked. Morpheus asks it first, free."}
         return got
 
     def device_flash(self):
         self._guard()
-        return self._app.device_job("Flashing Odie", lambda port: odie_device.flash(port, self._app.device_log))
+        return self._app.device_job("Flashing Morpheus", lambda port: odie_device.flash(port, self._app.device_log))
 
     def device_setup(self, ssid: str, password: str):
         self._guard()
         url = self._app.account.url
-        return self._app.device_job("Setting up Odie's Wi-Fi",
+        return self._app.device_job("Setting up Morpheus's Wi-Fi",
                                     lambda port: odie_device.set_up(port, ssid or "", password or "", url))
 
     # updates
@@ -546,14 +546,14 @@ class DesktopApp:
             return {"ok": False, "error": f"Still busy: {self.device_state['busy']}"}
         port = odie_device.find_port()
         if not port:
-            return {"ok": False, "error": "Odie isn't plugged in. Use a USB-C data cable (some cables only charge)."}
+            return {"ok": False, "error": "Morpheus isn't plugged in. Use a USB-C data cable (some cables only charge)."}
 
         def run():
             self.device_state.update(busy=label, ok=True)
             try:
                 fn(port)
                 if label.startswith("Setting up"):
-                    self.device_log("Wi-Fi saved. Odie will show a link code; enter it on the Odie page.")
+                    self.device_log("Wi-Fi saved. Morpheus will show a link code; enter it on the Morpheus page.")
             except (OSError, ValueError, SystemExit, Exception) as e:  # noqa: BLE001 - esptool raises many kinds
                 self.device_state["ok"] = False
                 self.device_log(f"{label} failed: {e}")
@@ -570,7 +570,7 @@ class DesktopApp:
         if result["status"] in (401, 403):
             self.show_odysseus("/")
             return {"ok": False, "need_login": True,
-                    "error": "Sign in to Odysseus as the admin, then come back to Odie and save again."}
+                    "error": "Sign in to Odysseus as the admin, then come back to Morpheus and save again."}
         if result["status"] != 200 or not (result.get("body") or {}).get("token"):
             return {"ok": False, "error": f"Odysseus couldn't make a token (HTTP {result['status']})."}
         self.account.set_odysseus_token(result["body"]["token"])
@@ -682,7 +682,7 @@ class DesktopApp:
         status, _ = acct.call("PUT", "/api/settings", {"paused": bool(paused)})
         if status != 200:
             return {"ok": False, "error": "This PC stopped, but the Worker didn't get the message. Try again."}
-        return {"ok": True, "message": "Odie is paused everywhere" if paused else "Odie is running again"}
+        return {"ok": True, "message": "Morpheus is paused everywhere" if paused else "Morpheus is running again"}
 
     # --- window and tray --------------------------------------------------------
     def show(self):
@@ -719,7 +719,7 @@ class DesktopApp:
             pystray.MenuItem("Restart server", lambda: self.background("Restarting Odysseus",
                                                                         self.server.restart)),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem(lambda _: "Resume Odie" if self.account.vault.data.get("paused") else "Emergency stop: pause Odie",
+            pystray.MenuItem(lambda _: "Resume Morpheus" if self.account.vault.data.get("paused") else "Emergency stop: pause Morpheus",
                              # its own thread: an emergency stop must not wait behind an update or restart
                              lambda: threading.Thread(target=lambda: self.set_paused(
                                  not self.account.vault.data.get("paused")), daemon=True).start()),
@@ -727,7 +727,7 @@ class DesktopApp:
             pystray.MenuItem("Quit (keep Odysseus running)", lambda: self.quit(False)),
             pystray.MenuItem("Quit and stop Odysseus", lambda: self.quit(True)),
         )
-        self.tray = pystray.Icon("odysseus", image, "Odysseus", menu)
+        self.tray = pystray.Icon("odysseus", image, "Morph", menu)
         self.tray.run_detached()
 
     # --- nightly update test --------------------------------------------------
@@ -798,7 +798,7 @@ class DesktopApp:
             return
         api = Api(self)
         self.window = webview.create_window(
-            "Odysseus", str(UI_DIR / "index.html"), js_api=api, width=1280, height=860,
+            "Morph", str(UI_DIR / "index.html"), js_api=api, width=1280, height=860,
             min_size=(760, 600), hidden=self.start_hidden, background_color="#0B1320")
         self.window.events.closing += self.on_closing
         self.window.events.loaded += self.on_loaded

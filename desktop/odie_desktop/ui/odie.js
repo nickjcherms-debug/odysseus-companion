@@ -1,5 +1,5 @@
 "use strict";
-// Odie pages: account, settings, tools, usage and the round device. Uses $, el, toast and api from app.js.
+// Morpheus pages: account, settings, tools, usage and the round device. Uses $, el, toast and api from app.js.
 const VOICES = ["luna", "asteria", "athena", "hera", "stella", "orion", "arcas", "perseus", "angus", "orpheus", "helios", "zeus"];
 let odie = { status: null, loaded: false, data: null, toolId: "" };
 
@@ -25,11 +25,11 @@ async function odieRefresh() {
   $("od-signedin").hidden = !s.signed_in;
   $("od-bridge").textContent = {
     connected: "This PC is connected and ready to answer as Odysseus.",
-    connecting: "Connecting this PC to Odie…", waiting: "Reconnecting this PC to Odie…",
-    off: "This PC isn't connected to Odie.",
+    connecting: "Connecting this PC to Morpheus…", waiting: "Reconnecting this PC to Morpheus…",
+    off: "This PC isn't connected to Morpheus.",
   }[s.bridge] || "";
-  $("ai-local").textContent = !s.signed_in ? "Sign in on the Odie page first, so the phone and round device can reach this PC."
-    : s.bridge !== "connected" ? "This PC isn't connected to Odie right now, so phones use Claude through Cloudflare."
+  $("ai-local").textContent = !s.signed_in ? "Sign in on the Morpheus page first, so the phone and round device can reach this PC."
+    : s.bridge !== "connected" ? "This PC isn't connected to Morpheus right now, so phones use Claude through Cloudflare."
     : s.has_odysseus_token ? "Odysseus on this PC answers first, free." : "Odysseus isn't linked yet, so Auto skips it and goes straight to the paid AIs.";
   $("ai-link-ody").hidden = !s.signed_in || s.has_odysseus_token;
   $("ai-ody-pick").hidden = !s.has_odysseus_token;
@@ -74,7 +74,7 @@ async function loadMemory() {
   if (!r || !r.ok) return;
   const { items, drive } = r.data;
   $("od-mem-drive").textContent = drive.error ? `Google Drive: ${drive.error}`
-    : drive.last_sync ? `Mirrored to "Odie Memory" in your Google Drive (last synced ${new Date(drive.last_sync).toLocaleString()}). Edit or delete lines there and Odie picks them up.`
+    : drive.last_sync ? `Mirrored to "Odie Memory" in your Google Drive (last synced ${new Date(drive.last_sync).toLocaleString()}). Edit or delete lines there and Morpheus picks them up.`
     : 'Mirrored to the "Odie Memory" folder in your Google Drive after the first sync.';
   const ul = $("od-memory");
   ul.replaceChildren(...items.slice().reverse().map((m) => listItem(m.text,
@@ -123,7 +123,7 @@ function renderTools(list) {
       if ((await odieCall("odie_delete_tool", t.id)).ok) odieLoad();
     }],
   ])));
-  if (!list.length) ul.append(el("li", "muted", "No tools yet. Make one above, or ask Odie to make one."));
+  if (!list.length) ul.append(el("li", "muted", "No tools yet. Make one above, or ask Morpheus to make one."));
 }
 
 function renderUsage(u) {
@@ -147,7 +147,7 @@ async function loadFamily() {
   odie.familyCount = r && r.ok ? (r.data || []).length : 0;
   renderChecklist();
   if (!r || !r.ok) {
-    list.replaceChildren(el("p", "card muted", "Sign in on the Odie page to manage your family."));
+    list.replaceChildren(el("p", "card muted", "Sign in on the Morpheus page to manage your family."));
     return;
   }
   if (!(r.data || []).length) {
@@ -169,7 +169,7 @@ async function loadFamily() {
     btn("Save limit", "primary", async () => { await odieCall("family_save", { ...m, cap_usd: cap.value }); loadFamily(); });
     btn(m.paused ? "Resume" : "Pause", "", async () => { await odieCall("family_save", { ...m, paused: !m.paused }); loadFamily(); });
     btn("Remove", "danger", async () => {
-      if (confirm(`Remove ${m.name}? Their Odie chat and memory on the Worker are deleted and they're signed out. Their Google Drive copy stays theirs.`)) {
+      if (confirm(`Remove ${m.name}? Their Morpheus chat and memory on the Worker are deleted and they're signed out. Their Google Drive copy stays theirs.`)) {
         await odieCall("family_remove", m.id);
         loadFamily();
       }
@@ -182,21 +182,21 @@ async function loadFamily() {
 // ---- Widgets ----
 const BLOCK_TEXT = {
   text: (b) => b.text,
-  live: (b) => `${b.label}: Odie checks "${b.ask}" every ${b.every_min >= 120 ? b.every_min / 60 + " hours" : b.every_min + " minutes"}`,
+  live: (b) => `${b.label}: Morpheus checks "${b.ask}" every ${b.every_min >= 120 ? b.every_min / 60 + " hours" : b.every_min + " minutes"}`,
   counter: (b, w) => `${b.label}: ${w.values[b.label] || 0}${b.goal ? " of " + b.goal : ""}${b.unit ? " " + b.unit : ""}`,
   check: (b, w) => `${w.values[b.label] ? "Done" : "Not done"}: ${b.label}`,
-  button: (b) => `Button "${b.label}" asks Odie "${b.ask}"`,
+  button: (b) => `Button "${b.label}" asks Morpheus "${b.ask}"`,
 };
 
 async function loadWidgets() {
   const r = await api.widgets_load();
   const list = $("wg-list");
   if (!r || !r.ok) {
-    list.replaceChildren(el("p", "card muted", "Sign in on the Odie page to see your widgets."));
+    list.replaceChildren(el("p", "card muted", "Sign in on the Morpheus page to see your widgets."));
     return;
   }
   if (!(r.data || []).length) {
-    list.replaceChildren(el("p", "card muted", "No widgets yet. On your phone, ask Odie for one."));
+    list.replaceChildren(el("p", "card muted", "No widgets yet. On your phone, ask Morpheus for one."));
     return;
   }
   list.replaceChildren(...r.data.map((w) => {
@@ -227,7 +227,7 @@ async function loadVault() {
   if (!v || !v.ok) return;
   odie.vault = v;
   renderChecklist();
-  $("ai-pause").textContent = v.paused ? "Resume Odie" : "Emergency stop";
+  $("ai-pause").textContent = v.paused ? "Resume Morpheus" : "Emergency stop";
   $("ai-pause").onclick = async () => {
     if (!v.paused && !confirm("Stop all AI answers for everyone until you resume?")) return;
     await odieCall("vault_pause", !v.paused);
@@ -237,7 +237,7 @@ async function loadVault() {
   $("ai-paused").hidden = !v.paused;
   $("ai-pin").value = v.pin;
   $("ai-spent").textContent = `This PC's AI accounts spent ${money(v.spent_usd)} this month, an estimate from the rates below. `
-    + "It counts toward the one monthly budget on the Odie page; each AI can also have its own limit.";
+    + "It counts toward the one monthly budget on the Morpheus page; each AI can also have its own limit.";
   $("ai-cards").replaceChildren(...Object.entries(v.providers).map(([p, o]) => vaultCard(p, o)));
 }
 
@@ -294,7 +294,7 @@ function renderChecklist() {
   const device = (odie.data?.devices || []).some((d) => d.kind === "device");
   const steps = [
     ["Sign in with Google", s.signed_in, "odie"],
-    ["Give Odie a brain: link Odysseus or add an AI key", s.has_odysseus_token || keys, "ai"],
+    ["Give Morpheus a brain: link Odysseus or add an AI key", s.has_odysseus_token || keys, "ai"],
     ["Set up the round device (plug it in with USB-C)", device, "device"],
     ["Invite family (optional)", (odie.familyCount || 0) > 0, "family"],
   ];
@@ -322,7 +322,7 @@ function wireOdie() {
   $("od-signin").onclick = async () => {
     if ((await odieCall("odie_sign_in")).ok) toast("Finish signing in in your browser.");
   };
-  $("od-signout").onclick = async () => { if (confirm("Sign this PC out of Odie?")) await odieCall("odie_sign_out"); };
+  $("od-signout").onclick = async () => { if (confirm("Sign this PC out of Morpheus?")) await odieCall("odie_sign_out"); };
   document.querySelectorAll('input[name="od-brain"]').forEach((i) =>
     (i.onchange = () => saveOdieSettings({ brain: i.value })));
   $("od-volume").oninput = () => ($("od-volume-val").textContent = $("od-volume").value);
@@ -387,7 +387,7 @@ function wireOdie() {
     if (r && r.ok) { $("fm-email").value = $("fm-name").value = ""; loadFamily(); }
   };
   $("dv-flash").onclick = () => {
-    if (confirm("Flash the newest Odie firmware? Odie's Wi-Fi and link stay saved.")) odieCall("device_flash");
+    if (confirm("Flash the newest Morpheus firmware? Morpheus's Wi-Fi and link stay saved.")) odieCall("device_flash");
   };
   $("dv-setup").onclick = async () => {
     const r = await odieCall("device_setup", $("dv-ssid").value, $("dv-pass").value);

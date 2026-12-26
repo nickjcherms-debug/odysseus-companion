@@ -1,4 +1,4 @@
-// Small pure helpers for the Odie account (account.js). Kept separate so they can be unit-tested.
+// Small pure helpers for the Morpheus account (account.js). Kept separate so they can be unit-tested.
 
 export const FACES = ["neutral", "happy", "thinking", "confused", "proud"];
 export const VOICES = ["luna", "asteria", "athena", "hera", "stella", "orion", "arcas", "perseus", "angus", "orpheus", "helios", "zeus"];
@@ -7,12 +7,12 @@ export const DEFAULT_SETTINGS = {
   brain: "auto",                // "auto" = the PC's AI accounts (local first), "cloud" = Claude through Cloudflare, "odysseus" = the PC's local AI only
   paused: false,                // emergency stop from the desktop app: only free quick commands answer
   model: "claude-haiku-5-5",
-  personality: "",              // extra notes added to Odie's character
+  personality: "",              // extra notes added to Morpheus's character
   voice: "luna",
   volume: 75,
   face_color: "#FF4FA3",
   monthly_cap_usd: 10,
-  memory_auto: true,            // Odie saves lasting facts on its own
+  memory_auto: true,            // Morpheus saves lasting facts on its own
   timezone: "America/Los_Angeles",  // for "what time is it"
   // Estimates only, in US dollars. Edit them if prices change.
   // Claude Haiku 5.5 and Workers AI list prices; cache reads cost 0.1x input, 5-minute cache writes 1.25x.
@@ -22,11 +22,11 @@ export const DEFAULT_SETTINGS = {
 // Saved settings from before 2026-12 kept the old Claude defaults ($1 / $5), 10x Haiku 5.5's price.
 export const OLD_DEFAULT_RATES = { claude_in_per_mtok: 1, claude_out_per_mtok: 5 };
 
-// The part of Odie's instructions that rarely changes, so Claude can cache it.
+// The part of Morpheus's instructions that rarely changes, so Claude can cache it.
 export function systemPrompt(settings, tools) {
   const custom = (tools || []).filter((t) => t.enabled !== false && t.prompt);
   return [
-    "You are Odie, a small pink shapeshifting companion living on a round watch-sized screen and in a phone app.",
+    "You are Morpheus, a small pink crescent moon who can change shape, living on a round watch-sized screen and in a phone app.",
     "You are loyal, eager, curious and a little dry-witted. Your replies are spoken aloud, so:",
     "- Answer in one or two short sentences, no lists, no markdown, no emoji.",
     `- Start every reply with one face tag in square brackets: ${FACES.map((f) => `[${f}]`).join(" ")}.`,
@@ -119,8 +119,8 @@ export function jwtPayload(jwt) {
 
 // ---- long-term memory -------------------------------------------------------------
 export const MEMORY_HEADER = {
-  fact: "# Odie's memory: facts\n\nThings Odie keeps about you. Edit or delete any line and Odie picks it up within half an hour.\nEach memory is one line that starts with \"- \".\n\n",
-  summary: "# Odie's memory: conversation summaries\n\nShort summaries of past conversations. Delete a line and Odie forgets it.\nEach summary is one line that starts with \"- \".\n\n",
+  fact: "# Morpheus's memory: facts\n\nThings Morpheus keeps about you. Edit or delete any line and Morpheus picks it up within half an hour.\nEach memory is one line that starts with \"- \".\n\n",
+  summary: "# Morpheus's memory: conversation summaries\n\nShort summaries of past conversations. Delete a line and Morpheus forgets it.\nEach summary is one line that starts with \"- \".\n\n",
 };
 
 // Pulls "[remember] …" lines out of a reply. Returns the spoken text and up to 3 facts.
@@ -175,7 +175,7 @@ export const WIDGET_COLORS = ["pink", "violet", "teal", "amber", "green", "sky"]
 export const CODE_TOOLS = {
   now: { description: "Current date and time in the owner's time zone.", inputSchema: { type: "object", properties: {} } },
   recall: {
-    description: "Search Odie's saved memories about the owner. Returns matching memory lines.",
+    description: "Search Morpheus's saved memories about the owner. Returns matching memory lines.",
     inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
   },
   remember: {
@@ -301,16 +301,16 @@ export function gmailRaw(to, subject, body) {
   return b64(msg).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// ---- widgets: small panels Odie builds on request, drawn by the phone (and later the round screen) ----
+// ---- widgets: small panels Morpheus builds on request, drawn by the phone (and later the round screen) ----
 // A widget is a description, never code: each app draws these block types with its own parts.
 //   text    {text}                          words that don't change
-//   live    {label, ask, every_min}         Odie answers `ask` and shows the answer, refreshed every 60-1440 min
+//   live    {label, ask, every_min}         Morpheus answers `ask` and shows the answer, refreshed every 60-1440 min
 //   counter {label, step, goal, unit}       a number you tap up or down (water, pages graded, laps)
 //   check   {label}                         a box you tick (one item of a checklist)
-//   button  {label, ask}                    asks Odie `ask` when tapped and shows the reply
+//   button  {label, ask}                    asks Morpheus `ask` when tapped and shows the reply
 // reset "daily" clears counters and ticks each morning (owner's time zone); "never" keeps them.
-// Look: Odie folds into `icon` (a shape both apps draw), `color` tints the ring and controls,
-// and `pin` shows the widget's main number around Odie's face on the round screen (2 at most).
+// Look: Morpheus folds into `icon` (a shape both apps draw), `color` tints the ring and controls,
+// and `pin` shows the widget's main number around Morpheus's face on the round screen (2 at most).
 export const MAX_WIDGETS = 20;
 
 export function cleanWidget(input = {}, old = null) {

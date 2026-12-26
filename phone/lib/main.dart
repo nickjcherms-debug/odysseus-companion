@@ -8,7 +8,7 @@ import 'screens/pair_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/widgets_screen.dart';
 
-// The approved pink design: Odie's body color on a near-black, faintly plum ground.
+// The approved pink design: Morpheus's body color on a near-black, faintly plum ground.
 const accent = Color(0xFFFF4FA3);
 const onAccent = Color(0xFF1A0B14);
 const ground = Color(0xFF0C0A10);
@@ -39,7 +39,7 @@ class OdieApp extends StatelessWidget {
       surface: ground,
     );
     return MaterialApp(
-      title: 'Odie',
+      title: 'Morph',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: scheme,
@@ -110,8 +110,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     ));
   }
 
-  // Text shared to Odie from another app: it waits in the chat box for your question.
-  // In simple mode (no Chat tab) Odie answers about it right away.
+  // Text shared to Morpheus from another app: it waits in the chat box for your question.
+  // In simple mode (no Chat tab) Morpheus answers about it right away.
   Future<void> _takeShared() async {
     String? text;
     try {
@@ -153,7 +153,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return ListenableBuilder(
       listenable: appState,
       builder: (context, _) {
-        // Simple mode: just talk to Odie, and Settings.
+        // Simple mode: just talk to Morpheus, and Settings.
         final simple = appState.simpleMode;
         final pages = [const OdieScreen(), if (!simple) const ChatScreen(), const WidgetsScreen(), const SettingsScreen()];
         final shown = tab.clamp(0, pages.length - 1);
@@ -163,7 +163,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             selectedIndex: shown,
             onDestinationSelected: (i) => setState(() => tab = i),
             destinations: [
-              const NavigationDestination(icon: Icon(Icons.face_outlined), label: 'Odie'),
+              const NavigationDestination(icon: Icon(Icons.face_outlined), label: 'Morpheus'),
               if (!simple) const NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Chat'),
               const NavigationDestination(icon: Icon(Icons.dashboard_customize_outlined), label: 'Widgets'),
               const NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),

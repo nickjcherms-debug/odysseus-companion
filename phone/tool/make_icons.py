@@ -1,6 +1,6 @@
-"""Draws Odie's app icon for the phone and desktop apps (python phone/tool/make_icons.py).
+"""Draws Morpheus's app icon for the phone and desktop apps (python phone/tool/make_icons.py).
 
-Odie (the same drop and face as the round screen, from firmware/tools/make_faces.py) on the
+Morpheus (the same drop and face as the round screen, from firmware/tools/make_faces.py) on the
 near-black, faintly plum ground of the approved design. Needs: pip install cairosvg pillow
 """
 import io, pathlib, sys
@@ -14,7 +14,7 @@ from make_faces import liquid  # noqa: E402
 GROUND = "#0C0A10"
 
 def odie(scale, dx, dy):
-    """Odie's 200x200 drawing, scaled and moved into a 1024 box."""
+    """Morpheus's 200x200 drawing, scaled and moved into a 1024 box."""
     return f'<g transform="translate({dx} {dy}) scale({scale})">{liquid(0, "happy")}</g>'
 
 def svg(ground=True, size=1024, odie_scale=4.3):
@@ -34,7 +34,7 @@ if __name__ == "__main__":
     out = ROOT / "phone" / "assets" / "icon"
     out.mkdir(parents=True, exist_ok=True)
     png(svg(), 1024).save(out / "odie_icon.png")
-    # Android 8+ adaptive icon: Odie alone, inside the middle 66% the launcher never crops; the ground is a color.
+    # Android 8+ adaptive icon: Morpheus alone, inside the middle 66% the launcher never crops; the ground is a color.
     png(svg(ground=False, odie_scale=3.2), 432).save(out / "odie_foreground.png")
     ui = ROOT / "desktop" / "odie_desktop" / "ui"
     big = png(svg(), 256)

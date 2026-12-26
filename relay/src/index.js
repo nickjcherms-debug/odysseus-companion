@@ -1,4 +1,4 @@
-// Odie relay: lets the Odie phone app reach the Odysseus desktop app from
+// Morpheus relay: lets the Morph phone app reach the Odysseus desktop app from
 // anywhere, without opening a port on the home router.
 //
 // Both sides connect OUT to this Worker over WebSockets. Each PC gets one
@@ -46,7 +46,7 @@ export default {
     if (url.pathname === "/" || url.pathname === "/health") {
       return new Response("odie relay ok\n", { headers: { "content-type": "text/plain" } });
     }
-    // Odie accounts: the owner's object holds sign-in, device linking and the family list; each
+    // Morpheus accounts: the owner's object holds sign-in, device linking and the family list; each
     // family member has their own object (private memory, own limit). A member's tokens start with
     // their member id, so the token alone says which object to use.
     if (/^\/(auth|link|api|odie|account)\//.test(url.pathname)) {

@@ -1,8 +1,8 @@
-"""Adds Odie's Android settings to the files `flutter create` generates.
+"""Adds Morpheus's Android settings to the files `flutter create` generates.
 
 Run after `flutter create --platforms=android .` (the GitHub workflow does this):
 microphone, camera and network permissions, the speech and text-to-speech
-service queries, and the app name. Odie only uses encrypted (https/wss)
+service queries, and the app name. Morpheus only uses encrypted (https/wss)
 connections, so plain-http traffic stays switched off.
 """
 import re
@@ -21,7 +21,7 @@ perms = [
 block = "".join(f'    <uses-permission android:name="{p}"/>\n' for p in perms if p not in text)
 text = re.sub(r"(<manifest[^>]*>\n)", lambda m: m.group(1) + block, text, count=1)
 
-text = re.sub(r'android:label="[^"]*"', 'android:label="Odie"', text, count=1)
+text = re.sub(r'android:label="[^"]*"', 'android:label="Morph"', text, count=1)
 
 queries = (
     '        <intent><action android:name="android.speech.RecognitionService"/></intent>\n'
@@ -44,7 +44,7 @@ for name in ("build.gradle.kts", "build.gradle"):
         gradle.write_text(g, encoding="utf-8")
 print("Patched", manifest)
 
-# Google code scanner (Google Play services): Odie's main way to scan pairing
+# Google code scanner (Google Play services): Morpheus's main way to scan pairing
 # codes. Play services shows its own scanning screen and returns the text, so
 # it works even where the in-app camera scanner fails.
 SCANNER_DEP = "com.google.android.gms:play-services-code-scanner:16.1.0"
@@ -74,7 +74,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {{
-    // "Ask Odie" from Android's share menu or the text-selection menu: the app takes the text once.
+    // "Ask Morpheus" from Android's share menu or the text-selection menu: the app takes the text once.
     override fun onNewIntent(intent: Intent) {{
         super.onNewIntent(intent)
         setIntent(intent)
@@ -234,34 +234,34 @@ for name, block in (("build.gradle.kts", SIGNING_KTS), ("build.gradle", SIGNING_
         if "odieRelease" not in g:
             gradle.write_text(g.rstrip() + "\n" + block, encoding="utf-8")
 
-# Odie checks GitHub for updates and opens the download link in the browser.
+# Morpheus checks GitHub for updates and opens the download link in the browser.
 if "android.intent.action.VIEW" not in manifest.read_text(encoding="utf-8") or 'android:scheme="https"' not in manifest.read_text(encoding="utf-8"):
     m = manifest.read_text(encoding="utf-8")
     m = m.replace("<queries>\n", '<queries>\n        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>\n', 1)
     manifest.write_text(m, encoding="utf-8")
 print("Release signing hooked up")
 
-# "Ask Odie": receive text from Android's share menu and the text-selection menu.
-SHARE = """        <intent-filter android:label="Ask Odie">
+# "Ask Morpheus": receive text from Android's share menu and the text-selection menu.
+SHARE = """        <intent-filter android:label="Ask Morpheus">
             <action android:name="android.intent.action.SEND" />
             <category android:name="android.intent.category.DEFAULT" />
             <data android:mimeType="text/plain" />
         </intent-filter>
-        <intent-filter android:label="Ask Odie">
+        <intent-filter android:label="Ask Morpheus">
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <category android:name="android.intent.category.DEFAULT" />
             <data android:mimeType="text/plain" />
         </intent-filter>
 """
 m = manifest.read_text(encoding="utf-8")
-if 'android:label="Ask Odie"' not in m:
+if 'android:label="Ask Morpheus"' not in m:
     start = m.index('android:name=".MainActivity"')
     end = m.index("</activity>", start)
     manifest.write_text(m[:end] + SHARE + "        " + m[end:], encoding="utf-8")
-    print("Added Ask Odie share targets to", manifest)
+    print("Added Ask Morpheus share targets to", manifest)
 
-# Odie's app icon (drawn by tool/make_icons.py) in place of Flutter's: the full icon for
-# older Android, and Odie on the dark ground as an adaptive icon for Android 8 and later.
+# Morpheus's app icon (drawn by tool/make_icons.py) in place of Flutter's: the full icon for
+# older Android, and Morpheus on the dark ground as an adaptive icon for Android 8 and later.
 from PIL import Image  # noqa: E402
 
 icon_dir = Path(__file__).resolve().parent.parent / "assets" / "icon"
@@ -285,4 +285,4 @@ adaptive.mkdir(parents=True, exist_ok=True)
 (res / "values/odie_icon.xml").write_text(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="odie_icon_ground">#0C0A10</color>\n</resources>\n',
     encoding="utf-8")
-print("Added Odie's app icon to", res)
+print("Added Morpheus's app icon to", res)

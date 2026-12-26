@@ -1,9 +1,9 @@
-"""Relay connector: keeps this PC connected to your Odie relay so paired phones
+"""Relay connector: keeps this PC connected to your Morpheus relay so paired phones
 can reach Odysseus from anywhere, without opening a port on your router.
 
 Phones talk to this connector through the relay with end-to-end encryption
 (see e2e.py). The connector then forwards only the few Odysseus API calls the
-Odie app needs, and only with the phone's own Odysseus token attached.
+Morph app needs, and only with the phone's own Odysseus token attached.
 """
 from __future__ import annotations
 
