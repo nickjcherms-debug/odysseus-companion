@@ -334,7 +334,7 @@ function drawNamed(tools) {
       s.replaceChildren(new Option("Do something in Studio…", ""), ...tools.map((t) => new Option(t.label, t.name)));
     }
   }
-  s.hidden = !$("ct-tools").checked || s.options.length < 2;
+  s.hidden = pc.mode !== "chat" || !$("ct-tools").checked || s.options.length < 2;
 }
 function grow() {
   const t = $("ct-input");
