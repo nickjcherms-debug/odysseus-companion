@@ -23,6 +23,7 @@ function previews(messages) {
 // The frame starts with only the policy and the guard. The page goes in once the frame has loaded, because the browser's
 // own guard for frames inside it is in place only then. Writing into it keeps both.
 function pvFrame(html) {
+  if (!pv.guard) throw new Error("previews need the guard");
   const frame = el("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("allow", "");
