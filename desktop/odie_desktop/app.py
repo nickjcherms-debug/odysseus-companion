@@ -719,6 +719,10 @@ class DesktopApp:
 
 
 def main():
+    if "--studio-check" in sys.argv:
+        from .studio.connector import self_check
+        self_check()
+        return
     DesktopApp(background="--background" in sys.argv).run()
 
 

@@ -5,8 +5,6 @@ import asyncio
 import threading
 import time
 
-from .installer import NET
-
 WAIT = 45  # seconds a tool call may take before it answers "still running"
 
 
@@ -121,6 +119,26 @@ class Connector:
             self._server.should_exit = True
 
 
+def self_check() -> None:
+    """Run by the build on the finished .exe: are the connector and the workspace's script really inside it?"""
+    import json
+    import socket
+    import types
+    import urllib.request
+
+    from .workspace import GUEST
+
+    assert b"--unshare-all" in GUEST.read_bytes()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    url = Connector(types.SimpleNamespace(), port, "check").start()
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
+    with urllib.request.urlopen(urllib.request.Request(url, body, {
+            "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}), timeout=20) as r:
+        assert len(json.load(r)["result"]["tools"]) == 8
+
+
 def _signature(fn):
     import inspect
     import typing
@@ -130,5 +148,3 @@ def _signature(fn):
     return sig.replace(parameters=[p.replace(annotation=hints[p.name]) for p in sig.parameters.values()],
                        return_annotation=dict)
 
-
-__all__ = ["Connector", "job_reply", "NET", "WAIT"]

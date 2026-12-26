@@ -7,8 +7,8 @@ import time
 
 from ..config import app_dir
 from ..secret_store import SecretStore
-from .connector import NET, WAIT, Connector, job_reply
-from .installer import Installer
+from .connector import WAIT, Connector, job_reply
+from .installer import NET, Installer
 from .jobs import Jobs
 from .memory import SharedMemory
 from .ody_api import OdyApi

@@ -12,6 +12,32 @@ Two apps for a self-hosted [Odysseus](https://github.com/odysseus-dev/odysseus) 
 
 Both talk to Odysseus through its own companion API (`/api/companion/*`, `/api/session`, `/api/chat`) with a pairing token, and Odysseus's login stays on.
 
+## Odysseus Studio
+
+The desktop app's **Studio** page turns public GitHub repos into skills and connectors for Odysseus.
+
+1. If Windows' Linux support isn't installed yet: open Terminal as administrator, run `wsl --install --no-distribution` and restart.
+2. On the Studio page press **Set up**. It downloads Ubuntu (about 370 MB), checks it, adds a separate workspace called
+   `OdieStudio` and connects itself to Odysseus. Sign in to Odysseus as the admin first.
+3. Paste a repo link and press **Read this repo**. You approve twice: once to try it, once to install it. The cards also
+   appear under **Needs you** on your phone.
+
+**What keeps you safe**
+- Repo code runs only in the workspace, sealed again for every run. It can't see Windows files, other projects, or any key.
+  If the seal can't be set up, nothing runs.
+- No internet unless you allow it. Allowing it also lets the code reach other devices on your home network.
+- Paid AI is asked only after you approve a card showing the full request and the most it can cost.
+
+**What it doesn't do:** private repos, connectors that need their own key, or checking whether a skill's *instructions* are
+sensible. Read them on the card, because Odysseus will follow them.
+
+**One memory:** *Show what would be copied* lists Odysseus's memories. Approving copies them to Odie's memory, which both then use.
+
+**Pick a local model:** `python desktop/tools/model_trial.py gpt-oss:20b devstral-small-2 qwen3.5:9b` tries them on this PC.
+
+**Remove everything:** remove the items on the Studio page, delete *Odie Studio* under Odysseus's integrations, then run
+`wsl --unregister OdieStudio`.
+
 ## Set up Odie with Google sign-in
 
 One Google sign-in links the desktop app, the Odie phone app and the round device. Odie also

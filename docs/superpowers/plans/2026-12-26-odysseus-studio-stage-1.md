@@ -310,3 +310,13 @@ def test_worker_unreachable_means_no_paid_call(): ...
 - [ ] **Step 6:** Run the Odysseus update test and confirm "Studio connector routes" is listed.
 - [ ] **Step 7:** Add a Studio section to `README.md`: setup, what the seal does and doesn't cover, removal, and `wsl --unregister OdieStudio` to erase the workspace.
 - [ ] **Step 8: Commit** `document Odysseus Studio`.
+
+## Changes made while building
+
+- The update check reads `app.openapi()["paths"]`. Current Odysseus hides included routers from `app.routes`, so the planned check would have held back every update.
+- `studio-seal` is a Python script and gets the command as base64, because `wsl.exe` changes quotes and backslashes.
+- Paid requests are limited to 100,000 bytes: some models charge more per token above 100,000 tokens, which would break the shown maximum.
+- A skill with no scripts skips the trial card, because there is nothing to run.
+- Internet for a connector is a choice on the page when adding it.
+- The shared-memory instructions are added to Odysseus when memory is copied, instead of being a separate file to import.
+- The parts are put together in `studio/service.py`.
