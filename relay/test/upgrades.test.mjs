@@ -332,6 +332,9 @@ test("the device waits until midnight where the owner lives, and its build is re
 });
 
 test("the morning report goes once a day after 7, to the owner only, and says what changed", async () => {
+  // Changes are stamped with the clock; pin it to the night before the first report so the test runs the same any day.
+  const realNow = Date.now;
+  Date.now = () => Date.parse("2026-12-27T08:00:00Z");
   const c = ctx(), a = new Account(c, {}), app = await a.issue("session", "PC");
   await c.storage.put("google", { email: "me@example.com", refresh_token: "r" });
   await c.storage.put("settings", { timezone: "America/Los_Angeles" });
@@ -339,6 +342,7 @@ test("the morning report goes once a day after 7, to the owner only, and says wh
   assert.equal((await post({ items: [] })).status, 400);
   assert.equal((await post({ items: [{ what: "Added the Blender skill", why: "you asked for 3D", undo: "Studio page, Remove" }] })).status, 200);
   await c.storage.put("device:build", { build: 412, from: 405, at: Date.now() });
+  Date.now = realNow;
   const sent = [];
   web({ "oauth2.googleapis.com": () => Response.json({ access_token: "AT", expires_in: 3600 }),
     "www.googleapis.com": (init, u) => { sent.push([u.pathname, JSON.parse(init.body)]); return Response.json({ id: "m" }); } });
