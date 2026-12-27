@@ -117,7 +117,10 @@ These are answered by simple rules on the Worker, instantly and at no cost. Anyt
 - "Look up card Liliana Vess", "Card Llanowar Elves" (from Scryfall, kept for a day)
 - "How much have you cost this month?"
 - "PC status", "Is my PC on?"
-- "Remind me to call Mom at 5 pm", "Remind me to stretch in 20 minutes", "Set a timer for 10 minutes". These go straight onto your
+- "Set a timer for 10 minutes", "Set an alarm for 7 AM (every day)", "Snooze", "Stop", "Cancel my alarms": these ring on the
+  round device itself, also without Wi-Fi.
+- "How many steps today?", "Analog clock face", "Change the clock face", "Keep the clock on".
+- "Remind me to call Mom at 5 pm", "Remind me to stretch in 20 minutes". These go straight onto your
   Google Calendar as a five-minute event with an alert, and don't mark you as busy. Say am or pm; a time that has passed means tomorrow.
   Anything less clear, or for another day, goes to Morpheus's brain.
 

@@ -104,6 +104,14 @@ const page = (title, body) =>
     + `<div><h1 style="color:#FF4FA3">${title}</h1><p>${body}</p></div>`, { headers: { "content-type": "text/html" } });
 const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const month = () => new Date().toISOString().slice(0, 7);
+// The time zone's offset from UTC right now, in seconds (the device keeps no time zone rules; it asks every minute).
+export function utcOffset(timeZone, now = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(now).map((x) => [x.type, x.value]));
+  return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(now.getTime() / 1000) * 1000) / 1000);
+}
+const localDay = (timeZone, now = new Date()) => new Intl.DateTimeFormat("sv-SE", { timeZone }).format(now);
+
 // Seconds until the next midnight in timeZone. shortcut: on a clock-change night it's an hour off, which only moves one update.
 export function untilMidnight(timeZone, now = new Date()) {
   const [h, m, s] = new Intl.DateTimeFormat("en-GB", { timeZone, hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" })
@@ -151,15 +159,33 @@ export class Account {
       if (p === "/api/settings" && request.method === "GET") return json({ ...(await this.settings()), pc_models: this.env.PC_MODELS, report: (await this.store.get("report:status")) || null });
       if (p === "/api/speed" && request.method === "GET") return json(await this.speed());
       if (p === "/api/update-wait" && request.method === "GET") return await this.updateWait(url, who);
+      if (p === "/api/device-cmd" && request.method === "POST") {  // clock face and always-on choices from the apps
+        if (member) return json({ error: "Only the person who set up this Morpheus can do that" }, 403);
+        const b = await request.json().catch(() => ({}));
+        const cmd = {};
+        if (["morpheus", "digital", "analog"].includes(b.face)) cmd.face = b.face;
+        if (["charging", "always", "never"].includes(b.aod)) cmd.aod = b.aod;
+        if (!Object.keys(cmd).length) return json({ error: "Choose a face or an always-on setting" }, 400);
+        await this.deviceDo(cmd);
+        return json({ ok: true });
+      }
       if (p === "/api/device-update" && request.method === "GET") {
-        return json({ ...((await this.store.get("device:build")) || {}), status: (await this.store.get("device:status")) || null });
+        return json({ ...((await this.store.get("device:build")) || {}), status: (await this.store.get("device:status")) || null, steps: (await this.store.get("steps:days")) || {} });
       }
       if (p === "/api/device" && request.method === "POST") {  // the round device's check-in: its battery, and what to do
         if (who.kind !== "device") return json({ error: "Round device only" }, 403);
         const b = await request.json().catch(() => ({}));
+        const steps = Number.isInteger(b.steps) && b.steps >= 0 && b.steps < 200_000 ? b.steps : null;
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(b.steps_day) ? b.steps_day : null;
         await this.store.put("device:status", { battery: Number.isInteger(b.battery) && b.battery >= 0 && b.battery <= 100 ? b.battery : null,
-          charging: b.charging === true, on_battery: b.on_battery === true, brightness: clampInt(b.brightness, 5, 100, 100), at: Date.now() });
-        return json(await this.takeDeviceCmd());
+          charging: b.charging === true, on_battery: b.on_battery === true, brightness: clampInt(b.brightness, 5, 100, 100),
+          steps, steps_day: day, face: ["morpheus", "digital", "analog"].includes(b.face) ? b.face : null, aod: ["charging", "always", "never"].includes(b.aod) ? b.aod : null,
+          timers: clampInt(b.timers, 0, 9, 0), alarms: clampInt(b.alarms, 0, 9, 0), at: Date.now() });
+        if (steps !== null && day) {  // a week of daily totals
+          const week = { ...((await this.store.get("steps:days")) || {}), [day]: steps };
+          await this.store.put("steps:days", Object.fromEntries(Object.entries(week).sort().slice(-8)));
+        }
+        return json({ ...(await this.takeDeviceCmd()), utc_offset: utcOffset((await this.settings()).timezone) });
       }
       // The round screen shows and taps widgets; removing one is done by voice or in an app.
       if (p === "/api/widgets" && request.method === "GET") return json(await this.widgets());
@@ -1012,6 +1038,29 @@ export class Account {
     if (q.rule === "pc") {
       return await this.pcConnected() ? { face: "happy", text: "Your PC is connected and ready." }
         : { face: "neutral", text: "Your PC isn't connected right now. I can still answer from the cloud." };
+    }
+    if (q.rule === "timer") {
+      const n = q.in_min;
+      if (!(n >= 1 && n <= 1440)) return null;
+      await this.deviceDo({ timer: { seconds: Math.round(n * 60) } });
+      const said = n < 60 ? `${n} minute${n === 1 ? "" : "s"}` : `${+(n / 60).toFixed(2)} hour${n === 60 ? "" : "s"}`;
+      return { face: "proud", text: `Timer set for ${said}. It rings on the round device.` };
+    }
+    if (q.rule === "alarm") {
+      if (q.weekdays) return null;  // shortcut: only daily or one-time alarms; the brain says what it can do
+      await this.deviceDo({ alarm: { at: q.at, daily: q.daily } });
+      const [h, m] = q.at.split(":").map(Number);
+      return { face: "proud", text: `Alarm set for ${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}${q.daily ? " every day" : ""}.` };
+    }
+    if (q.rule === "watch") {
+      await this.deviceDo(q.cmd);
+      return { face: "happy", text: q.say };
+    }
+    if (q.rule === "steps") {
+      const st = await this.store.get("device:status");
+      return st?.steps_day === localDay(s.timezone, now) && Number.isInteger(st.steps)
+        ? { face: "proud", text: `You've taken ${st.steps.toLocaleString("en-US")} steps today.` }
+        : { face: "neutral", text: "I don't have today's steps yet. Carry me along and ask again." };
     }
     if (q.rule === "remind") {
       const due = dueAt(q, s.timezone, now);

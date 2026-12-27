@@ -11,6 +11,12 @@ The battery level shows at the top; it warns at 15% and switches itself off afte
 (press the power button to wake it; hold it 4 seconds to switch off). Ask Morpheus to "dim the screen", "set brightness to 40",
 "turn the screen off", "restart yourself", "what's your battery" or "set up Wi-Fi".
 
+**Watch features.** Morpheus is the home screen; "Hey Morpheus" brings it back from any page. Swipe up for a stopwatch and your
+timers and alarms, which ring on the device, keep working without Wi-Fi, and stop or snooze with a tap or by voice. While charging,
+the screen dims to a clock instead of going dark (say "keep the clock on" for always, on the battery too). Prefer a clock as the home
+screen? Say "digital clock face" or "analog clock face", or choose in the phone app (Settings, Round device). Steps are counted while
+you carry it and start again at midnight. The time comes from the internet and is kept by the board's clock chip when offline.
+
 Not yet: raise to wake and your custom voice. Echo cancelling, the battery settings and Bluetooth set-up build on
 [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32); see [THIRD_PARTY.md](THIRD_PARTY.md).
 

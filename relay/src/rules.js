@@ -34,8 +34,22 @@ const RULES = [
   ["device", /^(set up|change|reset|fix)( the| your)? wi-?fi$/, () => ({ cmd: { wifi_setup: true },
     say: "Okay. My screen will show a code. Open Morph on your phone, then Settings, Round device Wi-Fi." })],
   ["pc", /^(what('s| is) )?(my |the )?(pc|computer)('s)? status$|^status$|^is (my|the) (pc|computer) (on|online|connected|awake)$/],
-  ["remind", new RegExp(`^(?:set|start) (?:a |an )?(?:timer (?:for |of )?${LENGTH}|${LENGTH} timer)$`),
+  // Timers and alarms ring on the round device; reminders with a task still go on the calendar.
+  ["timer", new RegExp(`^(?:set|start) (?:a |an )?(?:timer (?:for |of )?${LENGTH}|${LENGTH} timer)$`),
     (m) => ({ in_min: minutes(m[1] || m[3], m[2] || m[4]) })],
+  ["alarm", new RegExp(`^(?:set (?:an |my )?alarm (?:for |at )?|wake me up at |alarm (?:for |at ))${CLOCK.replace("(?:(today|tonight|tomorrow) )?at ", "(?:(today|tonight|tomorrow) )?(?:at )?")}( every day| daily| on weekdays)?$`),
+    (m) => { const c = clock(m.slice(1, 7)); return c && { ...c, daily: !!m[7] && !m[7].includes("weekdays"), weekdays: !!m[7]?.includes("weekdays") }; }],
+  ["watch", /^(cancel|delete|stop|clear) (the |my |all )?(timers?)$/, () => ({ cmd: { cancel: "timers" }, say: "Timers cancelled." })],
+  ["watch", /^(cancel|delete|turn off|clear) (the |my |all )?(alarms?)$/, () => ({ cmd: { cancel: "alarms" }, say: "Alarms cancelled." })],
+  ["watch", /^(stop|stop (it|the alarm|the timer|ringing)|dismiss|i'?m up)$/, () => ({ cmd: { ring: "stop" }, say: "Okay." })],
+  ["watch", /^(snooze|snooze (it|the alarm))$/, () => ({ cmd: { ring: "snooze" }, say: "Snoozing for nine minutes." })],
+  ["watch", /^(change|switch|next) (the |your )?(clock |watch )?face$/, () => ({ cmd: { face: "next" }, say: "New clock face." })],
+  ["watch", /^(use |show |switch to )?(the |an? )?(morpheus|digital|analog|analogue) (clock |watch )?face$/,
+    (m) => { const f = m[3].startsWith("analog") ? "analog" : m[3]; return { cmd: { face: f }, say: f === "morpheus" ? "Back to my face." : `${f[0].toUpperCase() + f.slice(1)} clock face.` }; }],
+  ["watch", /^(keep the clock on|always-? ?on (clock|display) on|turn on (the )?always-? ?on (clock|display))$/, () => ({ cmd: { aod: "always" }, say: "The clock stays on, dimmed. It uses a little more battery." })],
+  ["watch", /^(always-? ?on (clock|display) off|turn off (the )?always-? ?on (clock|display))$/, () => ({ cmd: { aod: "never" }, say: "The screen will go fully dark." })],
+  ["watch", /^always-? ?on (clock|display) (only )?when charging$/, () => ({ cmd: { aod: "charging" }, say: "The clock stays on only while I'm charging." })],
+  ["steps", /^(how many steps( have i (taken|walked|done))?( today)?|(what('s| is) )?my step count( today)?|steps today)$/],
   ["remind", new RegExp(`^remind me (?:to|about) (.{2,120}?) in ${LENGTH}$`), (m) => ({ task: m[1], in_min: minutes(m[2], m[3]) })],
   ["remind", new RegExp(`^(?:remind me )?in ${LENGTH},? (?:remind me )?(?:to|about) (.{2,120})$`), (m) => ({ task: m[3], in_min: minutes(m[1], m[2]) })],
   ["remind", new RegExp(`^remind me (?:to|about) (.{2,120}?) ${CLOCK}$`), (m) => { return onDay(m[1], clock(m.slice(2))); }],
@@ -58,7 +72,7 @@ export function matchRule(text) {
   for (const [rule, re, args] of RULES) {
     const m = re.exec(lower);
     if (!m) continue;
-    if (rule === "remind" && !lower.includes("remind me") && !lower.includes("timer")) continue;
+    if (rule === "remind" && !lower.includes("remind me")) continue;
     const got = args ? args(m) : {};
     if (!got) continue;
     // Keep the owner's own wording (and capitals) for a fact or card name.

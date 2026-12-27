@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../main.dart';
+import '../odie_cloud.dart';
 import '../odysseus_api.dart';
 import '../updates.dart';
 import 'cloud_screen.dart';
@@ -9,6 +10,28 @@ import 'wifi_setup_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
+
+  static const faces = {'morpheus': 'Morpheus (home screen)', 'digital': 'Digital clock', 'analog': 'Analog clock'};
+  static const aods = {'charging': 'While charging', 'always': 'Always (uses more battery)', 'never': 'Never'};
+
+  Future<void> _choose(BuildContext context, String key, Map<String, String> options) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: panel,
+      builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        for (final o in options.entries) ListTile(title: Text(o.value), onTap: () => Navigator.pop(context, o.key)),
+      ])),
+    );
+    if (picked == null || !context.mounted) return;
+    try {
+      await appState.cloud.deviceCmd({key: picked});
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The round device changes within a minute.')));
+      }
+    } on OdieCloudException catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
 
   Future<void> _pickModel(BuildContext context) async {
     List<ModelChoice> models;
@@ -66,6 +89,18 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('Round device Wi-Fi'),
                 subtitle: const Text('Set or change its Wi-Fi over Bluetooth, no cable needed'),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WifiSetupScreen())),
+              ),
+              ListTile(
+                leading: const Icon(Icons.watch_outlined),
+                title: const Text('Home screen'),
+                subtitle: Text(faces[appState.deviceUpdate['status']?['face']] ?? faces['morpheus']!),
+                onTap: () => _choose(context, 'face', faces),
+              ),
+              ListTile(
+                leading: const Icon(Icons.nightlight_outlined),
+                title: const Text('Always-on dim clock'),
+                subtitle: Text(aods[appState.deviceUpdate['status']?['aod']] ?? aods['charging']!),
+                onTap: () => _choose(context, 'aod', aods),
               ),
             ]),
             if (p != null) _section('Odysseus on your PC', [

@@ -156,6 +156,8 @@ class OdieCloud {
     return m is Map ? Map<String, dynamic>.from(m) : null;
   }
   /// The round device's build and when it last changed: {build, at, from}, or {} before it has checked in.
+  /// The round device's clock face (morpheus, digital, analog) or always-on clock (charging, always, never).
+  Future<void> deviceCmd(Map<String, String> choice) => _send('POST', '/api/device-cmd', body: choice);
   Future<Map<String, dynamic>> deviceUpdate() async => Map<String, dynamic>.from(await _send('GET', '/api/device-update'));
   Future<List<dynamic>> approvals() async => List<dynamic>.from(await _send('GET', '/api/approvals'));
   Future<String> decide(String id, bool approve) async =>
