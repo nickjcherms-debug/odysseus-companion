@@ -10,6 +10,7 @@ bool ear_woke(int wait_ms);                // true once after "Hey Morpheus"
 int ear_read(int16_t *pcm, int n);         // n samples of what you're saying: 1 voice in them, 0 none, -1 can't tell
 void ear_record(bool on);                  // collect what you say for ear_read (off: nothing is kept)
 void ear_speaking(bool on);                // Morpheus is talking: cancel its echo, and let "Hey Morpheus" stop it
+void ear_sleep(bool on);                   // carry mode: microphones and speaker off, then on again
 void ear_reset(void);                      // forget what the wake word heard
 int ear_room(void);                        // how loud the room is when nobody's talking to Morpheus
 bool ear_cancels_echo(void);

@@ -28,8 +28,22 @@ static StreamBufferHandle_t heard;          // what you say while recording
 static SemaphoreHandle_t woke;
 static volatile bool recording, speaking, reset_wake, has_vad;
 static volatile int voice = -1, room = 100;
+static esp_codec_dev_handle_t speaker;
+static SemaphoreHandle_t parked, unpark;    // carry mode: the reading task waits here while the microphones are off
+static volatile bool resting;
 
-static esp_codec_dev_handle_t open_codecs(void)
+static void codecs_on(void)
+{
+    esp_codec_dev_sample_info_t fs = {.bits_per_sample = 16, .channel = 1, .sample_rate = RATE};
+    ESP_ERROR_CHECK(esp_codec_dev_open(speaker, &fs));
+    // Slot 0 is your voice, slot 1 the speaker's own signal looped back (the echo reference).
+    fs = (esp_codec_dev_sample_info_t){.bits_per_sample = 16, .channel = 4, .sample_rate = RATE,
+                                       .channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) | ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1)};
+    ESP_ERROR_CHECK(esp_codec_dev_open(mic, &fs));
+    esp_codec_dev_set_in_channel_gain(mic, ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0), 30.0);  // as before; tune on the board
+}
+
+static void open_codecs(void)
 {
     // xiaozhi's duplex setup: speaker on standard I2S, both microphone channels (voice, echo reference) on TDM.
     i2s_chan_handle_t tx, rx;
@@ -62,22 +76,14 @@ static esp_codec_dev_handle_t open_codecs(void)
                               .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC, .pa_pin = BSP_POWER_AMP_IO, .use_mclk = true,
                               .hw_gain = {.pa_voltage = 5.0, .codec_dac_voltage = 3.3}};
     esp_codec_dev_cfg_t dev = {.dev_type = ESP_CODEC_DEV_TYPE_OUT, .codec_if = es8311_codec_new(&out), .data_if = data};
-    esp_codec_dev_handle_t spk = esp_codec_dev_new(&dev);
+    speaker = esp_codec_dev_new(&dev);
     i2c.addr = ES7210_CODEC_DEFAULT_ADDR;
     es7210_codec_cfg_t in = {.ctrl_if = audio_codec_new_i2c_ctrl(&i2c),
                              .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2 | ES7210_SEL_MIC3 | ES7210_SEL_MIC4};
     dev = (esp_codec_dev_cfg_t){.dev_type = ESP_CODEC_DEV_TYPE_IN, .codec_if = es7210_codec_new(&in), .data_if = data};
     mic = esp_codec_dev_new(&dev);
-    assert(spk && mic);
-
-    esp_codec_dev_sample_info_t fs = {.bits_per_sample = 16, .channel = 1, .sample_rate = RATE};
-    ESP_ERROR_CHECK(esp_codec_dev_open(spk, &fs));
-    // Slot 0 is your voice, slot 1 the speaker's own signal looped back (the echo reference).
-    fs = (esp_codec_dev_sample_info_t){.bits_per_sample = 16, .channel = 4, .sample_rate = RATE,
-                                       .channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) | ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1)};
-    ESP_ERROR_CHECK(esp_codec_dev_open(mic, &fs));
-    esp_codec_dev_set_in_channel_gain(mic, ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0), 30.0);  // as before; tune on the board
-    return spk;
+    assert(speaker && mic);
+    codecs_on();
 }
 
 // Echo cancelling and voice detection. Without them (no memory) the plain microphone is used, as before this.
@@ -128,6 +134,10 @@ static void feed_task(void *arg)
     int16_t *one = heap_caps_malloc(n * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     assert(both && one);
     for (;;) {
+        if (resting) {
+            xSemaphoreGive(parked);
+            xSemaphoreTake(unpark, portMAX_DELAY);
+        }
         if (esp_codec_dev_read(mic, both, n * 2 * sizeof(int16_t)) != ESP_CODEC_DEV_OK) continue;
         if (afe_data) {
             afe->feed(afe_data, both);
@@ -156,8 +166,10 @@ esp_codec_dev_handle_t audio_start(void)
 {
     woke = xSemaphoreCreateBinary();
     heard = xStreamBufferCreateWithCaps(RATE * 2 * 2, 1, MALLOC_CAP_SPIRAM);  // two seconds of slack
-    assert(woke && heard);
-    esp_codec_dev_handle_t spk = open_codecs();
+    parked = xSemaphoreCreateBinary();
+    unpark = xSemaphoreCreateBinary();
+    assert(woke && heard && parked && unpark);
+    open_codecs();
     if (!wake_init()) ESP_LOGW(TAG, "no wake word: hold the screen to talk");
     afe_start();
     // The wake word's model runs in whichever task uses the sound, so both get room for it. Their stacks live in
@@ -165,7 +177,7 @@ esp_codec_dev_handle_t audio_start(void)
     BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(feed_task, "ear_feed", 12288, NULL, 6, NULL, 0, MALLOC_CAP_SPIRAM);
     if (afe_data) ok &= xTaskCreatePinnedToCoreWithCaps(fetch_task, "ear_fetch", 12288, NULL, 6, NULL, 1, MALLOC_CAP_SPIRAM);
     assert(ok == pdPASS);
-    return spk;
+    return speaker;
 }
 
 bool ear_woke(int wait_ms) { return xSemaphoreTake(woke, pdMS_TO_TICKS(wait_ms)) == pdTRUE; }
@@ -187,6 +199,21 @@ void ear_speaking(bool on)
 {
     stop_talking = false;
     speaking = on;
+}
+
+void ear_sleep(bool on)
+{
+    if (on) {
+        resting = true;
+        xSemaphoreTake(parked, portMAX_DELAY);  // never close the microphones under a read
+        esp_codec_dev_close(mic);
+        esp_codec_dev_close(speaker);           // this also switches the speaker's amplifier off
+    } else {
+        codecs_on();
+        resting = false;
+        xSemaphoreGive(unpark);
+        ear_reset();
+    }
 }
 
 void ear_reset(void)

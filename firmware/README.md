@@ -7,9 +7,8 @@ Say **"Hey Morpheus"**, wait for the chirp and ask. Stop talking and it answers.
 or Odysseus on your PC), and streams the spoken answer back. Morpheus's face changes to match.
 
 **Interrupt it** by saying "Hey Morpheus" while it talks (it cancels its own voice to hear you), or tap the screen to stop it.
-The battery level shows at the top; it warns at 15% and switches itself off after 30 quiet minutes on the battery
-(press the power button to wake it; hold it 4 seconds to switch off). It stays on while a timer or alarm is set, so it can ring;
-a daily alarm therefore keeps it on, and uses the battery, until you cancel it. Ask Morpheus to "dim the screen", "set brightness to 40",
+The battery level shows at the top; it warns at 15% and rests in carry mode (below) after 10 minutes on
+the battery without a touch or a question. Hold the power button 4 seconds to switch it off, press it to switch it on. Ask Morpheus to "dim the screen", "set brightness to 40",
 "turn the screen off", "restart yourself", "what's your battery" or "set up Wi-Fi".
 
 **Watch features.** Morpheus is the home screen; "Hey Morpheus" brings it back from any page. Swipe up for a stopwatch and your
@@ -94,11 +93,21 @@ Worker and waits there for changes from the phone and the players' links.
   while it thinks. Decoded faces are kept in external RAM (3 MB picture cache) so this costs little.
 - **Robot eyes**: RIG-Omni's animated expressions as a home screen choice ("switch to robot eyes", or Settings,
   Home screen). 240x240 originals drawn at 464x464, about 12 frames a second while the home screen is on.
+- **Carry mode**: on the battery, 10 minutes after you last touched or talked to it (being carried doesn't count), the
+  screen, microphones, speaker and Wi-Fi go off and the chip sleeps. Alarms and timers still ring and steps still count.
+  **"Hey Morpheus" doesn't work until you wake it**: touch the screen or press BOOT; plugging it in wakes it too.
+  Every 15 minutes it checks in with the Worker, so an alarm set from the phone can take that long to arrive.
+  It stays awake while the clock is always on ("keep the clock on"), during a Table game and during Wi-Fi set-up.
+  It can't install updates while it rests: they go in at midnight when it's charging or in use. If it ever crashes
+  asleep, it stops using carry mode until it's switched off and on, and goes back to switching off after 30 minutes
+  (but not while a timer or alarm is set).
 - **Battery saver**: on battery with the screen off, the chip runs at 160 MHz instead of 240.
 
 ## Things to tune on the real board
 
 - Table: the dial step (6 degrees a point), the 1.5 s before a change goes in, and the click's loudness.
 
+- Carry mode (`carry` in `main/main.c`): not tried on the real board yet. Check that a touch wakes it, that an alarm rings
+  on time, and how much battery a night takes.
 - Microphone gain (`esp_codec_dev_set_in_gain`, now 30 dB) if Morpheus mishears you or the sound clips.
 - Speaker volume (`esp_codec_dev_set_out_vol`, now 75).

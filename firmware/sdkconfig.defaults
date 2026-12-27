@@ -32,6 +32,8 @@ CONFIG_MBEDTLS_DHM_C=y
 CONFIG_LV_USE_QRCODE=y
 CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_PM_ENABLE=y
+# Ask for the time at once: carry mode has Wi-Fi up for only a few seconds
+# CONFIG_LWIP_SNTP_STARTUP_DELAY is not set
 # Use the 8 MB of external RAM more, so internal RAM is left for the screen, Wi-Fi and Bluetooth:
 # keep up to 3 MB of decoded pictures (the faces are 300 KB each once decoded), and put Wi-Fi, network and
 # Bluetooth buffers in external RAM where they can be.
