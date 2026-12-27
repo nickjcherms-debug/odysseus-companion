@@ -40,5 +40,7 @@ for p in (root / "components/muse").glob("*.c"):
     n += new != s
     p.write_text(new, encoding="utf-8")
 assert n >= 5, f"only {n} files had words to change"
+# No SDK token is used, so the home screen never asks for one (it did in place of the date, once a phone was connected).
+sub("components/muse/muse_home.c", ("    bool no_sdk_token = !muse_link_sdk_token();\n", "    const bool no_sdk_token = false;\n"))
 # The strip of "MuseGadget-" from the name compares 11 characters; "Morpheus-" is 9.
 sub("components/muse/muse_home.c", ('if (!strncmp(name, "Morpheus-", 11)) name += 11;', 'if (!strncmp(name, "Morpheus-", 9)) name += 9;'))
