@@ -60,6 +60,8 @@ static void give_up_task(void *arg)
     vTaskDelete(NULL);
 }
 
+static volatile bool own_scan;
+
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP && connecting) {
@@ -68,7 +70,9 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         report();
         show_setup("Connected! Restarting...");
         xTaskCreate(restart_task, "restart", 2048, NULL, 5, NULL);
-    } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE && own_scan) {
+        // Only the phone's scans: reading the results frees them, and the Wi-Fi page on the screen scans too.
+        own_scan = false;
         uint16_t n = 0;
         esp_wifi_scan_get_ap_num(&n);
         if (n > 20) n = 20;
@@ -141,7 +145,8 @@ static void on_blufi(esp_blufi_cb_event_t event, esp_blufi_cb_param_t *p)
         break;
     case ESP_BLUFI_EVENT_GET_WIFI_LIST: {
         wifi_scan_config_t scan = {.show_hidden = false};
-        if (!code_ok || esp_wifi_scan_start(&scan, false) != ESP_OK) esp_blufi_send_error_info(ESP_BLUFI_WIFI_SCAN_FAIL);
+        own_scan = code_ok;
+        if (!code_ok || esp_wifi_scan_start(&scan, false) != ESP_OK) { own_scan = false; esp_blufi_send_error_info(ESP_BLUFI_WIFI_SCAN_FAIL); }
         break;
     }
     case ESP_BLUFI_EVENT_REPORT_ERROR:
