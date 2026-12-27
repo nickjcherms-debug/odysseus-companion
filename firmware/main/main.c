@@ -126,6 +126,7 @@ static void ui_init(void)
     lv_obj_align(face_img, LV_ALIGN_CENTER, 0, -50);
 
     caption = lv_label_create(home_tile);
+    lv_label_set_text(caption, "Starting up...");
     lv_obj_set_width(caption, 330);  // stays inside the round edge
     lv_label_set_long_mode(caption, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
@@ -831,19 +832,33 @@ static int loudness(const int16_t *pcm, int n)
 #define START_MS  5000   // after "Hey Morpheus", this long to start talking
 #define PAUSE_MS  1200   // and this much quiet means you've finished
 
+// What start-up is doing, on the screen: if it ever stops, the last step shown says where.
+static void step(const char *what)
+{
+    ESP_LOGI(TAG, "start-up: %s", what);
+    bsp_display_lock(0);
+    lv_label_set_text(caption, what);
+    bsp_display_unlock();
+}
+
 static void talk_task(void *arg)
 {
     static const wifi_pick_ops_t pick = {wifi_pause, wifi_resume, wifi_try, save_wifi};
+    step("Starting up 1/5: Wi-Fi page");
     wifi_pick_init(&pick);
     if (!cfg_ssid[0]) {  // first: nothing else has to start for Wi-Fi to be chosen
         wifi_pick_open();        // on the screen,
         setup_start(save_wifi);  // or from the phone over Bluetooth; either restarts once a network works
         vTaskDelete(NULL);
     }
+    step("Starting up 2/5: microphone and speaker");
     esp_codec_dev_handle_t spk = audio_start();
     esp_codec_dev_set_out_vol(spk, 75);
+    step("Starting up 3/5: clock and step counter");
     watch_start(spk);
+    step("Starting up 4/5: life counter");
     table_start(spk, cfg_url, cfg_token);
+    step("Starting up 5/5: memory");
 
     rec = heap_caps_malloc(MAX_REC, MALLOC_CAP_SPIRAM);
     up_done = xSemaphoreCreateBinary();
