@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -154,6 +155,30 @@ class OdieCloud {
       'history': [for (final m in recent) {'role': m.fromUser ? 'user' : 'assistant', 'content': m.text.length > 4000 ? m.text.substring(0, 4000) : m.text}],
     }));
   }
+  /// A spoken question (16 kHz, 16-bit) from the round device. The answer's sound comes piece by piece while it's being
+  /// written; [onShow] gets its words and face. Frames: see speak.js.
+  Stream<Int16List> talk(Int16List pcm, void Function(Map<String, dynamic>) onShow) async* {
+    final req = http.Request('POST', Uri.parse('$url/odie/talk'))
+      ..headers['Authorization'] = 'Bearer $_token'
+      ..headers['Content-Type'] = 'application/octet-stream'
+      ..headers['X-Odie-Stream'] = '1'
+      ..bodyBytes = pcm.buffer.asUint8List(pcm.offsetInBytes, pcm.lengthInBytes);
+    final r = await _http.send(req).timeout(const Duration(seconds: 40));
+    if (r.statusCode != 200) throw OdieCloudException('Morpheus answered with error ${r.statusCode}.', status: r.statusCode);
+    var rest = Uint8List(0);
+    await for (final bytes in r.stream.timeout(const Duration(seconds: 60))) {
+      rest = Uint8List.fromList([...rest, ...bytes]);
+      while (rest.length >= 5) {
+        final n = ByteData.sublistView(rest).getUint32(1, Endian.little);
+        if (rest.length < 5 + n) break;
+        final body = rest.sublist(5, 5 + n);
+        if (rest[0] == 0x4a) onShow(Map<String, dynamic>.from(jsonDecode(utf8.decode(body)) as Map));
+        if (rest[0] == 0x41 && n >= 2) yield Int16List.sublistView(body, 0, n & ~1);
+        rest = rest.sublist(5 + n);
+      }
+    }
+  }
+
   Future<Map<String, dynamic>> settings() async => Map<String, dynamic>.from(await _send('GET', '/api/settings'));
   Future<Map<String, dynamic>> saveSettings(Map<String, dynamic> s) async => Map<String, dynamic>.from(await _send('PUT', '/api/settings', body: s));
   Future<List<dynamic>> tools() async => List<dynamic>.from(await _send('GET', '/api/tools'));
