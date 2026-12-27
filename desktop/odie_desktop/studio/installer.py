@@ -89,15 +89,18 @@ class Installer:
         """Reads the repo and puts up the first card. Raises RepoError with the reason if it can't be used."""
         src = repos.resolve(url)
         tar = repos.download(src)
-        p = repos.inspect(src, tar)
-        if p.kind == "none":
-            raise repos.RepoError(p.reason)
-        if any(r["source"] == src.url for r in self.installed()):
+        found, skipped = repos.find(src, tar)
+        have = {r["source"] for r in self.installed()}
+        tools = [p for p in found if p.source.url not in have]
+        if not tools:
             raise repos.RepoError("This version is already installed.")
-        project = f"{p.name[:40].strip('-')}-{src.sha[:7]}-{secrets.token_hex(2)}"
-        about = (f"{p.name}: {KINDS[p.kind]}\n{p.summary or 'The repo has no description.'}\n\n"
-                 f"From: {src.url}\nLicense: {src.license or 'none found, so you may not have permission to use this'}\n")
         threading.Thread(target=self.sweep, daemon=True).start()
+        if len(found) > 1:
+            return self._choose(src, tar, tools, skipped, len(found) - len(tools))
+        p, = tools
+        tar = repos.part(tar, self._folder(src, p))
+        project = self._project(p)
+        about = f"{p.name}: {KINDS[p.kind]}\n{p.summary or 'The repo has no description.'}\n\n{self._origin(p.source)}"
         if p.kind == "skill":  # nothing to try: its instructions and files are what there is to check
             return self._offer(p, project, tar, about, "")
         steps = "\n".join("  " + s for s in p.setup) or "  nothing"
@@ -106,12 +109,118 @@ class Installer:
                  + (f"Setup needs the internet. {NET}\n" if p.setup else "It gets no internet.\n"))
         return self.jobs.propose("trial", f"Try {p.name}", trial, lambda _j: self._try(p, project, tar, about))
 
+    @staticmethod
+    def _project(p) -> str:
+        return f"{p.name[:40].strip('-')}-{p.source.sha[:7]}-{secrets.token_hex(2)}"
+
+    @staticmethod
+    def _folder(src, p) -> str:
+        return p.source.path[len(src.path):].strip("/")
+
+    @staticmethod
+    def _origin(src) -> str:
+        return f"From: {src.url}\nLicense: {src.license or 'none found, so you may not have permission to use this'}\n"
+
+    # ---- several at once -----------------------------------------------------------------------------
+    def _choose(self, src, tar, tools, skipped, have) -> Job:
+        """One card for a repo with several tools. Skills are installed from it. Anything with code to start is tried first,
+        and what worked comes back on one more card."""
+        runs = [p for p in tools if p.kind != "skill"]
+        text = f"{src.about or 'The repo has no description.'}\n\n{self._origin(src)}"
+        if have:
+            text += f"\nAlready installed: {have}\n"
+        if skipped:
+            text += "\nCan't be used:\n" + "\n".join("- " + s for s in skipped) + "\n"
+        if len(runs) < len(tools):
+            text += "\nOdysseus will follow the instructions of every skill you install. Open one to read them.\n"
+        if runs:
+            text += ("\nConnectors and command-line tools are tried first, sealed off: they can't see your files or keys. Their setup "
+                     f"needs the internet. {NET} You then approve the ones that worked on one more card.\n")
+
+        def choice(p):
+            if p.kind == "skill":
+                what = "\n\nFiles it brings, which stay in the sealed workspace:\n" + "\n".join("- " + f for f in p.files) if p.files else ""
+                return {"name": p.name, "about": f"skill. {p.summary}", "text": f"{p.source.url}{what}\n\n{p.skill_md}"}
+            return {"name": p.name, "about": f"{'connector' if p.kind == 'mcp' else 'command-line tool'}. {p.summary}",
+                    "text": p.source.url + "\n\nSetup it will run:\n" + ("\n".join("  " + s for s in p.setup) or "  nothing")}
+
+        def go(job):
+            ready = []
+
+            def one(p):
+                mine, project = repos.part(tar, self._folder(src, p)), self._project(p)
+                if p.kind == "skill":
+                    self._install(p, project, mine, None)
+                else:
+                    ready.append((p, project, mine, *self._trial(p, project, mine)))
+            wanted = [tools[i] for i in (range(len(tools)) if job.picked is None else job.picked)]
+            result = self._each(job, wanted, one, "installed")
+            if ready:
+                result["next"] = self._offer_all(src, ready).id
+                result["message"] += "\nCheck the next card to install what was tried."
+            return result
+        return self.jobs.propose("install_many", f"Install tools from {src.owner}/{src.repo}", text, go, choices=[choice(p) for p in tools])
+
+    def _offer_all(self, src, ready) -> Job:
+        def go(job):
+            wanted = ready if job.picked is None else [ready[i] for i in job.picked]
+            for t in ready:
+                if t not in wanted:
+                    self._undo(t[1])
+
+            def one(t):
+                p, project, tar, tools, _out = t
+                self._install(p, project, tar, repos.draft_skill(p, project), tools)
+            try:
+                result = self._each(job, wanted, one, "installed", name=lambda t: t[0].name)
+            finally:
+                for t in wanted:  # any it never got to
+                    if t[1] in self._live:
+                        self._undo(t[1])
+            if any(r["project"] == t[1] and r["kind"] == "mcp" for r in self.installed() for t in wanted):
+                self.declare()  # once, because Odysseus restarts for it
+            return result
+        text = (f"These started and answered.\n\n{self._origin(src)}\nThey get no internet, so tools that go online won't work. Odysseus "
+                "restarts once to add connectors.\n\nOnce installed, Odysseus can use the tools a connector calls read-only in any chat "
+                "without asking you. The others work only when your message names them.\n")
+        return self.jobs.propose(
+            "install_many", f"Install what worked from {src.owner}/{src.repo}", text, go,
+            cancel=lambda: [self._undo(t[1]) for t in ready],
+            choices=[{"name": p.name, "about": "connector" if p.kind == "mcp" else "command-line tool",
+                      "text": out[-4000:] + (f"\n\nInstructions Odysseus will follow:\n\n{repos.draft_skill(p, project)}" if p.kind == "wrap" else "")}
+                     for p, project, _tar, _tools, out in ready])
+
+    def _each(self, job, items, one, verb, name=lambda p: p.name) -> dict:
+        """Does them one by one. One that fails doesn't stop the others, unless Odysseus itself has gone."""
+        self.ody.call("GET", "/api/skills")  # stopped or signed out: says so before anything is changed
+        done, failed = [], []
+        for n, item in enumerate(items):
+            job.result = {"message": f"{n + 1} of {len(items)}: {name(item)}…"}
+            try:
+                one(item)
+                done.append(name(item))
+            except Exception as e:  # noqa: BLE001 - listed on the card
+                failed.append(f"- {name(item)}: {str(e)[:600]}")
+                try:
+                    self.ody.call("GET", "/api/skills")
+                except Exception as gone:  # noqa: BLE001
+                    failed += [f"- {name(i)}: not started. {gone}" for i in items[n + 1:]]
+                    break
+        if not done:
+            raise RuntimeError("Nothing was " + verb + ".\n" + "\n".join(failed))
+        return {"message": f"Finished {len(done)} of {len(items)}: {', '.join(done)}." + ("\nDidn't work:\n" + "\n".join(failed) if failed else "")}
+
     def _need(self, r: RunResult, what: str) -> RunResult:
         if r.code:
             raise RuntimeError(f"{what} {'took too long' if r.timed_out else 'failed'}.\n\n{r.out[-3000:]}")
         return r
 
     def _try(self, p, project, tar, about) -> dict:
+        tools, out = self._trial(p, project, tar)
+        job = self._offer(p, project, tar, about, out, tools)
+        return {"message": "It ran. Check the result, then approve or decline installing it.", "next": job.id}
+
+    def _trial(self, p, project, tar) -> tuple[list, str]:
         self._begin(project)
         try:
             self._unpack(project, tar)
@@ -125,11 +234,10 @@ class Installer:
                 if r.code in (126, 127):
                     self._need(r, "Starting it")
                 out = r.out + (f"\n(it ended with code {r.code})" if r.code else "")
-            job = self._offer(p, project, tar, about, out, tools)
+            return tools, out
         except Exception:
             self._undo(project)
             raise
-        return {"message": "It ran. Check the result, then approve or decline installing it.", "next": job.id}
 
     def _begin(self, project):
         self._live.add(project)
@@ -167,11 +275,17 @@ class Installer:
         if out:
             text += f"\nWhat it printed when tried:\n\n{out[-4000:]}\n"
         return self.jobs.propose(
-            "install", f"Install {p.name}", text, lambda j: self._install(p, project, tar, j.edit, tools),
+            "install", f"Install {p.name}", text, lambda j: self._install_one(p, project, tar, j.edit, tools),
             edit=repos.draft_skill(p, project) if p.kind == "wrap" else None,
             cancel=(lambda: self._undo(project)) if p.kind != "skill" else None)
 
-    def _install(self, p, project, tar, edited, tools=()) -> dict:
+    def _install_one(self, p, project, tar, edited, tools) -> dict:
+        self._install(p, project, tar, edited, tools)
+        if p.kind == "mcp":
+            self.declare()
+        return {"message": f"{p.name} is installed. Ask for it in a new Odysseus chat."}
+
+    def _install(self, p, project, tar, edited, tools=()):
         has_folder = p.kind != "skill" or bool(p.files)
         if p.kind == "skill":
             self._begin(project)
@@ -206,10 +320,7 @@ class Installer:
             self._undo(project)
             raise
         for r in old:  # the older version goes only after this one works
-            self.remove(r["project"])
-        if p.kind == "mcp":
-            self.declare()
-        return {"message": f"{p.name} is installed. Ask for it in a new Odysseus chat."}
+            self._remove(r)
 
     @staticmethod
     def _same_place(url: str, src: repos.Source) -> bool:
@@ -221,14 +332,17 @@ class Installer:
         path = f"/api/mcp/servers/{ody_id}" if kind == "mcp" else f"/api/skills/{ody_id}"
         self.ody.call("DELETE", path, missing_ok=True)
 
+    def _remove(self, r: dict):
+        self._ody_delete(r["kind"], r["ody_id"])
+        if r["folder"]:
+            self.workspace.delete(r["project"])
+        self._change(drop=r["project"])
+
     def remove(self, project: str) -> dict:
         r = next((r for r in self.installed() if r["project"] == project), None)
         if not r:
             raise RuntimeError("That's already removed.")
-        self._ody_delete(r["kind"], r["ody_id"])
-        if r["folder"]:
-            self.workspace.delete(project)
-        self._change(drop=project)
+        self._remove(r)
         if r["kind"] == "mcp":
             self.declare()
         return {"message": f"{r['name']} is removed."}

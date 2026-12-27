@@ -458,11 +458,20 @@ class Api:
         s = self._app.studio
         return self._studio(lambda: s.memory.copy_from_odysseus(s.ody, s.jobs), "Check the card below.")
 
-    def studio_decide(self, job_id: str, approve: bool, text: str = None):
+    def studio_choice(self, job_id: str, n: int):
+        self._guard()
+        job = self._app.studio.jobs.get(job_id)
+        if not job or type(n) is not int or not 0 <= n < len(job.choices):
+            return {"ok": False, "error": "That card has gone."}
+        return {"ok": True, "data": job.choices[n]["text"]}
+
+    def studio_decide(self, job_id: str, approve: bool, text: str = None, picked: list = None):
         self._guard()
         jobs = self._app.studio.jobs
         if approve is True and isinstance(text, str):
             jobs.edit(job_id, text[:50_000])
+        if approve is True and picked is not None and not jobs.pick(job_id, picked):
+            return {"ok": False, "error": "Nothing was installed. Choose at least one, then try again."}
         if not jobs.decide(job_id, approve is True):
             return {"ok": False, "error": "That card was already handled or has expired."}
         return {"ok": True, "message": "Approved" if approve is True else "Declined"}

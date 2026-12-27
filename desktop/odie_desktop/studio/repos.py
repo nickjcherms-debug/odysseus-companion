@@ -12,13 +12,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 API = "https://api.github.com"
 CODELOAD = "https://codeload.github.com"
 MAX_DOWNLOAD = 200 << 20
 MAX_UNPACKED = 500 << 20
 MAX_FILES = 50_000
+MAX_TOOLS = 100  # on one card
 
 
 class RepoError(Exception):
@@ -191,14 +192,68 @@ def _python(text: str) -> tuple[list, list, bool]:
             [f".venv/bin/{script}"] if re.fullmatch(r"[A-Za-z0-9._-]+", script) else [], bool({"mcp", "fastmcp"} & set(deps)))
 
 
-def inspect(src: Source, tar: bytes) -> Proposal:
+def find(src: Source, tar: bytes) -> tuple[list[Proposal], list[str]]:
+    """Everything in the repo Studio can install, and why the rest can't be. A repo that is one tool gives just that one."""
     files, texts = [], {}
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
         for m in t:
             if m.isfile():
                 files.append(m.name)
-                if m.size <= 400_000 and (m.name.count("/") == 0 or m.name.endswith("SKILL.md")):
+                if m.size <= 400_000 and re.match(r"(SKILL\.md|package\.json|pyproject\.toml|readme.*|\.env.*)$", posixpath.basename(m.name), re.I):
                     texts[m.name] = t.extractfile(m).read().decode("utf-8", "replace")
+
+    def look(folder: str) -> Proposal:
+        cut = len(folder) + 1 if folder else 0
+        inside = {k[cut:]: v for k, v in texts.items() if k.startswith(folder + "/" if folder else "")}
+        path = "/".join(x for x in (src.path, folder) if x)
+        return inspect(replace(src, path=path, about="" if folder else src.about),
+                       [f[cut:] for f in files if f.startswith(folder + "/" if folder else "")],
+                       {k: v for k, v in inside.items() if "/" not in k})
+
+    def folders(*names: str) -> list[str]:
+        return sorted({posixpath.dirname(f) for f in texts if "/" in f and posixpath.basename(f) in names and "node_modules" not in f.split("/")})
+
+    root = look("")
+    if root.kind == "skill":
+        return [root], []
+    tools, skipped = [root] if root.kind != "none" else [], []
+    skills = folders("SKILL.md")
+    # A repo that runs by itself often has examples and test packages inside, so those count only when it doesn't.
+    packages = [d for d in folders("package.json", "pyproject.toml") if d not in skills] if root.kind == "none" and not root.command else []
+    for d in skills + packages:
+        if len(tools) >= MAX_TOOLS:
+            skipped.append(f"Only the first {MAX_TOOLS} are listed. Paste the link of a folder inside the repo to see others.")
+            break
+        p = look(d)
+        if p.kind in ("skill", "mcp"):
+            tools.append(p)
+        elif p.command and p.reason:  # a connector that can't be used, not just any package
+            skipped.append(f"{p.name}: {p.reason}")
+    if root.command and root.reason:
+        skipped.insert(0, f"{root.name}: {root.reason}")
+    if not tools:
+        raise RepoError("\n".join(skipped) or root.reason)
+    return tools, skipped
+
+
+def part(tar: bytes, folder: str) -> bytes:
+    """One folder of a cleaned tar, as a tar of its own."""
+    if not folder:
+        return tar
+    out = io.BytesIO()
+    with tarfile.open(fileobj=io.BytesIO(tar)) as t, tarfile.open(fileobj=out, mode="w") as mine:
+        for m in t:
+            if not m.name.startswith(folder + "/"):
+                continue
+            m.name = m.name[len(folder) + 1:]
+            if m.issym() and posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname)).split("/")[0] == "..":
+                raise RepoError("It links to files outside its own folder.")
+            mine.addfile(m, t.extractfile(m) if m.isfile() else None)
+    return out.getvalue()
+
+
+def inspect(src: Source, files: list[str], texts: dict[str, str]) -> Proposal:
+    """What one folder is. `texts` holds only the files directly in it."""
     name = _title(posixpath.basename(src.path) or src.repo)
     readme = next((v for k, v in texts.items() if k.lower() in ("readme.md", "readme", "readme.txt", "readme.rst")), "")
     p = Proposal(src, "none", name, _one_line(src.about))
@@ -209,10 +264,6 @@ def inspect(src: Source, tar: bytes) -> Proposal:
         p.summary = _one_line(about[1].strip("\"'")) if about else p.summary
         p.files = sorted(f for f in files if f != "SKILL.md" and not re.match(r"(license|readme)[^/]*$", f, re.I))
         return p
-    found = sorted(posixpath.dirname(f) for f in texts if f.endswith("/SKILL.md"))
-    if found:
-        links = "\n".join(src.url + "/" + d for d in found[:20])
-        raise RepoError(f"This repo holds {len(found)} skills. Paste the link of the one you want:\n{links}")
 
     setup, command, is_mcp = [], [], False
     for file, read in (("pyproject.toml", _python), ("package.json", _node)):
@@ -225,6 +276,7 @@ def inspect(src: Source, tar: bytes) -> Proposal:
         hints = readme + "".join(v for k, v in texts.items() if k.startswith(".env"))
         key = re.search(r"\b[A-Z][A-Z0-9_]*_(?:KEY|TOKEN|SECRET|PASSWORD)\b", hints)
         if key:
+            p.command = command
             p.reason = f"This connector needs its own key ({key[0]}). Studio can't hold keys for connectors yet."
             return p
     p.kind, p.setup, p.command = "mcp" if is_mcp else "wrap", setup, command

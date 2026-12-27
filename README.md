@@ -54,13 +54,14 @@ The desktop app's **Studio** page turns public GitHub repos into skills and conn
 1. If Windows' Linux support isn't installed yet: open Terminal as administrator, run `wsl --install --no-distribution` and restart.
 2. On the Studio page press **Set up**. It downloads Ubuntu (about 370 MB), checks it, adds a separate workspace called
    `OdieStudio` and connects itself to Odysseus. Sign in to Odysseus as the admin first.
-3. Paste a repo link and press **Read this repo**. You approve twice: once to try it, once to install it. The cards also
-   appear under **Needs you** on your phone.
+3. Paste one or more repo links and press **Read**. If a repo holds several tools, its card lists them all: tick some and press
+   **Install selected**, or press **Install all**. Skills are installed right away. Connectors and command-line tools need a
+   second approval, after they've been tried. The cards also appear under **Needs you** on your phone, where approving means all.
 
 **What keeps you safe**
 - Repo code runs only in the workspace, sealed again for every run. It can't see Windows files, other projects, or any key.
   If the seal can't be set up, nothing runs. All projects together can use at most 40 GB.
-- A skill's instructions go to Odysseus only after you've seen all of them. Any other files it brings stay in the workspace.
+- A skill's instructions go to Odysseus only after you approve them. In a list of several, open **Read it first** to see them. Any other files it brings stay in the workspace.
 - No internet unless you allow it for one run. Allowing it also lets the code reach other devices on your home network.
 - Odysseus offers Studio's reading tools to the model by itself. The ones that do something (run, add a repo, remember, ask paid
   AI) are offered only when your message names them, such as `mcp__1a2b3c4d__studio_run`. That's Odysseus's own rule for connectors.

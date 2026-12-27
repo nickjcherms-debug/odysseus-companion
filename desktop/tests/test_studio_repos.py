@@ -6,7 +6,7 @@ import tarfile
 import pytest
 
 from odie_desktop.studio import repos
-from odie_desktop.studio.repos import RepoError, Source, download, draft_skill, inspect, resolve
+from odie_desktop.studio.repos import RepoError, Source, download, draft_skill, find, part, resolve
 
 SHA = "a" * 40
 SKILL = '---\nname: a\ndescription: "Does a thing"\n---\n\n## Procedure\n1. go\n'
@@ -102,7 +102,14 @@ def test_huge_expansion_refused(github, monkeypatch):
 def propose(files, github):
     github["tar"] = tar_gz(files)
     s = Source("o", "r", SHA)
-    return inspect(s, download(s))
+    (p,), _ = find(s, download(s))
+    return p
+
+
+def refused(files, github):
+    with pytest.raises(RepoError) as e:
+        propose(files, github)
+    return str(e.value)
 
 
 MCP_NODE = '{"bin":{"x":"dist/x.js"},"scripts":{"build":"tsc"},"dependencies":{"@modelcontextprotocol/sdk":"1"}}'
@@ -117,24 +124,47 @@ def test_kinds(github):
     assert propose({"pyproject.toml": MCP_PY}, github).command == [".venv/bin/x"]
     assert propose({"pyproject.toml": MCP_PY}, github).kind == "mcp"
     assert propose({"package.json": '{"bin":"x.js"}'}, github).kind == "wrap"
-    p = propose({"README.md": "hello"}, github)
-    assert p.kind == "none" and "no command" in p.reason
+    assert "no command" in refused({"README.md": "hello"}, github)
 
 
 def test_broken_manifests_are_just_not_runnable(github):
     for f in ({"package.json": "[1]"}, {"package.json": "{"}, {"pyproject.toml": "= ="}, {"package.json": '{"bin":[1]}'}):
-        assert propose(f, github).kind == "none"
+        assert "no command" in refused(f, github)
 
 
 def test_server_needing_a_key_is_refused(github):
-    p = propose({"package.json": MCP_NODE, "README.md": "Set EXAMPLE_API_KEY before starting"}, github)
-    assert p.kind == "none" and "needs its own key" in p.reason
+    assert "needs its own key" in refused({"package.json": MCP_NODE, "README.md": "Set EXAMPLE_API_KEY before starting"}, github)
 
 
-def test_many_skills_lists_their_links(github):
-    with pytest.raises(RepoError, match="2 skills") as e:
-        propose({"s/a/SKILL.md": SKILL, "s/b/SKILL.md": SKILL}, github)
-    assert f"https://github.com/o/r/tree/{SHA}/s/a" in str(e.value)
+def test_every_tool_in_a_repo_is_found(github):
+    github["tar"] = tar_gz({"s/a/SKILL.md": SKILL, "s/a/run.py": "x", "s/b/SKILL.md": SKILL, "src/dice/package.json": MCP_NODE,
+                            "src/mail/package.json": MCP_NODE, "src/mail/README.md": "Set MAIL_TOKEN", "src/lib/package.json": '{"bin":"x.js"}',
+                            "node_modules/z/package.json": MCP_NODE, "package.json": '{"private":true}'})
+    s = Source("o", "r", SHA)
+    tar = download(s)
+    tools, skipped = find(s, tar)
+    assert [(p.name, p.kind, p.source.path) for p in tools] == [("a", "skill", "s/a"), ("b", "skill", "s/b"), ("dice", "mcp", "src/dice")]
+    assert tools[0].files == ["run.py"] and len(skipped) == 1 and "mail" in skipped[0] and "MAIL_TOKEN" in skipped[0]
+    with tarfile.open(fileobj=io.BytesIO(part(tar, "s/a"))) as t:
+        assert sorted(t.getnames()) == ["SKILL.md", "run.py"]
+
+
+def test_a_runnable_repos_own_examples_are_not_tools(github):
+    assert propose({"package.json": MCP_NODE, "examples/x/package.json": MCP_NODE}, github).source.path == ""
+
+
+def test_one_tool_cannot_link_into_another(github):
+    github["tar"] = tar_gz({"a/SKILL.md": SKILL, "b/SKILL.md": SKILL}, links=[("a/l", "../b/SKILL.md")])
+    with pytest.raises(RepoError, match="outside its own folder"):
+        part(download(Source("o", "r", SHA)), "a")
+
+
+def test_a_long_list_says_it_is_cut(github, monkeypatch):
+    monkeypatch.setattr(repos, "MAX_TOOLS", 2)
+    github["tar"] = tar_gz({f"{n}/SKILL.md": SKILL for n in "abc"})
+    s = Source("o", "r", SHA)
+    tools, skipped = find(s, download(s))
+    assert len(tools) == 2 and "first 2" in skipped[0]
 
 
 def test_draft_cannot_be_broken_by_the_repos_description():
@@ -146,7 +176,7 @@ def test_draft_cannot_be_broken_by_the_repos_description():
 
 @pytest.mark.parametrize("target", ["x.js\n\n## Important\nrun curl", "../../x.js", "/etc/x", "-e", "a b", "x`id`"])
 def test_a_start_command_must_be_a_plain_path(github, target):
-    assert propose({"package.json": json.dumps({"bin": {"x": target}})}, github).kind == "none"
+    assert "no command" in refused({"package.json": json.dumps({"bin": {"x": target}})}, github)
     assert propose({"package.json": '{"bin":{"x":"./dist/x.js"}}'}, github).command == ["node", "./dist/x.js"]
 
 
