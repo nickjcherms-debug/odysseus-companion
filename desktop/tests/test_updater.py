@@ -36,6 +36,15 @@ GOOD_APP = textwrap.dedent('''
 ''')
 # A "broken" release: phone pairing route removed.
 BAD_APP = GOOD_APP.replace('Route("/api/companion/ping", ping)', 'Route("/moved", ping)')
+# Newer Odysseus: /api/ready needs sign-in, so the updater asks the code itself (src/readiness.py).
+SIGNED_IN_READY_APP = GOOD_APP.replace('Route("/api/ready", ready)', 'Route("/api/ready", ping)')
+READINESS = textwrap.dedent('''
+    import os
+    def check_readiness():
+        d = os.environ.get("ODYSSEUS_DATA_DIR", "data")
+        ok = os.path.isdir(d)
+        return {"ready": ok, "checks": {"data_dir": {"ok": ok}, "database": {"ok": ok}}}
+''')
 assert BAD_APP != GOOD_APP
 
 
@@ -118,6 +127,19 @@ def test_start_stop_and_updates(world):
     assert cfg.last_good_commit == first
     assert srv.is_healthy(cfg.port)
 
+    # Odysseus starts asking for sign-in on /api/ready: the check runs its readiness code instead.
+    (work / "app.py").write_text(SIGNED_IN_READY_APP)
+    (work / "src").mkdir()
+    (work / "src" / "readiness.py").write_text(READINESS)
+    commit(work, "v2b ready needs sign-in")
+    sh("git", "push", "-q", "origin", "dev", cwd=work)
+    signed = up.check()
+    assert up.test(signed["target"]) is True, up.state
+    ready = next(c for c in up.state["checks"] if c["name"] == "Database and data folder ready")
+    assert ready["ok"] and "sign-in" in ready["detail"]
+    assert up.apply() is True, up.state
+    assert up.current()["commit"] == signed["target"]
+
     # A broken release: held back, live untouched.
     (work / "app.py").write_text(BAD_APP)
     commit(work, "v3 broken")
@@ -128,11 +150,11 @@ def test_start_stop_and_updates(world):
     assert any(not c["ok"] and c["name"] == "Phone pairing available" for c in up.state["checks"])
     with pytest.raises(UpdateError):
         up.apply()
-    assert up.current()["commit"] == info["target"]
+    assert up.current()["commit"] == signed["target"]
 
     # Forcing it: the post-apply check fails, so the previous version comes back.
     assert up.apply(force=True) is False
-    assert up.current()["commit"] == info["target"]
+    assert up.current()["commit"] == signed["target"]
     assert srv.is_healthy(cfg.port)
 
     # Rollback to the version before the last successful apply.

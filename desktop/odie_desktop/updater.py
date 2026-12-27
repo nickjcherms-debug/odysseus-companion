@@ -87,8 +87,33 @@ def live_data_dir(root: Path) -> Path:
     return root / "data"
 
 
-def health_checks(port: int) -> list[dict]:
-    """Checks that do not need a password. Each: {name, ok, detail}."""
+# Newer Odysseus asks for sign-in on /api/ready, so the same check is run from its own code.
+READY_CHECK = """
+import json, sys
+sys.path.insert(0, ".")
+from src.readiness import check_readiness
+r = check_readiness()
+bad = [k for k, v in (r.get("checks") or {}).items() if isinstance(v, dict) and not v.get("ok")]
+print("READY" + json.dumps({"ready": bool(r.get("ready")), "bad": bad}))
+"""
+
+
+def readiness_from_code(py: Path, root: Path, env: dict) -> tuple[bool, str]:
+    try:
+        r = subprocess.run([str(py), "-c", READY_CHECK], cwd=root, env={**os.environ, **env}, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=srv.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"couldn't run its readiness check ({e})"
+    line = next((x for x in r.stdout.splitlines() if x.startswith("READY")), None)
+    if not line:
+        return False, "its readiness check didn't run"
+    got = json.loads(line[5:])
+    return got["ready"], "checked in its code (the server asks for sign-in)" + (f": {', '.join(got['bad'])} not ready" if got["bad"] else "")
+
+
+def health_checks(port: int, local: Optional[tuple] = None) -> list[dict]:
+    """Checks that do not need a password. Each: {name, ok, detail}.
+    local = (python, install folder, env): where to run the readiness check when the server wants sign-in for it."""
     base = f"http://127.0.0.1:{port}"
     results = []
 
@@ -97,8 +122,10 @@ def health_checks(port: int) -> list[dict]:
                     and body.get("status") == "healthy", "detail": f"HTTP {status}"})
 
     status, _ = srv.http_json(base + "/api/ready", timeout=10)
-    results.append({"name": "Database and data folder ready", "ok": status == 200,
-                    "detail": f"HTTP {status}"})
+    ok, detail = status == 200, f"HTTP {status}"
+    if status == 401 and local:
+        ok, detail = readiness_from_code(*local)
+    results.append({"name": "Database and data folder ready", "ok": ok, "detail": detail})
 
     status, _ = srv.http_json(base + "/", timeout=10)
     results.append({"name": "Login page loads", "ok": status == 200, "detail": f"HTTP {status}"})
@@ -280,7 +307,7 @@ class Updater:
 
                 # 5. Health checks.
                 self._step(idx, "running"); on_change and on_change()
-                checks = health_checks(self.cfg.test_port)
+                checks = health_checks(self.cfg.test_port, (py, stage, env))
                 if self.check_studio_routes:
                     checks.append(studio_route_check(py, stage, env))
                 self._set(checks=checks)
@@ -348,7 +375,8 @@ class Updater:
                     self._restore(previous, log)
                     self._set(busy=False, message=f"Couldn't apply ({e}). Restored the previous version.")
                     return False
-                ok = self.live.start() and all(c["ok"] for c in health_checks(self.cfg.port))
+                # The live install reads its own .env, so no extra settings here.
+                ok = self.live.start() and all(c["ok"] for c in health_checks(self.cfg.port, (srv.venv_python(r), r, {})))
                 if not ok:
                     self._restore(previous, log)
                     self._set(busy=False, message="The updated server failed its checks, "
