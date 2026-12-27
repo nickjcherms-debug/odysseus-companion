@@ -235,7 +235,6 @@ static void any_touch_cb(lv_event_t *e)
 static void ui_init(void)
 {
     display_start();
-    bsp_display_brightness_set(80);
     display_lock(0);
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
@@ -268,6 +267,8 @@ static void ui_init(void)
     looks_init();
     table_ui(tileview, touch_cb, &last_activity_us);
     widgets_init(tileview, home_tile, cfg_url, cfg_token, touch_cb, &last_activity_us);
+    lv_refr_now(NULL);
+    bsp_display_brightness_set(bright_max);
     display_unlock();
 }
 
@@ -350,21 +351,22 @@ static void wifi_fill(wifi_config_t *wc, const char *ssid, const char *pass)
     wc->sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
 }
 
-static void wifi_init(void)
+static esp_err_t wifi_init(void)
 {
     wifi_events = xEventGroupCreate();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
+    esp_err_t err = esp_wifi_init(&cfg);
+    if (err != ESP_OK) return err;  // said on the screen: aborting here restarted the device over and over
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_cb, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_cb, NULL);
     wifi_config_t wc;
     wifi_fill(&wc, cfg_ssid, cfg_pass);
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
-    ESP_ERROR_CHECK(esp_wifi_start());
+    return esp_wifi_start();
 }
 
 // For the Wi-Fi page on the screen (wifi_pick.c).
@@ -871,7 +873,7 @@ static esp_pm_lock_handle_t full_speed;
 
 static void screen_task(void *arg)
 {
-    int level = 100;
+    int level = bright_max;  // as ui_init left it
     bool slowed = false;
     for (;;) {
         int64_t idle = esp_timer_get_time() - last_activity_us;
@@ -907,6 +909,18 @@ static esp_err_t collect_cb(esp_http_client_event_t *e)
         buf[have + n] = 0;
     }
     return ESP_OK;
+}
+
+// Starts in a row that didn't last a minute. After 3, app_main stops and shows why instead of restarting forever.
+// Kept in flash, not RAM, so losing power counts too.
+static int32_t starts;
+
+static void starts_save(int32_t n)
+{
+    nvs_handle_t h;
+    if (n == starts || nvs_open("odie", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_i32(h, "starts", n) == ESP_OK && nvs_commit(h) == ESP_OK) starts = n;
+    nvs_close(h);
 }
 
 static TaskHandle_t device_h;
@@ -965,6 +979,7 @@ static void device_task(void *arg)
             esp_http_client_cleanup(h);
         }
         checkins++;
+        if (esp_timer_get_time() > 30LL * 1000000) starts_save(0);  // it has settled
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(60 * 1000));  // or sooner, when carry mode has Wi-Fi up for this
     }
 }
@@ -1164,6 +1179,7 @@ static void talk_task(void *arg)
     if (setup_running()) esp_restart();  // the old network came back: restart to switch Bluetooth off again
     if (just_updated) esp_ota_mark_app_valid_cancel_rollback();
     xTaskCreatePinnedToCore(update_task, "update", 8192, NULL, 3, NULL, 0);
+    widgets_start();
     if (!cfg_token[0]) link_device();
     else if (just_updated) {
         static char msg[80];
@@ -1266,6 +1282,36 @@ static void talk_task(void *arg)
     }
 }
 
+static void retry_cb(lv_event_t *e) { xSemaphoreGive(press_sem); }
+
+// Only the screen and the USB commands: whatever keeps failing isn't started, so the reason stays readable.
+static void stopped(esp_reset_reason_t why)
+{
+    char msg[260], where[80] = "";
+    crash_last(where, sizeof where);
+    snprintf(msg, sizeof msg, "I keep restarting, so I stopped here.\n\nCode %d%s\n%s\n\nHold the screen to try again.", why,
+             why == ESP_RST_BROWNOUT || why == ESP_RST_POWERON ? ": lost power. Try another cable or charger." : "", where);
+    ESP_LOGE(TAG, "%s", msg);
+    display_start();
+    display_lock(0);
+    lv_obj_t *scr = lv_screen_active(), *l = lv_label_create(scr);
+    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    lv_obj_set_width(l, 350);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xF4EEF6), 0);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+    lv_label_set_text(l, msg);
+    lv_obj_center(l);
+    lv_obj_add_event_cb(scr, retry_cb, LV_EVENT_LONG_PRESSED, NULL);
+    lv_refr_now(NULL);
+    bsp_display_brightness_set(bright_max);
+    display_unlock();
+    xTaskCreate(usb_task, "usb", 4096, NULL, 3, NULL);
+    xSemaphoreTake(press_sem, portMAX_DELAY);
+    starts_save(0);
+    esp_restart();
+}
+
 void app_main(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -1285,12 +1331,17 @@ void app_main(void)
     int32_t bright = 100;
     if (nvs_open("odie", NVS_READONLY, &nh) == ESP_OK) {
         nvs_get_i32(nh, "bright", &bright);
+        nvs_get_i32(nh, "starts", &starts);
         nvs_close(nh);
     }
     bright_max = bright >= 5 && bright <= 100 ? bright : 100;
     press_sem = xSemaphoreCreateBinary();
-    ui_init();
     esp_reset_reason_t why = esp_reset_reason();
+    if (why != ESP_RST_SW) {  // its own restarts (new Wi-Fi, an update) aren't failures
+        if (starts >= 3) stopped(why);
+        starts_save(starts + 1);
+    }
+    ui_init();
     if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT || why == ESP_RST_BROWNOUT) {
         char msg[160], where[80] = "";
         if (why == ESP_RST_PANIC && crash_last(where, sizeof where)) ESP_LOGE(TAG, "crashed in %s", where);
@@ -1308,8 +1359,15 @@ void app_main(void)
     else full_speed = NULL;
     watch_on_gesture(gesture_cb);
     xTaskCreate(screen_task, "screen", 3072, NULL, 2, NULL);
-    wifi_init();  // also without a network yet: Bluetooth set-up needs it to scan and join
-    xTaskCreatePinnedToCore(talk_task, "talk", 12288, NULL, 5, NULL, 1);
+    err = wifi_init();  // also without a network yet: Bluetooth set-up needs it to scan and join
+    if (err == ESP_OK && xTaskCreatePinnedToCore(talk_task, "talk", 12288, NULL, 5, NULL, 1) != pdPASS) err = ESP_ERR_NO_MEM;
+    if (err != ESP_OK) {
+        char msg[80];
+        snprintf(msg, sizeof msg, "I couldn't finish starting up.\n%s, %u bytes free", esp_err_to_name(err), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        ESP_LOGE(TAG, "%s", msg);
+        show(F_CONFUSED, msg);
+        return;
+    }
     xTaskCreate(device_task, "device", 6144, NULL, 2, &device_h);
     ESP_LOGI(TAG, "Morpheus ready");
 }

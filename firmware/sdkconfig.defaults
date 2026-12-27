@@ -39,4 +39,13 @@ CONFIG_PM_ENABLE=y
 # Bluetooth buffers in external RAM where they can be.
 CONFIG_LV_CACHE_DEF_SIZE=3145728
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# With external RAM on, Wi-Fi's own defaults grow to 16 + 16 fixed buffers, and those are internal. This device sends
+# speech and small pages, so far fewer will do; the two IRAM options cost the same internal RAM again.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_RX_BA_WIN=6
+# CONFIG_ESP_WIFI_IRAM_OPT is not set
+# CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y

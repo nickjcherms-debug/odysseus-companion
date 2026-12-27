@@ -101,6 +101,8 @@ Worker and waits there for changes from the phone and the players' links.
   It can't install updates while it rests: they go in at midnight when it's charging or in use. If it ever crashes
   asleep, it stops using carry mode until it's switched off and on, and goes back to switching off after 30 minutes
   (but not while a timer or alarm is set).
+- **If it keeps restarting**: after 3 starts in a row that didn't last a minute, it stops and shows why: a code, and where
+  it crashed. Hold the screen to try again. A photo of that screen is enough to find the line of code.
 - **Battery saver**: on battery with the screen off, the chip runs at 160 MHz instead of 240.
 
 ## Things to tune on the real board
