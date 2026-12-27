@@ -196,7 +196,7 @@ export class Account {
         if (member) return json({ error: "Only the person who set up this Morpheus can do that" }, 403);
         const b = await request.json().catch(() => ({}));
         const cmd = {};
-        if (["morpheus", "digital", "analog"].includes(b.face)) cmd.face = b.face;
+        if (["morpheus", "digital", "analog", "robot"].includes(b.face)) cmd.face = b.face;
         if (["charging", "always", "never"].includes(b.aod)) cmd.aod = b.aod;
         if (!Object.keys(cmd).length) return json({ error: "Choose a face or an always-on setting" }, 400);
         await this.deviceDo(cmd);
@@ -212,7 +212,7 @@ export class Account {
         const day = /^\d{4}-\d{2}-\d{2}$/.test(b.steps_day) ? b.steps_day : null;
         await this.store.put("device:status", { battery: Number.isInteger(b.battery) && b.battery >= 0 && b.battery <= 100 ? b.battery : null,
           charging: b.charging === true, on_battery: b.on_battery === true, brightness: clampInt(b.brightness, 5, 100, 100),
-          steps, steps_day: day, face: ["morpheus", "digital", "analog"].includes(b.face) ? b.face : null, aod: ["charging", "always", "never"].includes(b.aod) ? b.aod : null,
+          steps, steps_day: day, face: ["morpheus", "digital", "analog", "robot"].includes(b.face) ? b.face : null, aod: ["charging", "always", "never"].includes(b.aod) ? b.aod : null,
           timers: clampInt(b.timers, 0, 9, 0), alarms: clampInt(b.alarms, 0, 9, 0), at: Date.now() });
         if (steps !== null && day) {  // a week of daily totals
           const week = { ...((await this.store.get("steps:days")) || {}), [day]: steps };
