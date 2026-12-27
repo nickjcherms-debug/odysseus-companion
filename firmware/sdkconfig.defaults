@@ -55,3 +55,5 @@ CONFIG_ESP_WIFI_RX_BA_WIN=6
 # CONFIG_ESP_WIFI_IRAM_OPT is not set
 # CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+# Phone hotspots on some carriers drop full-size packets, so uploads stall (from facebookincubator/muse-gadget-sdk, Apache-2.0)
+CONFIG_LWIP_TCP_MSS=1200
