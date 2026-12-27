@@ -863,7 +863,7 @@ static void screen_task(void *arg)
     for (;;) {
         int64_t idle = esp_timer_get_time() - last_activity_us;
         int dim = bright_max / 5 < 5 ? 5 : bright_max / 5;
-        int want = (holding || idle < 30LL * 1000000) ? bright_max : idle < 120LL * 1000000 ? dim : 0;
+        int want = (holding || watch_ringing() || idle < 30LL * 1000000) ? bright_max : idle < 120LL * 1000000 ? dim : 0;
         if (want == 0 && wifi_pick_showing()) want = dim;  // never dark while it's waiting for you to choose Wi-Fi
         want = face_down ? 0 : watch_screen(holding ? 0 : idle, want, plugged);
         screen_level = want;

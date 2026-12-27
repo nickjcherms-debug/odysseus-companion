@@ -14,6 +14,7 @@ void watch_ui(lv_obj_t *tileview, lv_obj_t *home_tile);  // with the display loc
 void watch_start(esp_codec_dev_handle_t spk);
 void watch_apply(const cJSON *d);                          // timer, alarm, cancel, ring, face, aod, utc_offset
 int watch_screen(int64_t idle_us, int want, bool plugged); // the brightness to use; shows the clock when it should
+bool watch_ringing(void);                                  // light the screen, so Stop and Snooze can be seen
 bool watch_waiting(void);                                  // something is set to ring, or ringing: don't switch off
 void watch_status(char *out, size_t n);                    // JSON fields for the check-in, starting with a comma
 int watch_face(void);                       // 1 when the owner picked the robot eyes for home
