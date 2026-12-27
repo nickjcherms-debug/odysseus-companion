@@ -16,3 +16,6 @@ void watch_apply(const cJSON *d);                          // timer, alarm, canc
 int watch_screen(int64_t idle_us, int want, bool plugged); // the brightness to use; shows the clock when it should
 bool watch_waiting(void);                                  // something is set to ring, or ringing: don't switch off
 void watch_status(char *out, size_t n);                    // JSON fields for the check-in, starting with a comma
+int watch_face(void);                       // 1 when the owner picked the robot eyes for home
+void watch_on_gesture(void (*cb)(int));     // G_PICKUP, G_FACE_DOWN, G_FACE_UP, G_SHAKE (gesture.h), from the motion task
+void watch_touched(void);                   // the screen was touched: learn which way is up

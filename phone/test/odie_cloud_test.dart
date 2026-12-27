@@ -26,7 +26,7 @@ void main() {
     expect(r['text'], 'Hi!');
     expect(seen.url.toString(), 'https://odie.example.workers.dev/odie/ask');
     expect(seen.headers['Authorization'], 'Bearer SESSION');
-    expect(jsonDecode(seen.body), {'text': 'hello'});
+    expect(jsonDecode(seen.body), {'text': 'hello', 'history': []});
   });
 
   test('a 401 signs the phone out', () async {

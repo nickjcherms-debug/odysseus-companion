@@ -2,6 +2,7 @@
 #include "bsp/esp-bsp.h"
 #include "bsp/display.h"
 #include "bsp/touch.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
@@ -14,10 +15,10 @@
 
 #define W 466
 #define H 466
-#define ROWS 20  // two buffers of 466 x 20 pixels: 37 KB of DMA-capable internal RAM
+#define ROWS 40  // two buffers of 466 x 40 pixels: 75 KB of DMA-capable internal RAM, half the flushes of 20 rows
 
 static const char *TAG = "display";
-static SemaphoreHandle_t lock;
+static SemaphoreHandle_t lock, done;
 static esp_lcd_panel_handle_t panel;
 static esp_lcd_touch_handle_t touch;
 
@@ -41,14 +42,19 @@ static void rounder(lv_event_t *e)
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     lv_draw_sw_rgb565_swap(px, lv_area_get_size(a));  // the panel wants the high byte first
+    xSemaphoreTake(done, portMAX_DELAY);  // the other buffer has finished going out
     esp_lcd_panel_draw_bitmap(panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
-    // lv_display_flush_ready() comes from sent() once the panel has the whole buffer.
+    // LVGL may draw into the other buffer now; it comes back here (and waits) before touching this one again.
+    lv_display_flush_ready(d);
 }
 
-static bool sent(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *ev, void *ctx)
+// Runs in the SPI interrupt, which also runs while flash is busy (saving settings), so it must live in IRAM
+// and call nothing that lives in flash: calling LVGL from here crashed the device (code 4).
+static IRAM_ATTR bool sent(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *ev, void *ctx)
 {
-    lv_display_flush_ready((lv_display_t *)ctx);
-    return false;
+    BaseType_t woke = pdFALSE;
+    xSemaphoreGiveFromISR(done, &woke);
+    return woke == pdTRUE;
 }
 
 static void read_touch(lv_indev_t *in, lv_indev_data_t *data)
@@ -82,6 +88,8 @@ static void lvgl_task(void *arg)
 lv_display_t *display_start(void)
 {
     lock = xSemaphoreCreateRecursiveMutex();
+    done = xSemaphoreCreateBinary();
+    xSemaphoreGive(done);
     esp_lcd_panel_io_handle_t io;
     const bsp_display_config_t pcfg = {.max_transfer_sz = W * ROWS * 2};
     ESP_ERROR_CHECK(bsp_display_new(&pcfg, &panel, &io));
@@ -100,7 +108,7 @@ lv_display_t *display_start(void)
     lv_display_set_flush_cb(d, flush);
     lv_display_add_event_cb(d, rounder, LV_EVENT_INVALIDATE_AREA, NULL);
     const esp_lcd_panel_io_callbacks_t cbs = {.on_color_trans_done = sent};
-    ESP_ERROR_CHECK(esp_lcd_panel_io_register_event_callbacks(io, &cbs, d));
+    ESP_ERROR_CHECK(esp_lcd_panel_io_register_event_callbacks(io, &cbs, NULL));
 
     if (touch) {
         lv_indev_t *in = lv_indev_create();

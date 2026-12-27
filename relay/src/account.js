@@ -15,7 +15,7 @@
 // Signed-in apps (Bearer token)
 //   GET  /api/me                GET/PUT /api/settings      GET/PUT /api/tools, DELETE /api/tools/<id>
 //   GET  /api/usage             GET /api/devices, DELETE /api/devices/<id>
-//   POST /odie/ask {text}       -> {face, text, brain}     (phone chat without the PC)
+//   POST /odie/ask {text, history?}     -> {face, text, brain}     (phone chat without the PC)
 //   GET  /account/pc  (WebSocket, desktop app)            lets the Worker use Odysseus as the brain
 //   GET  /api/memory, DELETE /api/memory/<id>, POST /api/memory/sync
 //   POST /api/memory {texts}, POST /api/memory/search {query}   used by Odysseus on the owner's PC
@@ -85,7 +85,15 @@ async function loadCodemode() {
   };
   return (codemode = { lib, tool });
 }
-const HISTORY = 12;  // messages of recent conversation Claude sees
+const HISTORY = 12;
+/** At most HISTORY turns of {role: user|assistant, content: text up to 4000}; anything else is dropped. */
+export function cleanHistory(h) {
+  if (!Array.isArray(h)) return [];
+  return h
+    .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+    .slice(-HISTORY)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+}  // messages of recent conversation Claude sees
 const SUMMARIZE_AT = 12;  // older messages are summarized into memory in batches this size
 const RECALL = 6;  // memories given to the brain with each question
 const RERANK_FROM = 20;  // the reranker picks those from this many close matches
@@ -188,7 +196,7 @@ export class Account {
         if (member) return json({ error: "Only the person who set up this Morpheus can do that" }, 403);
         const b = await request.json().catch(() => ({}));
         const cmd = {};
-        if (["morpheus", "digital", "analog"].includes(b.face)) cmd.face = b.face;
+        if (["morpheus", "digital", "analog", "robot"].includes(b.face)) cmd.face = b.face;
         if (["charging", "always", "never"].includes(b.aod)) cmd.aod = b.aod;
         if (!Object.keys(cmd).length) return json({ error: "Choose a face or an always-on setting" }, 400);
         await this.deviceDo(cmd);
@@ -204,7 +212,7 @@ export class Account {
         const day = /^\d{4}-\d{2}-\d{2}$/.test(b.steps_day) ? b.steps_day : null;
         await this.store.put("device:status", { battery: Number.isInteger(b.battery) && b.battery >= 0 && b.battery <= 100 ? b.battery : null,
           charging: b.charging === true, on_battery: b.on_battery === true, brightness: clampInt(b.brightness, 5, 100, 100),
-          steps, steps_day: day, face: ["morpheus", "digital", "analog"].includes(b.face) ? b.face : null, aod: ["charging", "always", "never"].includes(b.aod) ? b.aod : null,
+          steps, steps_day: day, face: ["morpheus", "digital", "analog", "robot"].includes(b.face) ? b.face : null, aod: ["charging", "always", "never"].includes(b.aod) ? b.aod : null,
           timers: clampInt(b.timers, 0, 9, 0), alarms: clampInt(b.alarms, 0, 9, 0), at: Date.now() });
         if (steps !== null && day) {  // a week of daily totals
           const week = { ...((await this.store.get("steps:days")) || {}), [day]: steps };
@@ -334,8 +342,10 @@ export class Account {
       if (p === "/api/devices" && request.method === "GET") return json(await this.devices());
       if (p.startsWith("/api/devices/") && request.method === "DELETE") return await this.removeDevice(p.slice(13));
       if (p === "/odie/ask" && request.method === "POST") {
-        const { text } = await request.json();
+        const { text, history } = await request.json();
         if (typeof text !== "string" || !text.trim() || text.length > 4000) return json({ error: "Say something" }, 400);
+        // The phone sends the open conversation, so a new chat starts fresh and an old one carries on.
+        if (history !== undefined) await this.store.put("history", cleanHistory(history));
         return json(await this.reply(text.trim()));
       }
       if (p === "/account/pc" && request.headers.get("Upgrade") === "websocket") {
