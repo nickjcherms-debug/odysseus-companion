@@ -1,6 +1,7 @@
 // See watch.h. The clock chip is a PCF85063 (I2C 0x51) and the motion chip a QMI8658 (0x6B or 0x6A), both on the
 // board's shared I2C bus; the accelerometer settings follow xiaozhi-esp32's QMI8658 code (MIT).
 #include "watch.h"
+#include "gesture.h"
 #include "wifi_pick.h"
 #include <math.h>
 #include <stdio.h>
@@ -24,9 +25,9 @@ static const char *TAG = "watch";
 #define RATE 16000
 #define MAX_TIMERS 4
 #define MAX_ALARMS 6
-enum { FACE_MORPHEUS, FACE_DIGITAL, FACE_ANALOG };
+enum { FACE_MORPHEUS, FACE_DIGITAL, FACE_ANALOG, FACE_ROBOT };  // saved as numbers: new ones go at the end
 enum { AOD_CHARGING, AOD_ALWAYS, AOD_NEVER };
-static const char *FACES[] = {"morpheus", "digital", "analog"}, *AODS[] = {"charging", "always", "never"};
+static const char *FACES[] = {"morpheus", "digital", "analog", "robot"}, *AODS[] = {"charging", "always", "never"};
 
 typedef struct { int64_t due_us; char label[28]; } timer_t_;
 typedef struct { uint8_t used, h, m, daily; } alarm_t_;
@@ -40,6 +41,9 @@ static int32_t utc_offset, face = FACE_MORPHEUS, aod = AOD_CHARGING;
 static int64_t snooze_epoch, ring_since_us, sw_start_us, sw_total_us;
 static bool sw_running, clock_shown;
 static volatile bool ringing;
+static gesture_t gest;
+static void (*volatile on_gesture)(int);
+static volatile bool learn_up;
 static char ring_text[48];
 static int last_alarm_minute = -1;
 static steps_t steps;
@@ -267,7 +271,7 @@ static void draw(bool show_clock)
     char buf[160];
     display_lock(0);
     if (valid) say_time(buf, sizeof(buf), &t); else buf[0] = 0;
-    lv_label_set_text(small_time, face == FACE_MORPHEUS ? buf : "");
+    lv_label_set_text(small_time, face == FACE_MORPHEUS || face == FACE_ROBOT ? buf : "");
     if (show_clock != clock_shown) {
         clock_shown = show_clock;
         if (show_clock) lv_obj_remove_flag(clock_layer, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(clock_layer, LV_OBJ_FLAG_HIDDEN);
@@ -318,7 +322,7 @@ int watch_screen(int64_t idle_us, int want, bool plugged)
 {
     bool aod_ok = aod == AOD_ALWAYS || (aod == AOD_CHARGING && plugged);
     // Morpheus is the home screen. A clock face replaces it only when the owner picks one, or in the dim always-on mode.
-    bool show_clock = !talking_back && face != FACE_MORPHEUS && idle_us > 20LL * 1000000;
+    bool show_clock = !talking_back && (face == FACE_DIGITAL || face == FACE_ANALOG) && idle_us > 20LL * 1000000;
     if (want == 0 && aod_ok) {
         want = 3;  // the always-on clock: nearly all-black pixels cost an AMOLED very little
         show_clock = !talking_back;
@@ -432,6 +436,9 @@ static void steps_task(void *arg)
     for (int i = 0; i < 3; i++) i2c_master_transmit(imu, setup[i], 2, 50);
     struct { uint32_t total; int32_t yday; } kept = {0, -1};
     load("steps", &kept, sizeof(kept));
+    gesture_init(&gest);
+    load("up", &gest.up, sizeof(gest.up));  // which way is screen-up, learned from touches
+    if (gest.up != 1 && gest.up != -1) gest.up = 1;
     steps.total = kept.total;
     steps_yday = kept.yday;
     for (int32_t n = 0;; n++) {
@@ -439,6 +446,16 @@ static void steps_task(void *arg)
         if (i2c_master_transmit_receive(imu, &r, 1, b, 6, 50) == ESP_OK) {
             float x = (int16_t)(b[0] | b[1] << 8), y = (int16_t)(b[2] | b[3] << 8), z = (int16_t)(b[4] | b[5] << 8);
             steps_feed(&steps, (int)(sqrtf(x * x + y * y + z * z) * 1000 / 4096), n * 20);
+            int ev = gesture_feed(&gest, (int)(x * 1000 / 4096), (int)(y * 1000 / 4096), (int)(z * 1000 / 4096), n * 20);
+            if (learn_up) {
+                int was = gest.up;
+                gesture_learn_up(&gest);
+                learn_up = false;
+                if (gest.up != was) save("up", &gest.up, sizeof(gest.up));
+            }
+            if (ev == G_SHAKE && ringing) stop_ring(true);        // shake to snooze
+            if (ev == G_FACE_DOWN && ringing) stop_ring(false);   // turn it over to stop it
+            if (ev && on_gesture) on_gesture(ev);
         }
         if (n % 50 == 0) {  // once a second: a new day starts at zero
             struct tm t;
@@ -463,7 +480,7 @@ void watch_start(esp_codec_dev_handle_t spk)
     load("offset", &utc_offset, sizeof(utc_offset));
     load("face", &face, sizeof(face));
     load("aod", &aod, sizeof(aod));
-    if (face < 0 || face > FACE_ANALOG) face = FACE_MORPHEUS;
+    if (face < 0 || face > FACE_ROBOT) face = FACE_MORPHEUS;
     if (aod < 0 || aod > AOD_NEVER) aod = AOD_CHARGING;
     rtc = add(0x51);
     imu = add(0x6B);
@@ -509,7 +526,7 @@ void watch_apply(const cJSON *d)
     const char *ring = cJSON_GetStringValue(cJSON_GetObjectItem(d, "ring"));
     if (ring) stop_ring(!strcmp(ring, "snooze"));
     const char *f = cJSON_GetStringValue(cJSON_GetObjectItem(d, "face"));
-    int nf = f && !strcmp(f, "next") ? (face + 1) % 3 : pick(f, FACES, 3);
+    int nf = f && !strcmp(f, "next") ? (face + 1) % 4 : pick(f, FACES, 4);
     if (nf >= 0) {
         face = nf;
         save("face", &face, sizeof(face));
@@ -520,6 +537,10 @@ void watch_apply(const cJSON *d)
         save("aod", &aod, sizeof(aod));
     }
 }
+
+int watch_face(void) { return face == FACE_ROBOT ? 1 : 0; }
+void watch_on_gesture(void (*cb)(int)) { on_gesture = cb; }
+void watch_touched(void) { learn_up = true; }
 
 void watch_status(char *out, size_t n)
 {

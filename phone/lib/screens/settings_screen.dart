@@ -12,7 +12,7 @@ import 'wifi_setup_screen.dart';
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  static const faces = {'morpheus': 'Morpheus (home screen)', 'digital': 'Digital clock', 'analog': 'Analog clock'};
+  static const faces = {'morpheus': 'Morpheus (home screen)', 'robot': 'Robot eyes (animated)', 'digital': 'Digital clock', 'analog': 'Analog clock'};
   static const aods = {'charging': 'While charging', 'always': 'Always (uses more battery)', 'never': 'Never'};
 
   Future<void> _choose(BuildContext context, String key, Map<String, String> options) async {

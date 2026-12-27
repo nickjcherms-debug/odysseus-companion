@@ -40,6 +40,10 @@
 #include "watch.h"
 #include "table.h"
 #include "wifi_pick.h"
+#include "crash.h"
+#include "gesture.h"
+#include "eaf.h"
+#include "esp_pm.h"
 
 static const char *TAG = "odie";
 
@@ -81,13 +85,118 @@ static SemaphoreHandle_t press_sem;
 
 static volatile int64_t last_activity_us;  // touches and new messages keep the screen lit
 
+static volatile int mood = F_NEUTRAL;  // the face showing, for the living looks below
+static volatile int screen_level = 100;
+static volatile bool face_down;        // turned over: dark, and not listening for its name
+
 static void show(int face, const char *text)
 {
     last_activity_us = esp_timer_get_time();
     display_lock(0);
+    mood = face;
     lv_image_set_src(face_img, &faces[face]);
     lv_label_set_text(caption, text);
     display_unlock();
+}
+
+// ---- living faces, and RIG-Omni's robot eyes ------------------------------------------------
+// Morpheus floats gently; a glowing ring while it listens or talks, a spinner while it thinks.
+// The robot eyes (Apache 2.0, from RIG-Omni) are 240x240 animations, drawn twice the size.
+#define EAF(n) extern const uint8_t n##_eaf_start[] asm("_binary_" #n "_eaf_start"); \
+               extern const uint8_t n##_eaf_end[]   asm("_binary_" #n "_eaf_end");
+EAF(neutral) EAF(listen) EAF(thinking) EAF(happy) EAF(confused) EAF(confident)
+static const uint8_t *robot_start[F_COUNT] = {neutral_eaf_start, listen_eaf_start, thinking_eaf_start, happy_eaf_start, confused_eaf_start, confident_eaf_start};
+static const uint8_t *robot_end[F_COUNT] = {neutral_eaf_end, listen_eaf_end, thinking_eaf_end, happy_eaf_end, confused_eaf_end, confident_eaf_end};
+#define ROBOT 464
+static lv_obj_t *robot_img, *glow, *spin;
+static lv_image_dsc_t robot_dsc;
+
+static void float_cb(void *obj, int32_t v) { lv_obj_set_style_translate_y(obj, v, 0); }
+
+static void looks_cb(lv_timer_t *t)  // about 12 times a second, in the LVGL task
+{
+    static int shown_mood = -1;
+    static uint32_t frame;
+    bool on = screen_level > 0 && lv_tileview_get_tile_active(tileview) == home_tile;
+    bool robot = watch_face() && robot_dsc.data;
+    if (robot == lv_obj_has_flag(robot_img, LV_OBJ_FLAG_HIDDEN)) {
+        if (robot) { lv_obj_remove_flag(robot_img, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(face_img, LV_OBJ_FLAG_HIDDEN); }
+        else { lv_obj_add_flag(robot_img, LV_OBJ_FLAG_HIDDEN); lv_obj_remove_flag(face_img, LV_OBJ_FLAG_HIDDEN); }
+    }
+    int m = mood;
+    if (m != shown_mood) { shown_mood = m; frame = 0; }
+    eaf_t e;
+    if (robot && on && eaf_open(&e, robot_start[m], robot_end[m] - robot_start[m])) {
+        if (eaf_draw(&e, frame % e.frames, (uint16_t *)robot_dsc.data, ROBOT)) lv_obj_invalidate(robot_img);
+        frame++;
+    }
+    // The ring: slow while listening, quick while talking. Not with the robot eyes, which move on their own.
+    bool ring = on && !robot && (m == F_LISTENING || talking_back);
+    if (ring) {
+        float s = 0.5f + 0.5f * sinf(esp_timer_get_time() / 1e6f * (talking_back ? 9.0f : 4.0f));
+        lv_obj_set_style_border_opa(glow, (lv_opa_t)(60 + 160 * s), 0);
+        lv_obj_remove_flag(glow, LV_OBJ_FLAG_HIDDEN);
+    } else lv_obj_add_flag(glow, LV_OBJ_FLAG_HIDDEN);
+    if (on && !robot && m == F_THINKING) lv_obj_remove_flag(spin, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(spin, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void looks_init(void)  // with the display locked, after face_img exists
+{
+    robot_img = lv_image_create(home_tile);
+    lv_obj_center(robot_img);
+    lv_obj_add_flag(robot_img, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_to_index(robot_img, 0);  // behind the caption and the clock
+    uint16_t *px = heap_caps_calloc(ROBOT * ROBOT, 2, MALLOC_CAP_SPIRAM);
+    if (px) {
+        robot_dsc = (lv_image_dsc_t){
+            .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = ROBOT, .h = ROBOT, .stride = ROBOT * 2},
+            .data_size = ROBOT * ROBOT * 2, .data = (const uint8_t *)px,
+        };
+        lv_image_set_src(robot_img, &robot_dsc);
+    }
+    glow = lv_obj_create(home_tile);
+    lv_obj_remove_style_all(glow);
+    lv_obj_set_size(glow, 310, 310);
+    lv_obj_align(glow, LV_ALIGN_CENTER, 0, -50);
+    lv_obj_set_style_radius(glow, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(glow, 6, 0);
+    lv_obj_set_style_border_color(glow, lv_color_hex(0xFF4FA3), 0);
+    lv_obj_remove_flag(glow, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(glow, LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_EVENT_BUBBLE);
+    spin = lv_spinner_create(home_tile);
+    lv_obj_set_size(spin, 320, 320);
+    lv_obj_align(spin, LV_ALIGN_CENTER, 0, -50);
+    lv_obj_set_style_arc_color(spin, lv_color_hex(0xFF4FA3), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_opa(spin, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(spin, 5, LV_PART_INDICATOR);
+    lv_obj_remove_flag(spin, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(spin, LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, face_img);
+    lv_anim_set_exec_cb(&a, float_cb);
+    lv_anim_set_values(&a, -5, 5);
+    lv_anim_set_duration(&a, 2200);
+    lv_anim_set_reverse_duration(&a, 2200);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+    lv_anim_start(&a);
+    lv_timer_create(looks_cb, 83, NULL);
+}
+
+// Motion (watch.c reads the chip): picked up or turned back over wakes the screen; face down goes dark and stops
+// listening for "Hey Morpheus" (and stops Morpheus talking) until it's turned back over.
+static void gesture_cb(int ev)
+{
+    int64_t now = esp_timer_get_time();
+    if (ev == G_PICKUP || ev == G_FACE_UP) last_activity_us = now;
+    if (ev == G_FACE_UP) face_down = false;
+    if (ev == G_FACE_DOWN) {
+        face_down = true;
+        last_activity_us = now - 10LL * 60 * 1000000;
+        if (talking_back) tapped_stop = true;
+    }
 }
 
 // Hold anywhere to talk. A long press, so a swipe between pages doesn't start listening.
@@ -110,7 +219,11 @@ static void touch_cb(lv_event_t *e)
 }
 
 // Any touch anywhere (a page, the Wi-Fi keyboard, a menu) counts, not only touches on the pages that listen for it.
-static void any_touch_cb(lv_event_t *e) { last_activity_us = esp_timer_get_time(); }
+static void any_touch_cb(lv_event_t *e)
+{
+    last_activity_us = esp_timer_get_time();
+    watch_touched();
+}
 
 static void ui_init(void)
 {
@@ -145,6 +258,7 @@ static void ui_init(void)
     lv_label_set_text(battery_label, "");
     lv_obj_align(battery_label, LV_ALIGN_TOP_MID, 0, 22);
     watch_ui(tileview, home_tile);
+    looks_init();
     table_ui(tileview, touch_cb, &last_activity_us);
     widgets_init(tileview, home_tile, cfg_url, cfg_token, touch_cb, &last_activity_us);
     display_unlock();
@@ -740,15 +854,26 @@ static void chirp(esp_codec_dev_handle_t spk, int from_hz, int to_hz)
     esp_codec_dev_write(spk, tone, sizeof(tone));
 }
 
+static esp_pm_lock_handle_t full_speed;
+
 static void screen_task(void *arg)
 {
     int level = 100;
+    bool slowed = false;
     for (;;) {
         int64_t idle = esp_timer_get_time() - last_activity_us;
         int dim = bright_max / 5 < 5 ? 5 : bright_max / 5;
         int want = (holding || idle < 30LL * 1000000) ? bright_max : idle < 120LL * 1000000 ? dim : 0;
         if (want == 0 && wifi_pick_showing()) want = dim;  // never dark while it's waiting for you to choose Wi-Fi
-        want = watch_screen(holding ? 0 : idle, want, plugged);
+        want = face_down ? 0 : watch_screen(holding ? 0 : idle, want, plugged);
+        screen_level = want;
+        // Battery saver: screen off on battery, the chip slows to 160 MHz (still fast enough to hear its name).
+        bool slow = want == 0 && !plugged;
+        if (full_speed && slow != slowed) {
+            if (slow) esp_pm_lock_release(full_speed);
+            else esp_pm_lock_acquire(full_speed);
+            slowed = slow;
+        }
         if (want != level) {
             display_lock(0);
             bsp_display_brightness_set(want);
@@ -904,7 +1029,7 @@ static void talk_task(void *arg)
 
     for (;;) {
         bool hands_free = false;
-        while (!hands_free && xSemaphoreTake(press_sem, 0) != pdTRUE) hands_free = ear_woke(50) && !updating;
+        while (!hands_free && xSemaphoreTake(press_sem, 0) != pdTRUE) hands_free = ear_woke(50) && !updating && !face_down;
         last_activity_us = esp_timer_get_time();
         last_talk_us = esp_timer_get_time();
         if (updating) {
@@ -1020,12 +1145,19 @@ void app_main(void)
     ui_init();
     esp_reset_reason_t why = esp_reset_reason();
     if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT || why == ESP_RST_BROWNOUT) {
-        char msg[120];
-        snprintf(msg, sizeof msg, "I restarted after a problem (code %d).%s", why, why == ESP_RST_BROWNOUT ? " Try another USB cable or charger." : "");
+        char msg[160], where[80] = "";
+        if (why == ESP_RST_PANIC && crash_last(where, sizeof where)) ESP_LOGE(TAG, "crashed in %s", where);
+        snprintf(msg, sizeof msg, "I restarted after a problem (code %d).%s%s%s", why,
+                 why == ESP_RST_BROWNOUT ? " Try another USB cable or charger." : "", where[0] ? " Where: " : "", where);
         show(F_CONFUSED, msg);
     }
     ESP_LOGI(TAG, "free: internal %u, external %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     xTaskCreate(usb_task, "usb", 4096, NULL, 3, NULL);
+    esp_pm_config_t pm = {.max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ, .min_freq_mhz = 160, .light_sleep_enable = false};
+    if (esp_pm_configure(&pm) == ESP_OK && esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "screen", &full_speed) == ESP_OK)
+        esp_pm_lock_acquire(full_speed);
+    else full_speed = NULL;
+    watch_on_gesture(gesture_cb);
     xTaskCreate(screen_task, "screen", 3072, NULL, 2, NULL);
     wifi_init();  // also without a network yet: Bluetooth set-up needs it to scan and join
     xTaskCreatePinnedToCore(talk_task, "talk", 12288, NULL, 5, NULL, 1);
