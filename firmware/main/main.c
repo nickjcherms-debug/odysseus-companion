@@ -34,6 +34,9 @@
 #include "esp_codec_dev.h"
 #include "lvgl.h"
 #include "widgets.h"
+#include "settings.h"
+#include "net.h"
+#include "esp_bt.h"
 #include "audio.h"
 #include "power.h"
 #include "setup.h"
@@ -77,6 +80,8 @@ static void face_init(int i, const uint8_t *start, const uint8_t *end)
 }
 
 // Settings saved on the device (NVS), set over USB by the desktop app (see cfg_load).
+static SemaphoreHandle_t net_turn;  // net.h
+static char cfg_ssid2[33], cfg_pass2[65];  // the network before this one, such as home when this is the phone's hotspot
 static char cfg_ssid[33], cfg_pass[65], cfg_url[160], cfg_token[80];
 
 // ---- UI --------------------------------------------------------------------
@@ -85,6 +90,8 @@ static lv_obj_t *tileview, *home_tile, *face_img, *caption;
 static volatile bool holding, tapped_stop, plugged = true;
 volatile bool talking_back;
 static lv_obj_t *battery_label;
+static volatile int32_t volume = 75, wake_on = 1, carry_on = 1;  // Settings, kept in flash
+static esp_codec_dev_handle_t speaker;
 static volatile int bright_max = 100;      // the owner's brightness (Morpheus can change it)
 static volatile bool restart_after_reply;
 static SemaphoreHandle_t press_sem;
@@ -234,6 +241,15 @@ static void any_touch_cb(lv_event_t *e)
     watch_touched();
 }
 
+static const settings_ops_t settings_ops;  // with talk_task, once everything it uses exists
+
+// Bluetooth set-up needs more internal RAM than is left once everything runs. So it gets a start of its own, like a new
+// device's; every other start gives Bluetooth's share to the rest.
+static bool setup_asked;
+
+void net_take(void) { xSemaphoreTake(net_turn, portMAX_DELAY); }
+void net_give(void) { xSemaphoreGive(net_turn); }
+
 static void ui_init(void)
 {
     display_start();
@@ -265,6 +281,7 @@ static void ui_init(void)
     lv_obj_set_style_text_font(battery_label, &lv_font_montserrat_16, 0);
     lv_label_set_text(battery_label, "");
     lv_obj_align(battery_label, LV_ALIGN_TOP_MID, 0, 22);
+    settings_init(&settings_ops);  // below the ringing page, which watch_ui makes
     watch_ui(tileview, home_tile);
     looks_init();
     table_ui(tileview, touch_cb, &last_activity_us);
@@ -284,6 +301,8 @@ static void cfg_load(void)
     size_t n;
     n = sizeof(cfg_ssid);  nvs_get_str(h, "ssid", cfg_ssid, &n);
     n = sizeof(cfg_pass);  nvs_get_str(h, "pass", cfg_pass, &n);
+    n = sizeof(cfg_ssid2); nvs_get_str(h, "ssid2", cfg_ssid2, &n);
+    n = sizeof(cfg_pass2); nvs_get_str(h, "pass2", cfg_pass2, &n);
     n = sizeof(cfg_url);   nvs_get_str(h, "url", cfg_url, &n);
     n = sizeof(cfg_token); nvs_get_str(h, "token", cfg_token, &n);
     nvs_close(h);
@@ -329,13 +348,24 @@ static EventGroupHandle_t wifi_events;
 static volatile int wifi_reason;
 static volatile bool wifi_hold;   // the Wi-Fi page is scanning or trying a network: don't rejoin the saved one  // why the last try failed (WIFI_REASON_*), for the message on screen
 
+static void wifi_fill(wifi_config_t *wc, const char *ssid, const char *pass);
+
 static void wifi_cb(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
         if (id == WIFI_EVENT_STA_DISCONNECTED) wifi_reason = ((wifi_event_sta_disconnected_t *)data)->reason;
         xEventGroupClearBits(wifi_events, 1);
         wifi_config_t wc;
-        if (!wifi_hold && esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && wc.sta.ssid[0]) esp_wifi_connect();  // nothing to join before set-up
+        if (wifi_hold || esp_wifi_get_config(WIFI_IF_STA, &wc) != ESP_OK || !wc.sta.ssid[0]) return;  // nothing to join before set-up
+        static int failed;
+        if (id == WIFI_EVENT_STA_DISCONNECTED && ++failed % 3 == 0 && cfg_ssid2[0] && !strncmp((char *)wc.sta.ssid, cfg_ssid, sizeof(wc.sta.ssid))) {
+            char t[65];  // out of reach: try the other saved network, and so on in turn
+            strlcpy(t, cfg_ssid, sizeof t);  strlcpy(cfg_ssid, cfg_ssid2, sizeof cfg_ssid);  strlcpy(cfg_ssid2, t, sizeof cfg_ssid2);
+            strlcpy(t, cfg_pass, sizeof t);  strlcpy(cfg_pass, cfg_pass2, sizeof cfg_pass);  strlcpy(cfg_pass2, t, sizeof cfg_pass2);
+            wifi_fill(&wc, cfg_ssid, cfg_pass);
+            esp_wifi_set_config(WIFI_IF_STA, &wc);
+        }
+        esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         xEventGroupSetBits(wifi_events, 1);
     }
@@ -406,11 +436,19 @@ static bool wifi_try(const char *ssid, const char *pass)
 // Called by setup.c once the network the phone sent has worked.
 static void save_wifi(const char *ssid, const char *pass)
 {
+    if (cfg_ssid[0] && strcmp(ssid, cfg_ssid)) {  // the one it had is kept, to go back to
+        cfg_set("ssid2", cfg_ssid);
+        cfg_set("pass2", cfg_pass);
+    }
     cfg_set("ssid", ssid);
     cfg_set("pass", pass);
 }
 
-void show_setup(const char *text) { show(F_HAPPY, text); }
+void show_setup(const char *text)
+{
+    show(F_HAPPY, text);
+    wifi_pick_new_code();
+}
 
 // ---- talking to the Worker -------------------------------------------------
 static char reply_face[16];
@@ -493,7 +531,10 @@ static esp_http_client_handle_t brain_open(int len)
     if (showing[0]) esp_http_client_set_header(brain, "X-Odie-Showing", showing);
     else esp_http_client_delete_header(brain, "X-Odie-Showing");
     reply_volume = -1;
-    if (esp_http_client_open(brain, len) != ESP_OK) {
+    bool turn = xSemaphoreTake(net_turn, pdMS_TO_TICKS(3000));  // a question doesn't wait long for a check-in that's stuck
+    esp_err_t opened = esp_http_client_open(brain, len);
+    if (turn) net_give();
+    if (opened != ESP_OK) {
         brain_reset();
         return NULL;
     }
@@ -565,23 +606,35 @@ static bool read_all(esp_http_client_handle_t h, uint8_t *p, int n)
 }
 
 // Things Morpheus can do to this device, from the Worker: {"brightness": 5-100, "screen": "off", "restart": true, "wifi_setup": true}.
+static void set_saved(const char *key, int32_t v)
+{
+    nvs_handle_t h;
+    if (nvs_open("odie", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_i32(h, key, v);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void set_volume(int v)
+{
+    if (v < 0 || v > 100) return;
+    volume = v;
+    if (speaker) esp_codec_dev_set_out_vol(speaker, v);
+    set_saved("volume", v);
+}
+
 static void apply_device(const cJSON *d)
 {
     if (!cJSON_IsObject(d)) return;
     const cJSON *b = cJSON_GetObjectItem(d, "brightness");
     if (cJSON_IsNumber(b) && b->valueint >= 5 && b->valueint <= 100) {
         bright_max = b->valueint;
-        nvs_handle_t h;
-        if (nvs_open("odie", NVS_READWRITE, &h) == ESP_OK) {
-            nvs_set_i32(h, "bright", bright_max);
-            nvs_commit(h);
-            nvs_close(h);
-        }
+        set_saved("bright", bright_max);
     }
     const char *screen = cJSON_GetStringValue(cJSON_GetObjectItem(d, "screen"));
     if (screen && !strcmp(screen, "off")) last_activity_us = esp_timer_get_time() - 10LL * 60 * 1000000;  // dark until touched
     if (cJSON_IsTrue(cJSON_GetObjectItem(d, "restart"))) restart_after_reply = true;
-    if (cJSON_IsTrue(cJSON_GetObjectItem(d, "wifi_setup"))) { setup_start(save_wifi); wifi_pick_open(); }
+    if (cJSON_IsTrue(cJSON_GetObjectItem(d, "wifi_setup"))) { set_saved("setup", 1); restart_after_reply = true; }
     watch_apply(d);
     table_apply(d);
 }
@@ -614,7 +667,7 @@ static bool play_frames(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
                 strlcpy(reply_text, text, sizeof(reply_text));
             }
             if (widget) strlcpy(reply_widget, widget, sizeof(reply_widget));
-            if (cJSON_IsNumber(volume) && volume->valueint >= 0 && volume->valueint <= 100) esp_codec_dev_set_out_vol(spk, volume->valueint);
+            if (cJSON_IsNumber(volume)) set_volume(volume->valueint);
             const cJSON *device = cJSON_GetObjectItem(o, "device");
             bool dark = device && cJSON_GetStringValue(cJSON_GetObjectItem(device, "screen"));
             if (!dark) show(face_index(face ? face : ""), reply_text);  // show() lights the screen
@@ -661,7 +714,7 @@ static bool play_reply(esp_http_client_handle_t h, esp_codec_dev_handle_t spk)
     }
     if (framed) return play_frames(h, spk);
     show(face_index(reply_face), reply_text);
-    if (reply_volume >= 0 && reply_volume <= 100) esp_codec_dev_set_out_vol(spk, reply_volume);
+    set_volume(reply_volume);  // -1: it didn't say
 
     // Stream the WAV to the speaker, skipping its header up to the "data" chunk.
     static uint8_t buf[CHUNK];
@@ -776,23 +829,37 @@ failed:
     show(F_CONFUSED, "The update didn't install. I'll try again later.\nSay \"Hey Morpheus\" or hold the screen");
 }
 
+static TaskHandle_t update_h;
+static volatile bool update_asked;  // from Settings: look now, and install without waiting for midnight
+
 static void update_task(void *arg)
 {
-    vTaskDelay(pdMS_TO_TICKS(60 * 1000));  // let Wi-Fi and the first question settle
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(60 * 1000));  // let Wi-Fi and the first question settle
     for (;;) {
+        bool asked = update_asked;
+        update_asked = false;
+        if (asked) show(F_THINKING, "Looking for an update...");
+        net_take();
         int latest = latest_build(), wait = seconds_to_midnight();
+        net_give();
         ESP_LOGI(TAG, "build %d, newest published %d, midnight in %d s", my_build(), latest, wait);
         if (latest > my_build()) {
             // The rest of the day as usual. By the clock, since task delays stand still while carry mode sleeps.
             int64_t at = esp_timer_get_time() + (wait > 0 ? wait : 0) * 1000000LL;
-            while (esp_timer_get_time() < at || carrying || holding || esp_timer_get_time() - last_talk_us < 2LL * 60 * 1000000)
-                vTaskDelay(pdMS_TO_TICKS(5000));
-            if (esp_timer_get_time() - at > 3600LL * 1000000) continue;  // slept through midnight: the next one, not mid-morning
+            while (!asked && !(asked = update_asked) && (esp_timer_get_time() < at || carrying || holding || esp_timer_get_time() - last_talk_us < 2LL * 60 * 1000000))
+                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5000));
+            update_asked = false;
+            if (!asked && esp_timer_get_time() - at > 3600LL * 1000000) continue;  // slept through midnight: the next one, not mid-morning
             updating = true;
             install_update(latest);
             updating = false;
+        } else if (asked) {
+            char msg[80];
+            if (latest > 0) snprintf(msg, sizeof msg, "I'm up to date (build %d)", my_build());
+            else strcpy(msg, "I couldn't check for updates. Is Wi-Fi up?");
+            show(latest > 0 ? F_HAPPY : F_CONFUSED, msg);
         }
-        vTaskDelay(pdMS_TO_TICKS(6 * 3600 * 1000));
+        if (!update_asked) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(6 * 3600 * 1000));
     }
 }
 
@@ -806,7 +873,10 @@ static int post_json(const char *path, const char *body, char *out, int cap)
     esp_http_client_handle_t h = esp_http_client_init(&cfg);
     esp_http_client_set_header(h, "Content-Type", "application/json");
     int status = -1, n = 0, got;
-    if (esp_http_client_open(h, strlen(body)) == ESP_OK
+    net_take();
+    esp_err_t opened = esp_http_client_open(h, strlen(body));
+    net_give();
+    if (opened == ESP_OK
         && esp_http_client_write(h, body, strlen(body)) >= 0
         && esp_http_client_fetch_headers(h) >= 0) {
         status = esp_http_client_get_status_code(h);
@@ -972,7 +1042,10 @@ static void device_task(void *arg)
             esp_http_client_set_header(h, "Authorization", auth);
             esp_http_client_set_header(h, "Content-Type", "application/json");
             esp_http_client_set_post_field(h, body, strlen(body));
-            if (esp_http_client_perform(h) == ESP_OK && esp_http_client_get_status_code(h) == 200) {
+            net_take();
+            esp_err_t sent = esp_http_client_perform(h);
+            net_give();
+            if (sent == ESP_OK && esp_http_client_get_status_code(h) == 200) {
                 cJSON *d = cJSON_Parse(buf);
                 apply_device(d);
                 cJSON_Delete(d);
@@ -1000,7 +1073,7 @@ static bool carry_broken;
 static bool carry_due(void)
 {
     int64_t now = esp_timer_get_time();
-    return !carry_broken && !plugged && screen_level == 0 && now - last_use_us > CARRY_AFTER_US && !updating && !restart_after_reply
+    return carry_on && !carry_broken && !plugged && screen_level == 0 && now - last_use_us > CARRY_AFTER_US && !updating && !restart_after_reply
         && !setup_running() && !wifi_pick_showing() && !watch_ringing() && !watch_due() && !table_in_use();
 }
 
@@ -1147,19 +1220,80 @@ static void step(const char *what)
     display_unlock();
 }
 
+// ---- Settings (settings.c draws it) ------------------------------------------------------
+static void settings_state(settings_state_t *s)
+{
+    bool on_battery;
+    *s = (settings_state_t){.ssid = cfg_ssid, .face = watch_face_name(), .aod = watch_aod_name(),
+                            .online = wifi_events && (xEventGroupGetBits(wifi_events) & 1), .linked = cfg_token[0], .bluetooth = setup_running(),
+                            .wake = wake_on, .carry = carry_on, .bright = bright_max, .volume = volume, .battery = -1, .build = my_build()};
+    if (!power_read(&s->battery, &s->charging, &on_battery)) s->battery = -1;
+}
+
+static void settings_next(const char *key)  // watch.c steps to the next face or always-on choice, and saves it
+{
+    cJSON *d = cJSON_CreateObject();
+    cJSON_AddStringToObject(d, key, "next");
+    watch_apply(d);
+    cJSON_Delete(d);
+}
+
+static void settings_act(int what, int v)
+{
+    switch (what) {
+    case SET_BRIGHT: bright_max = v; set_saved("bright", v); break;
+    case SET_VOLUME: set_volume(v); break;
+    case SET_WAKE: wake_on = v; set_saved("wake", v); break;
+    case SET_CARRY: carry_on = v; set_saved("carry", v); break;
+    case SET_FACE_NEXT: settings_next("face"); break;
+    case SET_AOD_NEXT: settings_next("aod"); break;
+    case SET_WIFI: wifi_pick_open(); break;
+    case SET_BLUETOOTH:
+        set_saved("setup", 1);
+        esp_restart();
+    case SET_UNLINK: cfg_set("token", NULL); esp_restart();
+    case SET_RESTART: esp_restart();
+    case SET_UPDATE:
+        widgets_go_home();
+        if (!update_h) { show(F_CONFUSED, "Connect me to Wi-Fi first."); break; }
+        update_asked = true;
+        xTaskNotifyGive(update_h);
+        break;
+    case GO_HOME: widgets_go_home(); break;
+    case GO_TIMERS: lv_tileview_set_tile_by_index(tileview, 0, 1, LV_ANIM_ON); break;
+    case GO_TABLE: table_show(); break;
+    }
+}
+
+static bool settings_wake(void)
+{
+    bool dark = screen_level < 5;  // off, or the dim always-on clock
+    last_activity_us = last_use_us = esp_timer_get_time();
+    return dark;
+}
+
+static bool settings_at_home(void) { return lv_tileview_get_tile_active(tileview) == home_tile; }
+
+static const settings_ops_t settings_ops = {settings_state, settings_act, settings_wake, settings_at_home};
+
 static void talk_task(void *arg)
 {
     static const wifi_pick_ops_t pick = {wifi_pause, wifi_resume, wifi_try, save_wifi};
     step("Starting up 1/5: Wi-Fi page");
     wifi_pick_init(&pick);
-    if (!cfg_ssid[0]) {  // first: nothing else has to start for Wi-Fi to be chosen
+    if (!cfg_ssid[0] || setup_asked) {  // first: nothing else has to start for Wi-Fi to be chosen
         wifi_pick_open();        // on the screen,
         setup_start(save_wifi);  // or from the phone over Bluetooth; either restarts once a network works
+        if (setup_asked) {       // nobody finished it: back to normal, on the network it had
+            vTaskDelay(pdMS_TO_TICKS(10 * 60 * 1000));
+            esp_restart();
+        }
         vTaskDelete(NULL);
     }
     step("Starting up 2/5: microphone and speaker");
     esp_codec_dev_handle_t spk = audio_start();
-    esp_codec_dev_set_out_vol(spk, 75);
+    speaker = spk;
+    esp_codec_dev_set_out_vol(spk, volume);
     step("Starting up 3/5: clock and step counter");
     watch_start(spk);
     step("Starting up 4/5: life counter");
@@ -1177,9 +1311,10 @@ static void talk_task(void *arg)
     for (int tries = 1; !(xEventGroupWaitBits(wifi_events, 1, pdFALSE, pdTRUE, pdMS_TO_TICKS(20000)) & 1); tries++) {
         // A new build that can't get online in a minute goes back to the one that could.
         if (just_updated && tries >= 3) esp_ota_mark_app_invalid_rollback_and_reboot();
-        if (tries >= 3) {  // a minute without the network: offer set-up from the phone and the screen, while still trying this one
-            setup_start(save_wifi);
-            if (tries == 3) wifi_pick_open();
+        if (tries == 3) wifi_pick_open();  // a minute without the network: offer the others
+        if (tries >= 3 && wifi_pick_showing()) {
+            // The page stops it looking for the saved ones, so it doesn't stay up when nobody is there.
+            if (tries >= 9 && esp_timer_get_time() - last_activity_us > 60LL * 1000000) wifi_pick_close();
             continue;
         }
         char msg[160];
@@ -1192,9 +1327,8 @@ static void talk_task(void *arg)
             snprintf(msg, sizeof(msg), "Can't join %s (reason %d).\nCheck the Wi-Fi name and password.", cfg_ssid, r);
         show(F_CONFUSED, msg);
     }
-    if (setup_running()) esp_restart();  // the old network came back: restart to switch Bluetooth off again
     if (just_updated) esp_ota_mark_app_valid_cancel_rollback();
-    xTaskCreatePinnedToCore(update_task, "update", 8192, NULL, 3, NULL, 0);
+    xTaskCreatePinnedToCore(update_task, "update", 8192, NULL, 3, &update_h, 0);
     widgets_start();
     faces_ready();
     if (!cfg_token[0]) link_device();
@@ -1207,7 +1341,7 @@ static void talk_task(void *arg)
     for (;;) {
         bool hands_free = false;
         while (!hands_free && xSemaphoreTake(press_sem, 0) != pdTRUE) {
-            hands_free = ear_woke(50) && !updating && !face_down;
+            hands_free = ear_woke(50) && wake_on && !updating && !face_down;
             if (!hands_free && carry_due()) carry();
         }
         last_activity_us = last_use_us = esp_timer_get_time();
@@ -1361,7 +1495,13 @@ void app_main(void)
     if (nvs_open("odie", NVS_READONLY, &nh) == ESP_OK) {
         nvs_get_i32(nh, "bright", &bright);
         nvs_get_i32(nh, "starts", &starts);
+        int32_t v;
+        if (nvs_get_i32(nh, "volume", &v) == ESP_OK && v >= 0 && v <= 100) volume = v;
+        if (nvs_get_i32(nh, "wake", &v) == ESP_OK) wake_on = v != 0;
+        if (nvs_get_i32(nh, "carry", &v) == ESP_OK) carry_on = v != 0;
+        setup_asked = nvs_get_i32(nh, "setup", &v) == ESP_OK && v;
         nvs_close(nh);
+        if (setup_asked) set_saved("setup", 0);  // once: the next start is an ordinary one
     }
     bright_max = bright >= 5 && bright <= 100 ? bright : 100;
     press_sem = xSemaphoreCreateBinary();
@@ -1370,6 +1510,9 @@ void app_main(void)
         if (starts >= 3) stopped(why);
         starts_save(starts + 1);
     }
+    net_turn = xSemaphoreCreateMutex();
+    if (cfg_ssid[0] && !setup_asked) esp_bt_mem_release(ESP_BT_MODE_BLE);
+    else wifi_hold = true;  // set-up chooses the network
     ui_init();
     if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT || why == ESP_RST_BROWNOUT) {
         char msg[160], where[80] = "";

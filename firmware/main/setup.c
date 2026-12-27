@@ -186,4 +186,5 @@ failed:
     show_setup("Bluetooth didn't start. Set up Wi-Fi from the desktop app over USB instead.");
 }
 
+const char *setup_code(void) { return code; }
 bool setup_running(void) { return running; }

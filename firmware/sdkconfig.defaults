@@ -18,7 +18,8 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # Echo cancelling, Bluetooth set-up and Wi-Fi together: xiaozhi-esp32's memory settings for this chip
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=512
+# Only the smallest pieces: at 512, every part of every page on the screen was in internal RAM
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=64
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096

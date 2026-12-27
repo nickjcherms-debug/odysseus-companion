@@ -1,4 +1,5 @@
 #include "wifi_pick.h"
+#include "setup.h"
 #include <stdio.h>
 #include <string.h>
 #include "bsp/esp-bsp.h"
@@ -17,6 +18,12 @@ static bool locked[MAX_AP];
 static volatile bool busy;
 
 static void say(const char *text) { lv_label_set_text(status, text); }
+
+static void say_choose(void)
+{
+    if (setup_code()[0]) lv_label_set_text_fmt(status, "Choose your Wi-Fi, or use the Morph app\nwith code %s", setup_code());
+    else say("Choose your Wi-Fi");
+}
 
 static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, int w)
 {
@@ -76,7 +83,7 @@ static void kb_cb(lv_event_t *e)
         lv_obj_add_flag(pw_box, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(list, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(refresh, LV_OBJ_FLAG_HIDDEN);
-        say("Choose your Wi-Fi");
+        say_choose();
     }
 }
 
@@ -155,10 +162,10 @@ static void scan_task(void *arg)
     lv_obj_remove_flag(list, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(refresh, LV_OBJ_FLAG_HIDDEN);
     char msg[96];
-    if (found) snprintf(msg, sizeof msg, "Choose your Wi-Fi");
+    if (found) say_choose();
     else if (err != ESP_OK) snprintf(msg, sizeof msg, "Couldn't scan for Wi-Fi (%s). Tap Refresh.", esp_err_to_name(err));
     else snprintf(msg, sizeof msg, "No networks found. It needs 2.4 GHz. Tap Refresh.");
-    say(msg);
+    if (!found) say(msg);
     display_unlock();
     busy = false;
     vTaskDelete(NULL);
@@ -177,12 +184,16 @@ static void scan(void)
 
 static void rescan_cb(lv_event_t *e) { scan(); }
 
-static void close_cb(lv_event_t *e)
+void wifi_pick_close(void)
 {
     if (busy) return;
+    display_lock(0);
     lv_obj_add_flag(layer, LV_OBJ_FLAG_HIDDEN);
+    display_unlock();
     ops->resume();
 }
+
+static void close_cb(lv_event_t *e) { wifi_pick_close(); }
 
 // ---- building it --------------------------------------------------------------------------------
 void wifi_pick_init(const wifi_pick_ops_t *o)
@@ -256,6 +267,14 @@ void wifi_pick_open(void)
     bool already = !lv_obj_has_flag(layer, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(layer, LV_OBJ_FLAG_HIDDEN);
     if (!already) scan();
+    display_unlock();
+}
+
+void wifi_pick_new_code(void)
+{
+    if (!wifi_pick_showing()) return;
+    display_lock(0);
+    if (!busy && lv_obj_has_flag(pw_box, LV_OBJ_FLAG_HIDDEN)) say_choose();
     display_unlock();
 }
 

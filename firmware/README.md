@@ -34,8 +34,12 @@ games are cleared, so choose Wi-Fi on the screen and link it again afterwards.
 
 **Wi-Fi from your phone:** a device with no Wi-Fi shows "Wi-Fi set-up" and a 4-digit code. In the Morph phone app, open
 Settings, then **Round device Wi-Fi**, pick the device, type the code, choose your network and enter its password. It's encrypted
-over Bluetooth, and the device ignores anyone without the code (a new code appears after five wrong tries). It also offers this when
-it can't join its own network for a minute, or when you say "set up Wi-Fi". It needs 2.4 GHz Wi-Fi.
+over Bluetooth, and the device ignores anyone without the code (a new code appears after five wrong tries). For
+a device that already has Wi-Fi, say "set up Wi-Fi" or tap Settings, **Bluetooth set-up**: it restarts into set-up, and goes
+back to normal by itself after 10 minutes. It needs 2.4 GHz Wi-Fi.
+
+**Your phone's connection when there's no Wi-Fi:** turn on the phone's hotspot (2.4 GHz) once and choose it on the Wi-Fi
+page. The device keeps the network it had as well, and whenever one is out of reach it tries the other.
 
 Or use the desktop app (Odysseus Companion). The **Round device** page flashes the newest firmware
 from the GitHub release over USB-C and sends your Wi-Fi and Worker address. Then Morpheus shows a
@@ -59,6 +63,12 @@ idf.py build flash monitor
 ```
 
 If flashing doesn't start, hold BOOT while you plug the board in.
+
+## BOOT button: apps, volume and Settings
+
+Press BOOT for the volume slider and the app list; press it again, from anywhere, to go back to Morpheus. **Settings** has
+Wi-Fi, Bluetooth set-up, unlinking, brightness, home screen, always-on clock, volume, "Hey Morpheus" on or off, battery,
+carry mode, checking for an update now, and restart (`main/settings.c`). Alarms and timers ring even at volume 0.
 
 ## Faces
 
@@ -112,4 +122,5 @@ Worker and waits there for changes from the phone and the players' links.
 - Carry mode (`carry` in `main/main.c`): not tried on the real board yet. Check that a touch wakes it, that an alarm rings
   on time, and how much battery a night takes.
 - Microphone gain (`esp_codec_dev_set_in_gain`, now 30 dB) if Morpheus mishears you or the sound clips.
-- Speaker volume (`esp_codec_dev_set_out_vol`, now 75).
+- Internal RAM: `heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)` after a few minutes of use. Simulated, it stays above
+  8 KB with 20 KB set aside for the radio. Secure connections are opened one at a time (`net.h`) to keep it there.
