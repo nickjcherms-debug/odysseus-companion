@@ -11,5 +11,5 @@ void table_ui(lv_obj_t *tileview, lv_event_cb_t talk_cb, volatile int64_t *last_
 void table_start(esp_codec_dev_handle_t spk, const char *url, const char *token);
 void table_apply(const cJSON *device);  // device.table: actions from a spoken answer
 bool table_showing(void);
-bool table_take_reply(void);            // true once after table_apply ran: show the Table when the answer ends
+bool table_take_reply(void);            // true once after a game change: call at the wake to clear, then after the answer
 void table_show(void);

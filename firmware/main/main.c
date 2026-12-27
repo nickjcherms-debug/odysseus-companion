@@ -835,6 +835,7 @@ static void talk_task(void *arg)
         }
         widgets_showing(showing, sizeof(showing));
         bool on_table = table_showing();
+        table_take_reply();  // only changes made while this answer plays open the Table
         widgets_go_home();  // from any page (a widget, the stopwatch): Morpheus listens on its own, then a widget slides back
         show(F_LISTENING, "Listening...");
         chirp(spk, 660, 990);

@@ -191,6 +191,7 @@ static void apply_one(const cJSON *a)  // from a task: not from LVGL
     const char *why = apply_locked(a);
     xSemaphoreGive(gm);
     if (!why && post_task_h) xTaskNotifyGive(post_task_h);
+    if (!why) replied = true;  // the answer may bring it, or the inbox wait may get there first
     bsp_display_lock(0);
     refresh();
     bsp_display_unlock();
@@ -634,7 +635,10 @@ void table_start(esp_codec_dev_handle_t spk, const char *u, const char *tok)
     token = tok;
     xSemaphoreTake(gm, portMAX_DELAY);
     if (load(&g)) { if (!g.over) last_change_us = esp_timer_get_time(); }
-    else game_init(&g);
+    else {
+        game_init(&g);
+        snprintf(g.id, sizeof g.id, "%08lx", (unsigned long)esp_random());  // a fresh id, so the Worker never takes it for an older copy
+    }
     xSemaphoreGive(gm);
     bsp_display_lock(0);
     lv_obj_remove_flag(info_lbl, LV_OBJ_FLAG_HIDDEN);
@@ -652,7 +656,6 @@ void table_apply(const cJSON *d)
     const cJSON *list = cJSON_GetObjectItem(d, "table"), *a;
     if (!cJSON_IsArray(list) || !cJSON_GetArraySize(list)) return;
     cJSON_ArrayForEach(a, list) apply_one(a);
-    replied = true;
 }
 
 bool table_showing(void)
