@@ -67,7 +67,16 @@ two hours. **It hasn't been tried on the real board or with your own voice yet.*
 The scripts that made it are in `tools/wake/`. Some of the sounds they download may only be used for non-commercial projects, so
 train again with other sounds before selling anything that uses this model.
 
+## Table
+
+`main/game.c` holds the life counter's rules and has no LVGL or network in it, so it's tested on a PC:
+`cc -Imain -I$IDF_PATH/components/json/cJSON tools/game/game_test.c main/game.c $IDF_PATH/components/json/cJSON/cJSON.c -lm && ./a.out`.
+`main/table.c` draws it (tile right of the stopwatch), saves it to flash after each change, sends it to the
+Worker and waits there for changes from the phone and the players' links.
+
 ## Things to tune on the real board
+
+- Table: the dial step (6 degrees a point), the 1.5 s before a change goes in, and the click's loudness.
 
 - Microphone gain (`esp_codec_dev_set_in_gain`, now 30 dB) if Morpheus mishears you or the sound clips.
 - Speaker volume (`esp_codec_dev_set_out_vol`, now 75).

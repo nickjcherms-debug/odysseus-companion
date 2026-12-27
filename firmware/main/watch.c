@@ -224,7 +224,7 @@ void watch_ui(lv_obj_t *tileview, lv_obj_t *home)
     steps_label = text(clock_layer, &lv_font_montserrat_20, 0xE0609A, 80);
 
     // Swipe up from Morpheus: stopwatch, timers and alarms.
-    lv_obj_t *tools = lv_tileview_add_tile(tileview, 0, 1, LV_DIR_TOP);
+    lv_obj_t *tools = lv_tileview_add_tile(tileview, 0, 1, LV_DIR_TOP | LV_DIR_RIGHT);  // right: the Table
     lv_obj_set_style_bg_color(tools, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(tools, LV_OPA_COVER, 0);
     lv_tileview_set_tile(tileview, home, LV_ANIM_OFF);

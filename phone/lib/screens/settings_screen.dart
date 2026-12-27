@@ -6,6 +6,7 @@ import '../odie_cloud.dart';
 import '../odysseus_api.dart';
 import '../updates.dart';
 import 'cloud_screen.dart';
+import 'table_screen.dart';
 import 'wifi_setup_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -84,6 +85,12 @@ class SettingsScreen extends StatelessWidget {
               ),
             ]),
             _section('Round device', [
+              ListTile(
+                leading: const Icon(Icons.casino_outlined),
+                title: const Text('Table (life counter)'),
+                subtitle: const Text('The game on the round device, your playgroup, past games, links for other players'),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TableScreen())),
+              ),
               ListTile(
                 leading: const Icon(Icons.wifi),
                 title: const Text('Round device Wi-Fi'),

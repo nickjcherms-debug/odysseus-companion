@@ -37,6 +37,7 @@
 #include "power.h"
 #include "setup.h"
 #include "watch.h"
+#include "table.h"
 
 static const char *TAG = "odie";
 
@@ -137,6 +138,7 @@ static void ui_init(void)
     lv_label_set_text(battery_label, "");
     lv_obj_align(battery_label, LV_ALIGN_TOP_MID, 0, 22);
     watch_ui(tileview, home_tile);
+    table_ui(tileview, touch_cb, &last_activity_us);
     widgets_init(tileview, home_tile, cfg_url, cfg_token, touch_cb, &last_activity_us);
     bsp_display_unlock();
 }
@@ -400,6 +402,7 @@ static void apply_device(const cJSON *d)
     if (cJSON_IsTrue(cJSON_GetObjectItem(d, "restart"))) restart_after_reply = true;
     if (cJSON_IsTrue(cJSON_GetObjectItem(d, "wifi_setup"))) setup_start(save_wifi);
     watch_apply(d);
+    table_apply(d);
 }
 
 // The answer in pieces, spoken while the rest is still being written (relay/src/speak.js): a letter, four bytes of
@@ -786,6 +789,7 @@ static void talk_task(void *arg)
     esp_codec_dev_handle_t spk = audio_start();
     esp_codec_dev_set_out_vol(spk, 75);
     watch_start(spk);
+    table_start(spk, cfg_url, cfg_token);
 
     rec = heap_caps_malloc(MAX_REC, MALLOC_CAP_SPIRAM);
     up_done = xSemaphoreCreateBinary();
@@ -830,6 +834,8 @@ static void talk_task(void *arg)
             continue;
         }
         widgets_showing(showing, sizeof(showing));
+        bool on_table = table_showing();
+        table_take_reply();  // only changes made while this answer plays open the Table
         widgets_go_home();  // from any page (a widget, the stopwatch): Morpheus listens on its own, then a widget slides back
         show(F_LISTENING, "Listening...");
         chirp(spk, 660, 990);
@@ -896,6 +902,7 @@ static void talk_task(void *arg)
         if (!finished) brain_reset();
         widgets_refresh();  // Morpheus may have just made, changed or removed one
         if (reply_widget[0]) widgets_show(reply_widget);
+        else if (table_take_reply() || on_table) table_show();
         else if (showing[0]) widgets_show(showing);
         last_talk_us = esp_timer_get_time();
         if (restart_after_reply) {
