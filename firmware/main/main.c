@@ -108,6 +108,9 @@ static void touch_cb(lv_event_t *e)
     }
 }
 
+// Any touch anywhere (a page, the Wi-Fi keyboard, a menu) counts, not only touches on the pages that listen for it.
+static void any_touch_cb(lv_event_t *e) { last_activity_us = esp_timer_get_time(); }
+
 static void ui_init(void)
 {
     bsp_display_start();
@@ -116,6 +119,7 @@ static void ui_init(void)
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_indev_set_long_press_time(lv_indev_get_next(NULL), 300);
+    lv_indev_add_event_cb(lv_indev_get_next(NULL), any_touch_cb, LV_EVENT_PRESSED, NULL);
     tileview = lv_tileview_create(scr);
     lv_obj_set_style_bg_color(tileview, lv_color_black(), 0);
     lv_obj_set_scrollbar_mode(tileview, LV_SCROLLBAR_MODE_OFF);
@@ -741,6 +745,7 @@ static void screen_task(void *arg)
         int64_t idle = esp_timer_get_time() - last_activity_us;
         int dim = bright_max / 5 < 5 ? 5 : bright_max / 5;
         int want = (holding || idle < 30LL * 1000000) ? bright_max : idle < 120LL * 1000000 ? dim : 0;
+        if (want == 0 && wifi_pick_showing()) want = dim;  // never dark while it's waiting for you to choose Wi-Fi
         want = watch_screen(holding ? 0 : idle, want, plugged);
         if (want != level) {
             bsp_display_lock(0);
