@@ -1,6 +1,7 @@
 // See watch.h. The clock chip is a PCF85063 (I2C 0x51) and the motion chip a QMI8658 (0x6B or 0x6A), both on the
 // board's shared I2C bus; the accelerometer settings follow xiaozhi-esp32's QMI8658 code (MIT).
 #include "watch.h"
+#include "wifi_pick.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -139,6 +140,8 @@ static void start_ring(const char *text, bool can_snooze)
     bsp_display_unlock();
 }
 
+static void wifi_btn_cb(lv_event_t *e) { wifi_pick_open(); }
+
 static void sw_cb(lv_event_t *e)
 {
     int64_t now = esp_timer_get_time();
@@ -235,6 +238,7 @@ void watch_ui(lv_obj_t *tileview, lv_obj_t *home)
     sw_go = button(tools, "Start", sw_cb, NULL, -80, -20);
     button(tools, "Reset", sw_cb, (void *)1, 80, -20);
     list_label = text(tools, &lv_font_montserrat_20, 0xF2E6EE, 85);
+    lv_obj_set_size(button(tools, LV_SYMBOL_WIFI " Wi-Fi", wifi_btn_cb, NULL, 0, 165), 130, 52);  // choose a network here
 
     ring_layer = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(ring_layer);

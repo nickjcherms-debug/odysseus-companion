@@ -22,6 +22,15 @@ Not yet: raise to wake and your custom voice. Echo cancelling, the battery setti
 
 ## Set it up
 
+**Wi-Fi on the screen:** a device with no Wi-Fi (or one that can't join its network for a minute) opens a Wi-Fi page by
+itself: tap your network, type the password on the keyboard (the eye shows what you typed) and tap the check key. It joins,
+saves it and restarts. Open it any time with the Wi-Fi button on the stopwatch page (swipe up from Morpheus), or say
+"set up Wi-Fi". Networks with no name (hidden) can be set from the phone or over USB instead.
+
+**Flashing without the desktop app:** in Chrome or Edge, open https://espressif.github.io/esptool-js/, connect at 921600,
+add `Morpheus-firmware-full.bin` at address `0x0` and Program. This full image starts fresh: Wi-Fi, the link and saved
+games are cleared, so choose Wi-Fi on the screen and link it again afterwards.
+
 **Wi-Fi from your phone:** a device with no Wi-Fi shows "Wi-Fi set-up" and a 4-digit code. In the Morph phone app, open
 Settings, then **Round device Wi-Fi**, pick the device, type the code, choose your network and enter its password. It's encrypted
 over Bluetooth, and the device ignores anyone without the code (a new code appears after five wrong tries). It also offers this when
