@@ -367,30 +367,55 @@ class Updater:
                 self.cfg.last_good_commit = previous
                 save(self.cfg)
                 self.live.stop()
+                # Hand edits to Odysseus's files would stop git from updating them: set them aside, update, put them back.
+                edited = git(r, "status", "--porcelain", "--untracked-files=no", log=log).strip()
+                if edited:
+                    git(r, "stash", "push", "-m", f"Morpheus: your edits before updating to {target[:10]}", log=log)
                 try:
                     git(r, "merge", "--ff-only", target, log=log)
                     self._install(r, srv.venv_python(r), log)
                 except UpdateError as e:
                     log.write(f"ERROR: {e}\n")
-                    self._restore(previous, log)
+                    self._restore(previous, log, bool(edited))
                     self._set(busy=False, message=f"Couldn't apply ({e}). Restored the previous version.")
                     return False
+                note = ""
+                if edited:
+                    try:
+                        git(r, "stash", "apply", log=log)
+                        note = " Your own edits to Odysseus's files were kept."
+                    except UpdateError:
+                        git(r, "reset", "--hard", "HEAD", log=log)  # undo the half-applied edits; the stash still has them
+                        note = (f" Your own edits ({', '.join(x[3:] for x in edited.splitlines())}) clash with the new version, "
+                                f"so they're saved aside as a git stash in {r}, and the update went in without them.")
                 # The live install reads its own .env, so no extra settings here.
                 ok = self.live.start() and all(c["ok"] for c in health_checks(self.cfg.port, (srv.venv_python(r), r, {})))
                 if not ok:
-                    self._restore(previous, log)
+                    self._restore(previous, log, bool(edited))
                     self._set(busy=False, message="The updated server failed its checks, "
-                              "so the previous version was put back.")
+                              "so the previous version was put back" + (" with your own edits." if edited else "."))
                     return False
+                if note.startswith(" Your own edits to"):
+                    git(r, "stash", "drop", log=log)
             self._set(busy=False, result="applied", available=None,
-                      message="Update applied. The previous version is kept for rollback.")
+                      message="Update applied. The previous version is kept for rollback." + note)
             return True
         finally:
             self.lock.release()
 
-    def _restore(self, commit: str, log) -> None:
+    def _restore(self, commit: str, log, stashed: bool = False) -> None:
         self.live.stop()
-        git(self.root, "reset", "--keep", commit, log=log)
+        r = self.root
+        # Back to exactly that version plus any hand edits: set them aside, switch, put them back.
+        if not stashed and git(r, "status", "--porcelain", "--untracked-files=no", log=log).strip():
+            git(r, "stash", "push", "-m", f"Morpheus: your edits before going back to {commit[:10]}", log=log)
+            stashed = True
+        git(r, "reset", "--hard", commit, log=log)
+        if stashed:
+            try:
+                git(r, "stash", "pop", log=log)
+            except UpdateError:  # they clash with that version: it stays clean, the edits stay in the stash
+                git(r, "reset", "--hard", commit, log=log)
         try:
             self._install(self.root, srv.venv_python(self.root), log)
         finally:

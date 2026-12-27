@@ -137,8 +137,13 @@ def test_start_stop_and_updates(world):
     assert up.test(signed["target"]) is True, up.state
     ready = next(c for c in up.state["checks"] if c["name"] == "Database and data folder ready")
     assert ready["ok"] and "sign-in" in ready["detail"]
+    # Someone edited the live app.py by hand: the update still goes in, and the edit is kept.
+    (live / "app.py").write_text("# my own note\n" + (live / "app.py").read_text())
     assert up.apply() is True, up.state
     assert up.current()["commit"] == signed["target"]
+    assert (live / "app.py").read_text().startswith("# my own note\n")
+    assert "kept" in up.state["message"]
+    assert git(live, "stash", "list") == ""
 
     # A broken release: held back, live untouched.
     (work / "app.py").write_text(BAD_APP)
@@ -152,9 +157,10 @@ def test_start_stop_and_updates(world):
         up.apply()
     assert up.current()["commit"] == signed["target"]
 
-    # Forcing it: the post-apply check fails, so the previous version comes back.
+    # Forcing it: the post-apply check fails, so the previous version comes back, hand edit included.
     assert up.apply(force=True) is False
     assert up.current()["commit"] == signed["target"]
+    assert (live / "app.py").read_text().startswith("# my own note\n")
     assert srv.is_healthy(cfg.port)
 
     # Rollback to the version before the last successful apply.
@@ -162,6 +168,14 @@ def test_start_stop_and_updates(world):
     assert up.rollback() is True
     assert git(live, "rev-parse", "HEAD") == first
     assert srv.is_healthy(cfg.port)
+
+    # A hand edit that clashes with the update: the update goes in, the edit is saved aside as a git stash.
+    (live / "app.py").write_text(GOOD_APP.replace('Route("/api/ready", ready)', 'Route("/api/ready",  ready)'))
+    assert up.test(signed["target"]) is True, up.state
+    assert up.apply() is True, up.state
+    assert (live / "app.py").read_text() == SIGNED_IN_READY_APP
+    assert "saved aside" in up.state["message"]
+    assert "your edits" in git(live, "stash", "list")
 
     server.stop()
     assert not srv.is_healthy(cfg.port)
