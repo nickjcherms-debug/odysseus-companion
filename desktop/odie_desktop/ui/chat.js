@@ -42,10 +42,54 @@ function drawChats(list) {
     if (c.id === ct.id) b.setAttribute("aria-current", "page");
     if (ct.live[c.id] && c.id !== ct.id) b.append(el("span", "ct-snippet", "Answering…"));
     b.onclick = () => { openChat(c.id); sideOpen(false); };
-    li.append(b);
+    const more = el("button", "ct-icon", "⋯"), menu = el("div", "ct-chat-menu");
+    more.type = "button";
+    more.setAttribute("aria-label", "Options for " + c.name);
+    more.setAttribute("aria-expanded", "false");
+    more.onclick = () => { menu.hidden = !menu.hidden; more.setAttribute("aria-expanded", !menu.hidden); };
+    menu.hidden = true;
+    menu.append(...[["Rename", renameChat], ["Delete", deleteChat]].map(([text, fn]) => {
+      const a = el("button", "btn quiet", text);
+      a.type = "button";
+      a.setAttribute("aria-label", `${text} ${c.name}`);
+      a.onclick = () => fn(c.id, c.name);
+      return a;
+    }));
+    li.append(b, more, menu);
     return li;
   }));
   $("ct-none").hidden = !!list.length;
+  $("ct-delete-all").hidden = !ct.chats.length;
+}
+function renameChat(id, name) {
+  ct.renaming = id;
+  $("rn-name").value = name;
+  $("rename").showModal();
+  $("rn-name").select();
+}
+async function deleteChat(id, name) {
+  if (!confirm(`Delete "${name}"? This can't be undone.`)) return;
+  const r = await api.chat_delete(id);
+  if (!r.ok) return ctProblem(r.error);
+  if (id === ct.id) newChat();
+  else $("ct-new").focus();
+  await loadChats();
+  search();  // the list may be showing search results
+}
+async function deleteAllChats() {
+  const n = ct.chats.length;
+  if (!confirm(`Delete ${n === 1 ? "your 1 chat" : `all ${n} chats`}? They go from Odysseus too, and this can't be undone.`)) return;
+  const b = $("ct-delete-all");
+  b.disabled = true;
+  b.textContent = "Deleting…";
+  const r = await api.chat_delete_all();
+  b.disabled = false;
+  b.textContent = "Delete all";
+  $("ct-search").value = "";
+  newChat();
+  await loadChats();
+  if (!r.ok) ctProblem(r.error);
+  else if (r.data.left) ctProblem(`${r.data.left} not deleted. ${r.data.why}`);
 }
 let searching = 0;
 async function search() {
@@ -386,23 +430,19 @@ function chatWire() {
     $("ct-latest").hidden = ct.stick;
   };
   $("ct-latest").onclick = () => { ct.stick = true; follow(); };
-  $("ct-rename").onclick = () => { $("rn-name").value = $("ct-title").textContent; $("rename").showModal(); $("rn-name").select(); };
+  $("ct-rename").onclick = () => renameChat(ct.id, $("ct-title").textContent);
+  $("ct-delete-all").onclick = deleteAllChats;
   $("rn-cancel").onclick = () => $("rename").close();
   $("rn-form").onsubmit = async (e) => {
     e.preventDefault();
-    const name = $("rn-name").value.trim(), r = name ? await api.chat_rename(ct.id, name) : { ok: true };
+    const name = $("rn-name").value.trim(), r = name ? await api.chat_rename(ct.renaming, name) : { ok: true };
     $("rename").close();
     if (!r.ok) return ctProblem(r.error);
-    if (name) $("ct-title").textContent = name;
-    loadChats();
+    if (name && ct.renaming === ct.id) $("ct-title").textContent = name;
+    await loadChats();
+    search();
   };
-  $("ct-delete").onclick = async () => {
-    if (!confirm(`Delete "${$("ct-title").textContent}"? This can't be undone.`)) return;
-    const r = await api.chat_delete(ct.id);
-    if (!r.ok) return ctProblem(r.error);
-    newChat();
-    loadChats();
-  };
+  $("ct-delete").onclick = () => deleteChat(ct.id, $("ct-title").textContent);
   $("st-start-on").value = keep.get("startOn", "chat");
   $("st-start-on").onchange = () => keep.set("startOn", $("st-start-on").value);
   pvWire();

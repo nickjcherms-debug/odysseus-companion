@@ -131,3 +131,16 @@ def test_a_spoken_question_gets_its_words_as_they_come(ready):
     assert answer.startswith("Here is the page.") and "".join(p for _, p in parts).strip() == answer
     assert len(parts) > 10 and parts[-1][0] - parts[0][0] > 2, "handed over while it was being written"
     assert acct.ask_odysseus("hello")  # and the way without pieces still works
+
+
+def test_delete_all_leaves_starred_and_says_why(ready):
+    c = ready.chat
+    ids = []
+    for text in ("one", "two"):
+        ids.append(c.send(None, text, ready.ep, "script-1", False, ready.world.ody)["id"])
+        finish(ready.events, 30)
+    ready.world.ody.call("POST", f"/api/session/{ids[0]}/important", form={"important": "true"})
+    assert c.delete_all() == {"left": 1, "why": "Unstar the session before deleting it"}
+    assert [x["id"] for x in c.chats()] == [ids[0]]
+    ready.world.ody.call("POST", f"/api/session/{ids[0]}/important", form={"important": "false"})
+    assert c.delete_all() == {"left": 0, "why": ""} and c.chats() == []

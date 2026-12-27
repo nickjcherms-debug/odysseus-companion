@@ -17,7 +17,7 @@
     <button type="button" class="ct-nav" id="ct-pictures"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.500"/><path d="m5 17 5-4 3 2.500 3-3 3 3"/></svg>Pictures and videos</button>
     <button type="button" class="ct-nav" id="ct-more"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c3 2 6 2 9 0s6-2 9 0M12 3v11M12 4l6 8h-6"/></svg>More in Odysseus</button>
     <label class="ct-find"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="hidden-text">Search chats</span><input id="ct-search" type="search" placeholder="Search chats"></label>
-    <h2 class="ct-label">Recent</h2>
+    <div class="ct-recent"><h2 class="ct-label">Recent</h2><button type="button" class="btn quiet" id="ct-delete-all" hidden>Delete all</button></div>
     <ul id="ct-chats" class="ct-chats"></ul>
     <p id="ct-none" class="muted small" hidden>No chats here yet.</p>
     <button type="button" class="ct-nav" id="ct-settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
@@ -287,6 +287,7 @@
         <p class="studio-error" id="studio-error" role="alert" hidden></p>
         <div class="row"><button class="btn primary" id="studio-setup">Set up</button></div>
       </div>
+      <div class="row"><button class="btn" id="studio-clear" hidden>Clear notices</button></div>
       <div id="studio-cards" aria-live="polite" class="studio-list"></div>
       <div class="card form">
         <h2>Add from GitHub</h2>

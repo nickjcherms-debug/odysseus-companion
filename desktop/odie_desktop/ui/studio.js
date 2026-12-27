@@ -116,6 +116,7 @@ async function studioRefresh() {
   $("studio-setup").disabled = !!s.progress;
   $("studio-setup").textContent = s.linked && s.status.ready ? "Repair" : "Set up";
   $("studio-add").disabled = !!s.progress;
+  $("studio-clear").hidden = !s.error && s.jobs.every((j) => j.state === "waiting" || j.state === "running");
   if (!studio.models) studioModels(s.models);
   if (window.chatStudio) chatStudio(s.jobs.filter((j) => j.state === "waiting"), s.named);
   // Redraw only when something changed, so typing in a card and scrolling aren't interrupted.
@@ -157,6 +158,12 @@ $("studio-add").onclick = async () => {
   $("studio-add-error").hidden = !errors.length;
   $("studio-add-error").textContent = errors.join("\n\n");
   studioRefresh();
+};
+$("studio-clear").onclick = async () => {
+  await odieCall("studio_clear");
+  $("studio-add-error").hidden = true;
+  await studioRefresh();
+  $("studio-title").focus();
 };
 $("studio-memory").onclick = async () => { await odieCall("studio_copy_memory"); studioRefresh(); };
 $("studio-models-save").onclick = () => {

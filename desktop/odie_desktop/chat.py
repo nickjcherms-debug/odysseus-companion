@@ -88,6 +88,7 @@ class Chat:
                 raise ChatError("That chat no longer exists.") from None
             try:
                 why = json.loads(e.read()).get("detail")
+                why = why.get("message") if isinstance(why, dict) else why
             except (ValueError, AttributeError):
                 why = None
             raise ChatError(why if isinstance(why, str) else f"Odysseus had a problem ({e.code}). Try again.") from None
@@ -155,6 +156,19 @@ class Chat:
         if chat_id in self._live:
             self.stop(chat_id)
         self._json("DELETE", "/api/session/" + self._id(chat_id))
+
+    def delete_all(self) -> dict:
+        """Every chat in the list. Archived ones aren't shown here, so they stay; Odysseus itself refuses starred ones."""
+        kept = {}
+        for c in self.chats():
+            try:
+                self.delete(c["id"])
+            except ChatError as e:
+                if getattr(e, "slow", False):
+                    raise
+                kept[c["id"]] = str(e)
+        left = [c["id"] for c in self.chats()]  # also says so if Odysseus has stopped
+        return {"left": len(left), "why": next((kept[i] for i in left if i in kept), "")}
 
     def stop(self, chat_id: str) -> None:
         live = self._live.get(chat_id)

@@ -29,6 +29,7 @@ Under **Settings** you can make the app open on the old Overview page instead.
 - **Use tools:** when it's on, your message goes to Odysseus as you, so sign in to Odysseus first. Odysseus asks before
   anything it considers risky, and only your click answers. When it's off, Odysseus still uses a few built-in tools for
   messages that clearly ask for them, such as adding a note or a reminder, but not Studio's or other connectors'.
+- **⋯** beside a chat renames or deletes it. **Delete all** clears the whole list, except chats starred in Odysseus.
 - **Do something in Studio…** writes a tool's full name into your message. Odysseus needs to see it there before it hands the
   model a tool that does something.
 

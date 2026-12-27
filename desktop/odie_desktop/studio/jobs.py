@@ -25,6 +25,7 @@ class Job:
     cancel: Optional[Callable[[], None]] = field(default=None, repr=False)  # cleans up if it's declined or expires
     choices: list = field(default_factory=list)  # {name, about, text} each, when the owner may take only some
     picked: Optional[list] = None  # positions in choices; None means all of them
+    cleared: bool = False  # off the page, but Odysseus can still ask how it ended
 
     @property
     def phone_text(self) -> str:
@@ -98,6 +99,12 @@ class Jobs:
         with self._lock:
             self._expire()
             return list(self._jobs.values())[-20:]
+
+    def clear(self) -> None:
+        """Takes finished cards off the page. Ones waiting for the owner or still working stay."""
+        with self._lock:
+            for j in self._jobs.values():
+                j.cleared = j.cleared or j.state not in ("waiting", "running")
 
     def edit(self, job_id: str, text: str) -> bool:
         with self._lock:

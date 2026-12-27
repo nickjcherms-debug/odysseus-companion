@@ -17,6 +17,11 @@ html[style*="zoom: 1.4"] .chat-app{height:calc(100vh / 1.4)}
 .ct-find input{width:100%;min-height:44px;padding-left:44px!important;border-color:var(--line)!important;border-radius:12px!important}
 .ct-label{margin:14px 12px 4px;font-size:13px;color:var(--muted)}
 .ct-chats{flex:1 1 0;min-height:60px;margin:0;padding:0;list-style:none;overflow:auto}
+.ct-recent{display:flex;align-items:center;justify-content:space-between}.ct-recent .btn{font-size:13px}
+.ct-chats li{display:flex;flex-wrap:wrap;align-items:center}.ct-chats li .ct-chat{flex:1;min-width:0;width:auto}
+.ct-chats .ct-icon{opacity:0}.ct-chats li:hover .ct-icon,.ct-chats .ct-icon:focus-visible,.ct-chats .ct-icon[aria-expanded=true]{opacity:1}
+@media (hover:none),(prefers-contrast:more){.ct-chats .ct-icon{opacity:1}}
+.ct-chat-menu{flex-basis:100%;display:flex;gap:4px;padding:0 0 6px 4px}
 .ct-chat{display:block;padding:9px 12px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ct-chat[aria-current]{color:var(--text);font-weight:500}
 .ct-snippet{display:block;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:400;color:var(--muted)}
