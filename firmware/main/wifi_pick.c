@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "bsp/esp-bsp.h"
+#include "display.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -35,7 +36,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, in
 static void join_task(void *arg)
 {
     bool ok = ops->join(chosen, typed);
-    bsp_display_lock(0);
+    display_lock(0);
     if (ok) {
         ops->save(chosen, typed);
         say("Connected. Restarting...");
@@ -43,7 +44,7 @@ static void join_task(void *arg)
         say("Couldn't join. Check the password and try again.");
         lv_obj_remove_flag(pw_box, LV_OBJ_FLAG_HIDDEN);
     }
-    bsp_display_unlock();
+    display_unlock();
     busy = false;
     if (ok) {
         vTaskDelay(pdMS_TO_TICKS(1200));
@@ -142,7 +143,7 @@ static void scan_task(void *arg)
             found++;
         }
     }
-    bsp_display_lock(0);
+    display_lock(0);
     lv_obj_clean(list);
     for (int i = 0; i < found; i++) {
         char line[48];
@@ -158,7 +159,7 @@ static void scan_task(void *arg)
     else if (err != ESP_OK) snprintf(msg, sizeof msg, "Couldn't scan for Wi-Fi (%s). Tap Refresh.", esp_err_to_name(err));
     else snprintf(msg, sizeof msg, "No networks found. It needs 2.4 GHz. Tap Refresh.");
     say(msg);
-    bsp_display_unlock();
+    display_unlock();
     busy = false;
     vTaskDelete(NULL);
 }
@@ -187,7 +188,7 @@ static void close_cb(lv_event_t *e)
 void wifi_pick_init(const wifi_pick_ops_t *o)
 {
     ops = o;
-    bsp_display_lock(0);
+    display_lock(0);
     layer = lv_obj_create(lv_layer_top());  // above every page
     lv_obj_set_size(layer, 466, 466);
     lv_obj_center(layer);
@@ -245,23 +246,23 @@ void wifi_pick_init(const wifi_pick_ops_t *o)
     lv_keyboard_set_textarea(kb, pw_ta);
     lv_obj_add_event_cb(kb, kb_cb, LV_EVENT_ALL, NULL);
     lv_obj_add_flag(pw_box, LV_OBJ_FLAG_HIDDEN);
-    bsp_display_unlock();
+    display_unlock();
 }
 
 void wifi_pick_open(void)
 {
     if (!ops) return;
-    bsp_display_lock(0);
+    display_lock(0);
     bool already = !lv_obj_has_flag(layer, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(layer, LV_OBJ_FLAG_HIDDEN);
     if (!already) scan();
-    bsp_display_unlock();
+    display_unlock();
 }
 
 bool wifi_pick_showing(void)
 {
-    bsp_display_lock(0);
+    display_lock(0);
     bool on = layer && !lv_obj_has_flag(layer, LV_OBJ_FLAG_HIDDEN);
-    bsp_display_unlock();
+    display_unlock();
     return on;
 }

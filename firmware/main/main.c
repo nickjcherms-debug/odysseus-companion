@@ -30,6 +30,7 @@
 #include "esp_system.h"
 #include <stdio.h>
 #include "bsp/esp-bsp.h"
+#include "display.h"
 #include "esp_codec_dev.h"
 #include "lvgl.h"
 #include "widgets.h"
@@ -83,10 +84,10 @@ static volatile int64_t last_activity_us;  // touches and new messages keep the 
 static void show(int face, const char *text)
 {
     last_activity_us = esp_timer_get_time();
-    bsp_display_lock(0);
+    display_lock(0);
     lv_image_set_src(face_img, &faces[face]);
     lv_label_set_text(caption, text);
-    bsp_display_unlock();
+    display_unlock();
 }
 
 // Hold anywhere to talk. A long press, so a swipe between pages doesn't start listening.
@@ -113,9 +114,9 @@ static void any_touch_cb(lv_event_t *e) { last_activity_us = esp_timer_get_time(
 
 static void ui_init(void)
 {
-    bsp_display_start();
+    display_start();
     bsp_display_brightness_set(80);
-    bsp_display_lock(0);
+    display_lock(0);
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_indev_set_long_press_time(lv_indev_get_next(NULL), 300);
@@ -146,7 +147,7 @@ static void ui_init(void)
     watch_ui(tileview, home_tile);
     table_ui(tileview, touch_cb, &last_activity_us);
     widgets_init(tileview, home_tile, cfg_url, cfg_token, touch_cb, &last_activity_us);
-    bsp_display_unlock();
+    display_unlock();
 }
 
 // ---- settings saved on the device (NVS), set over USB by the desktop app ----
@@ -749,9 +750,9 @@ static void screen_task(void *arg)
         if (want == 0 && wifi_pick_showing()) want = dim;  // never dark while it's waiting for you to choose Wi-Fi
         want = watch_screen(holding ? 0 : idle, want, plugged);
         if (want != level) {
-            bsp_display_lock(0);
+            display_lock(0);
             bsp_display_brightness_set(want);
-            bsp_display_unlock();
+            display_unlock();
             level = want;
         }
         vTaskDelay(pdMS_TO_TICKS(250));
@@ -782,9 +783,9 @@ static void device_task(void *arg)
         if (has_power && power_read(&pct, &charging, &on_battery)) {
             char text[48];
             snprintf(text, sizeof(text), "%s%d%%", charging ? LV_SYMBOL_CHARGE " " : "", pct);
-            bsp_display_lock(0);
+            display_lock(0);
             lv_label_set_text(battery_label, text);
-            bsp_display_unlock();
+            display_unlock();
             if (on_battery && pct <= 15 && !warned && !talking_back) {
                 warned = true;
                 snprintf(text, sizeof(text), "Battery low: %d%%", pct);
@@ -841,9 +842,9 @@ static int loudness(const int16_t *pcm, int n)
 static void step(const char *what)
 {
     ESP_LOGI(TAG, "start-up: %s", what);
-    bsp_display_lock(0);
+    display_lock(0);
     lv_label_set_text(caption, what);
-    bsp_display_unlock();
+    display_unlock();
 }
 
 static void talk_task(void *arg)

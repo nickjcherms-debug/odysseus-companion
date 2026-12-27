@@ -1,0 +1,114 @@
+#include "display.h"
+#include "bsp/esp-bsp.h"
+#include "bsp/display.h"
+#include "bsp/touch.h"
+#include "esp_heap_caps.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_touch.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
+#define W 466
+#define H 466
+#define ROWS 20  // two buffers of 466 x 20 pixels: 37 KB of DMA-capable internal RAM
+
+static const char *TAG = "display";
+static SemaphoreHandle_t lock;
+static esp_lcd_panel_handle_t panel;
+static esp_lcd_touch_handle_t touch;
+
+bool display_lock(int timeout_ms)
+{
+    return xSemaphoreTakeRecursive(lock, timeout_ms ? pdMS_TO_TICKS(timeout_ms) : portMAX_DELAY) == pdTRUE;
+}
+
+void display_unlock(void) { xSemaphoreGiveRecursive(lock); }
+
+// The panel takes windows that start on an even pixel and are an even number of pixels wide and tall.
+static void rounder(lv_event_t *e)
+{
+    lv_area_t *a = lv_event_get_param(e);
+    a->x1 &= ~1;
+    a->y1 &= ~1;
+    a->x2 |= 1;
+    a->y2 |= 1;
+}
+
+static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    lv_draw_sw_rgb565_swap(px, lv_area_get_size(a));  // the panel wants the high byte first
+    esp_lcd_panel_draw_bitmap(panel, a->x1, a->y1, a->x2 + 1, a->y2 + 1, px);
+    // lv_display_flush_ready() comes from sent() once the panel has the whole buffer.
+}
+
+static bool sent(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *ev, void *ctx)
+{
+    lv_display_flush_ready((lv_display_t *)ctx);
+    return false;
+}
+
+static void read_touch(lv_indev_t *in, lv_indev_data_t *data)
+{
+    esp_lcd_touch_point_data_t p[1];
+    uint8_t n = 0;
+    esp_lcd_touch_read_data(touch);
+    if (esp_lcd_touch_get_data(touch, p, &n, 1) == ESP_OK && n > 0) {
+        data->point.x = p[0].x;
+        data->point.y = p[0].y;
+        data->state = LV_INDEV_STATE_PRESSED;
+    } else {
+        data->state = LV_INDEV_STATE_RELEASED;
+    }
+}
+
+static uint32_t tick_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+static void lvgl_task(void *arg)
+{
+    for (;;) {
+        display_lock(0);
+        uint32_t wait = lv_timer_handler();
+        display_unlock();
+        if (wait < 5) wait = 5;
+        if (wait > 30) wait = 30;
+        vTaskDelay(pdMS_TO_TICKS(wait));
+    }
+}
+
+lv_display_t *display_start(void)
+{
+    lock = xSemaphoreCreateRecursiveMutex();
+    esp_lcd_panel_io_handle_t io;
+    const bsp_display_config_t pcfg = {.max_transfer_sz = W * ROWS * 2};
+    ESP_ERROR_CHECK(bsp_display_new(&pcfg, &panel, &io));
+    bsp_display_cfg_t tcfg = {.touch_flags = {.swap_xy = 0, .mirror_x = 1, .mirror_y = 1}};  // as the BSP sets it
+    if (bsp_touch_new(&tcfg, &touch) != ESP_OK) ESP_LOGE(TAG, "no touch");
+
+    lv_init();
+    lv_tick_set_cb(tick_ms);
+    lv_display_t *d = lv_display_create(W, H);
+    size_t bytes = W * ROWS * 2;
+    void *b1 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    void *b2 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    assert(b1 && b2);
+    lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(d, b1, b2, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(d, flush);
+    lv_display_add_event_cb(d, rounder, LV_EVENT_INVALIDATE_AREA, NULL);
+    const esp_lcd_panel_io_callbacks_t cbs = {.on_color_trans_done = sent};
+    ESP_ERROR_CHECK(esp_lcd_panel_io_register_event_callbacks(io, &cbs, d));
+
+    if (touch) {
+        lv_indev_t *in = lv_indev_create();
+        lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
+        lv_indev_set_read_cb(in, read_touch);
+        lv_indev_set_display(in, d);
+    }
+    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 8192, NULL, 4, NULL, 1);
+    ESP_LOGI(TAG, "display started");
+    return d;
+}
