@@ -66,7 +66,11 @@ details.adv summary{cursor:pointer;color:var(--muted);min-height:32px}
 
 .studio-list{display:flex;flex-direction:column;gap:14px}
 .studio-list pre{margin:0;padding:12px;border-radius:10px;background:var(--panel);color:var(--soft);font:13px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}
+.tool-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:420px;overflow:auto}
+.tool-list li{padding:10px 12px;border-radius:10px;background:var(--panel)}
+.tool-list .check{min-height:32px;color:var(--text);cursor:pointer}.tool-list .check input{flex:none}.tool-list .check .muted{display:block}
+.tool-list details{margin-left:30px}.tool-list summary{min-height:28px}
 .studio-error{color:var(--bad);margin:0;white-space:pre-wrap}
-.card.failed p{white-space:pre-wrap;overflow-wrap:anywhere}
+.card.failed p,.studio-list .card p{white-space:pre-wrap;overflow-wrap:anywhere}
 h1,h2,.brand{font-family:Outfit,"Segoe UI",sans-serif;font-weight:500}
 .nav.back{color:#FF8CC4}

@@ -165,7 +165,7 @@ def offer(monkeypatch, files, name):
 
     def no_downloads(*a):  # this machine's workspace has no way to npm or pip
         p = real(*a)
-        p.setup = ["echo set up > ready"]
+        p.setup = ["echo set up > ready"] if p.setup else []
         return p
     monkeypatch.setattr(repos, "inspect", no_downloads)
 
@@ -340,6 +340,49 @@ def test_odysseus_stopping_mid_install_is_cleaned_up_later(world, monkeypatch, s
     world.installer.sweep()
     assert not any(x["name"].startswith("roll") for x in real("GET", "/api/skills")["skills"])
     assert world.installer._load() == []
+
+
+def test_install_all_and_some(world, monkeypatch):
+    skill = '---\nname: %s\ndescription: "Helps"\n---\n\n## Procedure\n1. go\n'
+    package = {"dependencies": {"@modelcontextprotocol/sdk": "1"}, "bin": {"x": "server.js"}}
+    offer(monkeypatch, {**{f"skills/{n}/SKILL.md": skill % n for n in ("one", "two")}, "skills/two/run.sh": "echo two",
+                        "src/dicea/server.js": MCP_SERVER, "src/dicea/package.json": json.dumps(package),
+                        "src/diceb/server.js": MCP_SERVER, "src/diceb/package.json": json.dumps(package),
+                        "src/broken/server.js": "process.exit(1)", "src/broken/package.json": json.dumps(package)}, "kit")
+    restarts = []
+    real = world.app.server.restart
+    monkeypatch.setattr(world.app.server, "restart", lambda: restarts.append(1) or real())
+    first = world.installer.read("x")
+    assert [c["name"] for c in first.choices] == ["one", "two", "broken", "dicea", "diceb"] and world.installer.installed() == []
+    card = approve(world, first)
+    assert "Finished 4 of 5" in first.result["message"] and "broken" in first.result["message"]
+    assert [c["name"] for c in card.choices] == ["dicea", "diceb"] and "get_roll" in card.choices[0]["text"]
+    assert {r["name"] for r in world.installer.installed()} == {"one", "two"} and "dicea" not in servers(world)
+    approve(world, card)
+    got = {r["name"]: r for r in world.installer.installed()}
+    assert set(got) == {"one", "two", "dicea", "diceb"} and len(restarts) == 1
+    assert {servers(world)[n]["status"] for n in ("dicea", "diceb")} == {"connected"}
+    assert world.run(got["two"]["project"], "sh run.sh", False)["output"] == "two\n"
+    # Reading it again offers only what's missing.
+    again = world.installer.read("x")
+    assert [p["project"] for p in world.installer._load()] and again.kind == "install_many" and [c["name"] for c in again.choices] == ["broken"]
+    world.jobs.decide(again.id, False)
+    for n in ("one", "dicea"):
+        world.installer.remove(got[n]["project"])
+    some = world.installer.read("x")
+    assert [c["name"] for c in some.choices] == ["one", "broken", "dicea"]
+    assert world.jobs.pick(some.id, [0])
+    approve(world, some)
+    assert {r["name"] for r in world.installer.installed()} == {"one", "two", "diceb"}
+    for r in world.installer.installed():
+        world.installer.remove(r["project"])
+    # Signed out: says so and changes nothing.
+    cookie, world.app.server.cookie = world.app.server.cookie, "odysseus_session=gone"
+    job = world.installer.read("x")
+    world.jobs.decide(job.id, True)
+    wait(job, 60)
+    world.app.server.cookie = cookie
+    assert "Sign in to Odysseus" in job.result["error"] and world.installer._load() == []
 
 
 def test_sweep_leaves_a_trial_that_is_still_waiting(world, monkeypatch):

@@ -129,3 +129,16 @@ def test_phone_gets_the_instructions_too_and_length_is_counted_its_way():
     assert sent["details"].endswith("Do X")
     j = jobs.propose("paid", "t", "\U0001F600" * 15_000, lambda job: {})  # 30,000 characters to JavaScript
     assert j.public()["pc_only"]
+
+
+def test_choices_are_checked_and_the_phone_gets_every_text():
+    jobs = Jobs()
+    job = jobs.propose("install_many", "t", "d", lambda j: {"message": str(j.picked)},
+                       choices=[{"name": n, "about": "skill", "text": "do " + n} for n in "abc"])
+    assert "installs all 3" in job.phone_text and "do c" in job.phone_text
+    assert job.public()["choices"][0] == {"name": "a", "about": "skill"}
+    for bad in ([], [3], [-1], ["0"], [True]):
+        assert not jobs.pick(job.id, bad)
+    assert jobs.pick(job.id, [2, 0, 2])
+    jobs.decide(job.id, True)
+    assert wait(job).result["message"] == "[0, 2]" and not jobs.pick(job.id, [1])

@@ -347,9 +347,39 @@ def test_studio_cards_show_in_the_chat_and_go_when_decided_elsewhere(page):
     page.evaluate("world.jobs = [{id:'j1',kind:'paid',title:'Ask Claude for up to $0.17',details:'everything',state:'waiting',edit:null,result:{},pc_only:false}]")
     page.wait_for_selector("#ct-studio h2:text('Ask Claude for up to $0.17')")
     page.click("#ct-studio button:text('Approve')")
-    assert sent(page, "studio_decide") == [["j1", True, None]]
+    assert sent(page, "studio_decide") == [["j1", True, None, None]]
     page.evaluate("world.jobs = []")
     page.wait_for_selector("#ct-studio h2", state="detached")
+
+
+def test_a_repo_with_several_tools_offers_some_or_all(page):
+    page.evaluate("""fns.studio_choice = (id, n) => ({ok:true,data:'<b>text</b> ' + n});
+      world.jobs = [{id:'m1',kind:'install_many',title:'Install tools from o/r',details:'about',state:'waiting',edit:null,result:{},pc_only:false,
+        choices:[{name:'alpha',about:'skill. One'},{name:'beta',about:'connector. Two'},{name:'gamma',about:'skill. Three'}]}]""")
+    card = page.locator("#ct-studio .card")
+    card.locator("h2").wait_for()
+    assert card.locator("button:text('Install selected')").is_disabled() and card.locator("button:text-is('Approve')").count() == 0
+    card.get_by_role("checkbox", name="beta").check()
+    card.locator("summary").nth(2).click()
+    card.locator("pre:text('<b>text</b> 2')").wait_for()
+    if os.environ.get("ODIE_SHOT"):
+        page.screenshot(path=os.environ["ODIE_SHOT"])
+    page.wait_for_timeout(2500)  # a refresh keeps what's ticked
+    card.locator("button:text('Install 1 selected')").click()
+    page.evaluate("world.jobs = [{...world.jobs[0], id:'m2'}]")
+    page.wait_for_function("document.querySelector('#ct-studio h2')?.id === 'chat-job-m2'")
+    card.locator("button:text('Install all 3')").click()
+    assert sent(page, "studio_decide") == [["m1", True, None, [1]], ["m2", True, None, None]]
+
+
+def test_several_repo_links_are_read_and_failed_ones_stay(page):
+    page.evaluate("void (fns.studio_add = (u) => u.endsWith('bad') ? {ok:false,error:'Not there.'} : {ok:true})")
+    page.click("#ct-settings")
+    page.click(".nav[data-page=studio]")
+    page.fill("#studio-url", "https://github.com/o/a\nhttps://github.com/o/bad\n\nhttps://github.com/o/c")
+    page.click("#studio-add")
+    page.wait_for_selector("#studio-add-error:has-text('Not there.')")
+    assert [c[0][-1] for c in sent(page, "studio_add")] == ["a", "d", "c"] and page.input_value("#studio-url") == "https://github.com/o/bad"
 
 
 # ---- the preview ----------------------------------------------------------------------------------------------------

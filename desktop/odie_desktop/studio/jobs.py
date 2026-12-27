@@ -23,10 +23,15 @@ class Job:
     created: float = field(default_factory=time.time)
     edit: Optional[str] = None  # text the owner may change before approving
     cancel: Optional[Callable[[], None]] = field(default=None, repr=False)  # cleans up if it's declined or expires
+    choices: list = field(default_factory=list)  # {name, about, text} each, when the owner may take only some
+    picked: Optional[list] = None  # positions in choices; None means all of them
 
     @property
     def phone_text(self) -> str:
-        """The phone can't edit the instructions, so it shows them as part of the card."""
+        """The phone can't edit the instructions or choose, so it shows all of it as part of the card."""
+        if self.choices:
+            return (f"{self.details}\n\nApproving here installs all {len(self.choices)}. To choose, use the PC.\n\n"
+                    + "\n\n".join(f"{c['name']} ({c['about']})\n{c['text']}" for c in self.choices))
         return self.details + (f"\n\nInstructions Odysseus will follow:\n\n{self.edit}" if self.edit else "")
 
     @property
@@ -34,7 +39,8 @@ class Job:
         return len(self.phone_text.encode("utf-16-le")) // 2 <= PHONE_LIMIT  # the Worker counts as JavaScript does
 
     def public(self) -> dict:
-        return {**{k: v for k, v in vars(self).items() if k != "cancel"}, "pc_only": not self.fits_phone}
+        return {**{k: v for k, v in vars(self).items() if k not in ("cancel", "picked")}, "pc_only": not self.fits_phone,
+                "choices": [{k: c[k] for k in ("name", "about")} for c in self.choices]}  # the page asks for a text when it's opened
 
 
 class Jobs:
@@ -48,8 +54,8 @@ class Jobs:
 
     # ---- cards ------------------------------------------------------------------------------
     def propose(self, kind: str, title: str, details: str, action: Callable[[Job], dict],
-                edit: Optional[str] = None, cancel: Optional[Callable[[], None]] = None) -> Job:
-        job = Job(kind, title, details, edit=edit, cancel=cancel)
+                edit: Optional[str] = None, cancel: Optional[Callable[[], None]] = None, choices: list = ()) -> Job:
+        job = Job(kind, title, details, edit=edit, cancel=cancel, choices=list(choices))
         with self._lock:
             finished = [j for j in self._jobs.values() if j.state not in ("waiting", "running")]
             for old in finished[:-KEEP_DONE]:
@@ -99,6 +105,16 @@ class Jobs:
             if not j or j.state != "waiting" or j.edit is None:
                 return False
             j.edit = text
+            return True
+
+    def pick(self, job_id: str, picked: list) -> bool:
+        """Which of a card's choices the owner wants. Anything but real positions is refused."""
+        with self._lock:
+            j = self._jobs.get(job_id)
+            if (not j or j.state != "waiting" or not picked
+                    or not all(type(i) is int and 0 <= i < len(j.choices) for i in picked)):
+                return False
+            j.picked = sorted(set(picked))
             return True
 
     def decide(self, job_id: str, approve: bool, from_phone: bool = False) -> Optional[Job]:

@@ -1,7 +1,7 @@
 "use strict";
 // Studio page. Uses $, el, toast and api from app.js, odieCall and AI_NAMES from odie.js.
 // Repo text is only ever set as textContent, so nothing in it can act on this page.
-const studio = { shown: "", models: false };
+const studio = { shown: "", models: false, ticked: {} };  // ticked: card id -> chosen positions, shared by this page and the chat
 const DONE = { running: "Working…", done: "Done", declined: "Declined", failed: "Didn't work", expired: "Expired" };
 
 function studioCard(j, prefix = "studio-job-") {
@@ -31,19 +31,54 @@ function studioCard(j, prefix = "studio-job-") {
     label.append(edit);
     card.append(label);
   }
+  const install = [];
+  if (j.choices && j.choices.length) {
+    const picked = (studio.ticked[j.id] ??= new Set());
+    const some = el("button", "btn"), all = el("button", "btn primary", `Install all ${j.choices.length}`);
+    const count = () => { some.disabled = !picked.size; some.textContent = picked.size ? `Install ${picked.size} selected` : "Install selected"; };
+    const list = el("ul", "tool-list");
+    list.setAttribute("aria-label", "Tools in this repo");
+    j.choices.forEach((c, n) => {
+      const li = el("li"), label = el("label", "check"), box = el("input"), text = el("span", "", c.name);
+      box.type = "checkbox";
+      box.checked = picked.has(n);
+      box.onchange = () => { box.checked ? picked.add(n) : picked.delete(n); count(); };
+      text.append(el("span", "muted small", c.about));
+      label.append(box, text);
+      const more = el("details"), sum = el("summary", "small", "Read it first");
+      sum.setAttribute("aria-label", `Read ${c.name} first`);
+      more.append(sum);
+      more.ontoggle = async () => {
+        if (!more.open || more.children.length > 1) return;
+        const pre = el("pre", "", "Reading…");
+        pre.tabIndex = 0;
+        more.append(pre);
+        const r = await odieCall("studio_choice", j.id, n);
+        pre.textContent = r.ok ? r.data : r.error;
+      };
+      li.append(label, more);
+      list.append(li);
+    });
+    count();
+    card.append(list);
+    all.onclick = () => decide(true, null);
+    some.onclick = () => decide(true, [...picked]);
+    install.push(all, some);
+  }
   if (j.pc_only) card.append(el("p", "muted small", "This one is too long for the phone, so approve it here."));
   const row = el("div", "row");
   const yes = el("button", "btn primary", "Approve"), no = el("button", "btn", "Decline");
   yes.setAttribute("aria-describedby", title.id);
   no.setAttribute("aria-describedby", title.id);
-  const decide = async (ok) => {
-    yes.disabled = no.disabled = true;
-    await odieCall("studio_decide", j.id, ok, edit ? edit.value : null);
+  const decide = async (ok, picked = null) => {
+    row.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    await odieCall("studio_decide", j.id, ok, edit ? edit.value : null, picked);
     studioRefresh();
   };
   yes.onclick = () => decide(true);
   no.onclick = () => decide(false);
-  row.append(yes, no);
+  install.forEach((b) => b.setAttribute("aria-describedby", title.id));
+  row.append(...(install.length ? install : [yes]), no);
   card.append(row);
   return card;
 }
@@ -111,10 +146,16 @@ $("studio-add").onclick = async () => {
   const b = $("studio-add");
   b.disabled = true;
   b.textContent = "Reading…";
-  const r = await odieCall("studio_add", $("studio-url").value);
-  b.textContent = "Read this repo";
-  if (r && r.ok) $("studio-url").value = "";
-  else if (r) { $("studio-error").hidden = false; $("studio-error").textContent = r.error; }
+  const left = [], errors = [];
+  for (const url of new Set($("studio-url").value.split(/\s+/).filter(Boolean))) {
+    const r = await odieCall("studio_add", url);
+    if (!r.ok) { left.push(url); errors.push(`${url}\n${r.error}`); }
+  }
+  b.textContent = "Read";
+  b.disabled = false;
+  $("studio-url").value = left.join("\n");  // what didn't work stays, to fix or try again
+  $("studio-add-error").hidden = !errors.length;
+  $("studio-add-error").textContent = errors.join("\n\n");
   studioRefresh();
 };
 $("studio-memory").onclick = async () => { await odieCall("studio_copy_memory"); studioRefresh(); };
