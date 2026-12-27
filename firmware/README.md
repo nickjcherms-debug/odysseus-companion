@@ -83,6 +83,17 @@ train again with other sounds before selling anything that uses this model.
 `main/table.c` draws it (tile right of the stopwatch), saves it to flash after each change, sends it to the
 Worker and waits there for changes from the phone and the players' links.
 
+## Motion, living faces, robot eyes, battery saver (ideas from RIG-Omni)
+
+- **Motion** (`main/gesture.c`, tested in `tools/gesture`): pick it up and the screen wakes; put it face down for
+  1.5 s and it goes dark, stops talking and stops listening for "Hey Morpheus" until it's turned back over;
+  shake it to snooze a ringing alarm or timer (face down stops it). Which way is "up" is learned from touches.
+- **Living faces**: Morpheus floats gently; a pink ring glows while it listens (slow) or talks (quick); a spinner
+  while it thinks. Decoded faces are kept in external RAM (3 MB picture cache) so this costs little.
+- **Robot eyes**: RIG-Omni's animated expressions as a home screen choice ("switch to robot eyes", or Settings,
+  Home screen). 240x240 originals drawn at 464x464, about 12 frames a second while the home screen is on.
+- **Battery saver**: on battery with the screen off, the chip runs at 160 MHz instead of 240.
+
 ## Things to tune on the real board
 
 - Table: the dial step (6 degrees a point), the 1.5 s before a change goes in, and the click's loudness.

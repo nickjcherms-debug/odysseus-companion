@@ -53,6 +53,7 @@ const RULES = [
   ["watch", /^(change|switch|next) (the |your )?(clock |watch )?face$/, () => ({ cmd: { face: "next" }, say: "New clock face." })],
   ["watch", /^(use |show |switch to )?(the |an? )?(morpheus|digital|analog|analogue) (clock |watch )?face$/,
     (m) => { const f = m[3].startsWith("analog") ? "analog" : m[3]; return { cmd: { face: f }, say: f === "morpheus" ? "Back to my face." : `${f[0].toUpperCase() + f.slice(1)} clock face.` }; }],
+  ["watch", /^(use |show |switch to |give me )?(the )?robot (eyes|face)$/, () => ({ cmd: { face: "robot" }, say: "Robot eyes on." })],
   ["watch", /^(keep the clock on|always-? ?on (clock|display) on|turn on (the )?always-? ?on (clock|display))$/, () => ({ cmd: { aod: "always" }, say: "The clock stays on, dimmed. It uses a little more battery." })],
   ["watch", /^(always-? ?on (clock|display) off|turn off (the )?always-? ?on (clock|display))$/, () => ({ cmd: { aod: "never" }, say: "The screen will go fully dark." })],
   ["watch", /^always-? ?on (clock|display) (only )?when charging$/, () => ({ cmd: { aod: "charging" }, say: "The clock stays on only while I'm charging." })],
