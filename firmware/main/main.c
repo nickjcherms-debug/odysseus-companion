@@ -833,6 +833,13 @@ static int loudness(const int16_t *pcm, int n)
 
 static void talk_task(void *arg)
 {
+    static const wifi_pick_ops_t pick = {wifi_pause, wifi_resume, wifi_try, save_wifi};
+    wifi_pick_init(&pick);
+    if (!cfg_ssid[0]) {  // first: nothing else has to start for Wi-Fi to be chosen
+        wifi_pick_open();        // on the screen,
+        setup_start(save_wifi);  // or from the phone over Bluetooth; either restarts once a network works
+        vTaskDelete(NULL);
+    }
     esp_codec_dev_handle_t spk = audio_start();
     esp_codec_dev_set_out_vol(spk, 75);
     watch_start(spk);
@@ -841,13 +848,6 @@ static void talk_task(void *arg)
     rec = heap_caps_malloc(MAX_REC, MALLOC_CAP_SPIRAM);
     up_done = xSemaphoreCreateBinary();
     assert(rec && up_done);
-    static const wifi_pick_ops_t pick = {wifi_pause, wifi_resume, wifi_try, save_wifi};
-    wifi_pick_init(&pick);
-    if (!cfg_ssid[0]) {
-        setup_start(save_wifi);  // either way restarts once it has a network that works: the phone over Bluetooth,
-        wifi_pick_open();        // or chosen here on the screen
-        vTaskDelete(NULL);
-    }
     show(F_NEUTRAL, "Connecting to Wi-Fi...");
     // Keeps trying, but says so after 20 s instead of looking stuck (usually a wrong password).
     esp_ota_img_states_t ota_state = ESP_OTA_IMG_VALID;
@@ -997,6 +997,13 @@ void app_main(void)
     bright_max = bright >= 5 && bright <= 100 ? bright : 100;
     press_sem = xSemaphoreCreateBinary();
     ui_init();
+    esp_reset_reason_t why = esp_reset_reason();
+    if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT || why == ESP_RST_BROWNOUT) {
+        char msg[120];
+        snprintf(msg, sizeof msg, "I restarted after a problem (code %d).%s", why, why == ESP_RST_BROWNOUT ? " Try another USB cable or charger." : "");
+        show(F_CONFUSED, msg);
+    }
+    ESP_LOGI(TAG, "free: internal %u, external %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     xTaskCreate(usb_task, "usb", 4096, NULL, 3, NULL);
     xTaskCreate(screen_task, "screen", 3072, NULL, 2, NULL);
     wifi_init();  // also without a network yet: Bluetooth set-up needs it to scan and join
