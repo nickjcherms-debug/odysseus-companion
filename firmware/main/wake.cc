@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstring>
 #include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
 #include "esp_log.h"
 #include "frontend.h"
 #include "frontend_util.h"
@@ -15,7 +16,7 @@ extern const uint8_t model_start[] asm("_binary_hey_morpheus_tflite_start");
 extern const uint8_t model_end[] asm("_binary_hey_morpheus_tflite_end");
 
 static const char *TAG = "wake";
-static const int ARENA = 64 * 1024, STEP_MS = 10, WINDOW_MS = 30, BANDS = 40;
+static const int ARENA = 28 * 1024, STEP_MS = 10, WINDOW_MS = 30, BANDS = 40;
 static const int AVERAGE = 5;         // answers averaged, one every 30 ms
 static const int CUTOFF = 242;        // of 255; see firmware/README.md for what this catches and lets through
 static const int SETTLE = 33;         // answers ignored after a reset, about a second
@@ -52,6 +53,7 @@ extern "C" bool wake_init(void)
     size_t size = model_end - model_start;
     auto *model = (uint8_t *)heap_caps_aligned_alloc(16, size, MALLOC_CAP_SPIRAM);
     auto *arena = (uint8_t *)heap_caps_aligned_alloc(16, ARENA, MALLOC_CAP_INTERNAL);
+    // The model runs 33 times a second: in external RAM it took the time the screen needs for its animations.
     if (!arena) arena = (uint8_t *)heap_caps_aligned_alloc(16, ARENA, MALLOC_CAP_SPIRAM);
     static uint8_t vars_arena[2048] __attribute__((aligned(16)));
     if (!model || !arena || !frontend_start()) return false;
@@ -70,7 +72,7 @@ extern "C" bool wake_init(void)
     }
     interpreter = &it;
     wake_reset();
-    ESP_LOGI(TAG, "listening, %u bytes of memory used", (unsigned)it.arena_used_bytes());
+    ESP_LOGI(TAG, "listening, %u of %d bytes used, in %s memory", (unsigned)it.arena_used_bytes(), ARENA, esp_ptr_internal(arena) ? "fast" : "slow");
     return true;
 }
 

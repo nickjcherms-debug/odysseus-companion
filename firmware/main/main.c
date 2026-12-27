@@ -44,6 +44,8 @@
 #include "gesture.h"
 #include "eaf.h"
 #include "esp_pm.h"
+#include "src/image/lv_image_decoder_private.h"
+#include "freertos/idf_additions.h"
 #include "esp_sleep.h"
 #include "esp_sntp.h"
 #include "esp_netif_sntp.h"
@@ -548,7 +550,7 @@ static void upload_task(void *arg)
     }
     up_ok = h && sent == rec_len && write_all(h, "0\r\n\r\n", 5);
     xSemaphoreGive(up_done);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static bool read_all(esp_http_client_handle_t h, uint8_t *p, int n)
@@ -1123,6 +1125,20 @@ static int loudness(const int16_t *pcm, int n)
 #define PAUSE_MS  1200   // and this much quiet means you've finished
 
 // What start-up is doing, on the screen: if it ever stops, the last step shown says where.
+// Decodes every face into LVGL's picture cache (300 KB each, external RAM), so Morpheus changes expression at once.
+static void faces_ready(void)
+{
+    for (int i = 0; i < F_COUNT; i++) {
+        lv_image_decoder_dsc_t d;
+        display_lock(0);  // one at a time, so the screen keeps moving in between
+        if (lv_image_decoder_open(&d, &faces[i], NULL) == LV_RESULT_OK) lv_image_decoder_close(&d);
+        display_unlock();
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    ESP_LOGI(TAG, "running: internal %u free, external %u free", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
 static void step(const char *what)
 {
     ESP_LOGI(TAG, "start-up: %s", what);
@@ -1180,6 +1196,7 @@ static void talk_task(void *arg)
     if (just_updated) esp_ota_mark_app_valid_cancel_rollback();
     xTaskCreatePinnedToCore(update_task, "update", 8192, NULL, 3, NULL, 0);
     widgets_start();
+    faces_ready();
     if (!cfg_token[0]) link_device();
     else if (just_updated) {
         static char msg[80];
@@ -1210,11 +1227,12 @@ static void talk_task(void *arg)
         ear_record(true);
         // Hands-free, nothing is sent until someone really speaks, so waking by mistake shares nothing.
         bool sending = !hands_free;
-        if (sending) xTaskCreatePinnedToCore(upload_task, "upload", 8192, NULL, 4, NULL, 0);
+        if (sending) xTaskCreatePinnedToCoreWithCaps(upload_task, "upload", 8192, NULL, 4, NULL, 0, MALLOC_CAP_SPIRAM);
         int len = 0, quiet_ms = 0, heard_ms = 0;
-        bool spoke = false;
+        bool spoke = false, deaf = false;
         while ((hands_free || holding) && len + CHUNK <= MAX_REC) {
             int voice = ear_read((int16_t *)(rec + len), CHUNK / 2);
+            if ((deaf = voice == EAR_DEAF)) break;
             if (hands_free) {
                 // Loud enough, and (when the board can tell) a voice rather than a door or a dish; past its own chirp.
                 bool loud = loudness((const int16_t *)(rec + len), CHUNK / 2) > ear_room() * 2 + 60 && voice != 0 && heard_ms > 400;
@@ -1227,10 +1245,21 @@ static void talk_task(void *arg)
             rec_len = len;
             if (spoke && !sending) {
                 sending = true;
-                xTaskCreatePinnedToCore(upload_task, "upload", 8192, NULL, 4, NULL, 0);
+                xTaskCreatePinnedToCoreWithCaps(upload_task, "upload", 8192, NULL, 4, NULL, 0, MALLOC_CAP_SPIRAM);
             }
         }
         ear_record(false);
+        if (deaf) {
+            if (sending) {  // the half-sent question is abandoned with its connection
+                rec_done = true;
+                xSemaphoreTake(up_done, portMAX_DELAY);
+                brain_reset();
+            }
+            ear_sleep(true);  // microphones off and on again
+            ear_sleep(false);
+            show(F_CONFUSED, "My microphone stopped, so I restarted it. Try again.");
+            continue;
+        }
         if (!sending) {  // woken by mistake, or nothing was asked
             show(F_NEUTRAL, "I didn't hear a question");
             ear_reset();

@@ -12,6 +12,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -649,7 +650,7 @@ void table_start(esp_codec_dev_handle_t spk, const char *u, const char *tok)
     xTaskCreate(sound_task, "tsound", 3072, NULL, 3, NULL);
     if (!url || !url[0]) return;  // not linked to a Morpheus yet: the counter still works here
     xTaskCreate(post_task, "tpost", 6144, NULL, 2, &post_task_h);  // writes flash, so an internal stack
-    xTaskCreate(poll_task, "tpoll", 6144, NULL, 2, NULL);
+    xTaskCreateWithCaps(poll_task, "tpoll", 6144, NULL, 2, NULL, MALLOC_CAP_SPIRAM);
 }
 
 void table_apply(const cJSON *d)

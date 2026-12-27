@@ -38,6 +38,11 @@ CONFIG_PM_ENABLE=y
 # keep up to 3 MB of decoded pictures (the faces are 300 KB each once decoded), and put Wi-Fi, network and
 # Bluetooth buffers in external RAM where they can be.
 CONFIG_LV_CACHE_DEF_SIZE=3145728
+# Copy the whole program (3 MB) into external RAM at start and run it there: it's read faster than flash, and saving
+# to flash no longer stops everything else for a moment.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+# Built for speed, not for a debugger: drawing and the wake word are most of what it does.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # With external RAM on, Wi-Fi's own defaults grow to 16 + 16 fixed buffers, and those are internal. This device sends
 # speech and small pages, so far fewer will do; the two IRAM options cost the same internal RAM again.
