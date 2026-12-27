@@ -193,7 +193,7 @@ jobs:
           path: firmware
           # version.txt sets the firmware's version: the device compares it with the release's to update itself.
           # The Table's game rules are tested on the PC first (tools/game).
-          command: cc -O2 -Wall -Werror -Imain -I$IDF_PATH/components/json/cJSON tools/game/game_test.c main/game.c $IDF_PATH/components/json/cJSON/cJSON.c -lm -o /tmp/game_test && /tmp/game_test && echo ${{ github.run_number }} > version.txt && idf.py build && idf.py merge-bin -o odie-firmware.bin && cp build/odie.bin build/odie-app.bin
+          command: cc -O2 -Wall -Werror -Imain -I$IDF_PATH/components/json/cJSON tools/game/game_test.c main/game.c $IDF_PATH/components/json/cJSON/cJSON.c -lm -o /tmp/game_test && /tmp/game_test && cc -O2 -Wall -Werror -Imain tools/gesture/gesture_test.c main/gesture.c -lm -o /tmp/gesture_test && /tmp/gesture_test && cc -O2 -Wall -Werror -Imain tools/eaf/eaf_test.c main/eaf.c -o /tmp/eaf_test && /tmp/eaf_test main/robot/happy.eaf && echo ${{ github.run_number }} > version.txt && idf.py build && idf.py merge-bin -o odie-firmware.bin && cp build/odie.bin build/odie-app.bin
       - uses: actions/upload-artifact@v4
         with:
           name: Morpheus-firmware

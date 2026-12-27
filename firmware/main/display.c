@@ -14,7 +14,7 @@
 
 #define W 466
 #define H 466
-#define ROWS 20  // two buffers of 466 x 20 pixels: 37 KB of DMA-capable internal RAM
+#define ROWS 40  // two buffers of 466 x 40 pixels: 75 KB of DMA-capable internal RAM, half the flushes of 20 rows
 
 static const char *TAG = "display";
 static SemaphoreHandle_t lock;

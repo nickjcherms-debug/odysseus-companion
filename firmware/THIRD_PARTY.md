@@ -29,3 +29,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## RIG-Omni (Apache License 2.0)
+
+https://github.com/ (RIG-Omni, "An Open-Source ESP32-S3 Firmware for Multipurpose Intelligent Robots"),
+Copyright 2024-2026 RIG-Omni Contributors, licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0).
+
+Used here:
+- `main/robot/*.eaf`: six of its animated expressions (neutral, listen, thinking, happy, confused, confident),
+  unchanged, shown as the "Robot eyes" home screen.
+- `main/eaf.c`: our own player for that format, written from the layout in its `tools/analyze_eaf.py`.
+- The idea of gestures from its motion-chip code (`main/gesture.c` is our own).
