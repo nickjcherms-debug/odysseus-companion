@@ -138,7 +138,10 @@ static void feed_task(void *arg)
             xSemaphoreGive(parked);
             xSemaphoreTake(unpark, portMAX_DELAY);
         }
-        if (esp_codec_dev_read(mic, both, n * 2 * sizeof(int16_t)) != ESP_CODEC_DEV_OK) continue;
+        if (esp_codec_dev_read(mic, both, n * 2 * sizeof(int16_t)) != ESP_CODEC_DEV_OK) {
+            vTaskDelay(pdMS_TO_TICKS(20));  // this task outranks the others: failing without a pause would stop them all
+            continue;
+        }
         if (afe_data) {
             afe->feed(afe_data, both);
             continue;
@@ -191,7 +194,11 @@ void ear_record(bool on)
 
 int ear_read(int16_t *pcm, int n)
 {
-    for (size_t got = 0; got < n * 2;) got += xStreamBufferReceive(heard, (uint8_t *)pcm + got, n * 2 - got, portMAX_DELAY);
+    for (size_t got = 0; got < n * 2;) {
+        size_t more = xStreamBufferReceive(heard, (uint8_t *)pcm + got, n * 2 - got, pdMS_TO_TICKS(1500));
+        if (!more) return EAR_DEAF;  // waiting for ever here left "Listening..." on the screen for good
+        got += more;
+    }
     return voice;
 }
 

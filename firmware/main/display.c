@@ -60,10 +60,13 @@ static IRAM_ATTR bool sent(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_
 
 static void read_touch(lv_indev_t *in, lv_indev_data_t *data)
 {
+    static int failed;
     esp_lcd_touch_point_data_t p[1];
     uint8_t n = 0;
-    esp_lcd_touch_read_data(touch);
-    if (esp_lcd_touch_get_data(touch, p, &n, 1) == ESP_OK && n > 0) {
+    // After a failed read the driver still holds the last finger position. Three in a row are let pass, so a hold isn't
+    // cut short (as Espressif's adapter does); then the finger counts as lifted, or Morpheus would go on listening with nobody touching it.
+    failed = esp_lcd_touch_read_data(touch) == ESP_OK ? 0 : failed + 1;
+    if (failed <= 3 && esp_lcd_touch_get_data(touch, p, &n, 1) == ESP_OK && n > 0) {
         data->point.x = p[0].x;
         data->point.y = p[0].y;
         data->state = LV_INDEV_STATE_PRESSED;

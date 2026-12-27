@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/queue.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
@@ -463,7 +464,7 @@ void widgets_init(lv_obj_t *tileview, lv_obj_t *home_tile, const char *u, const 
 
 // Once Wi-Fi has joined. Started with the screen, it asked for the widgets before networking existed, which crashed
 // every linked device at start-up, over and over.
-void widgets_start(void) { xTaskCreatePinnedToCore(widgets_task, "widgets", 8192, NULL, 3, NULL, 0); }
+void widgets_start(void) { xTaskCreatePinnedToCoreWithCaps(widgets_task, "widgets", 8192, NULL, 3, NULL, 0, MALLOC_CAP_SPIRAM); }
 
 void widgets_refresh(void) { queue_act("", 0, ""); }
 
