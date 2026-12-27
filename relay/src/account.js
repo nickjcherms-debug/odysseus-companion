@@ -54,6 +54,7 @@ import { Speaker, readClaudeStream, readChatStream } from "./speak.js";
 import { fastLane, paidVoice } from "./config.js";
 import { matchRule, dueAt, sayTime, sayDate, sayCard } from "./rules.js";
 import { cleanAction, cleanPlaygroup, looksLikeGame, publicState, PAGE } from "./table.js";
+import { webSearch, imageSearch } from "./search.js";
 
 const GOOGLE_SCOPES = [
   "openid", "email",
@@ -856,6 +857,8 @@ export class Account {
         const h = Object.fromEntries((d.message?.payload?.headers || []).map((x) => [x.name.toLowerCase(), x.value]));
         return this.propose({ kind: "send", draft_id: id, summary: `Send the email "${h.subject || "(no subject)"}" to ${h.to || "?"}` });
       },
+      webSearch: async ({ query } = {}) => webSearch(cleanText(query, 120)),
+      imageSearch: async ({ query } = {}) => (await imageSearch(cleanText(query, 100), 5)).map(({ title, url }) => ({ title, url })),
       weather: async ({ place } = {}) => {
         const g = await (await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name="
           + encodeURIComponent(cleanText(place, 80)))).json();
@@ -1204,6 +1207,17 @@ export class Account {
         + `over ${u.requests || 0} AI answers and ${u.rules || 0} quick ones.` };
     }
     if (q.rule === "card") return this.card(q.name);
+    if (q.rule === "search") {
+      const r = await webSearch(q.query);
+      return r.text ? { face: "happy", text: r.text, links: r.links }
+        : r.links.length ? { face: "neutral", text: `I found pages about ${q.query}. They're on your phone.`, links: r.links }
+          : { face: "confused", text: `I couldn't find anything about ${q.query}.` };
+    }
+    if (q.rule === "images") {
+      const images = await imageSearch(q.query);
+      return images.length ? { face: "happy", text: `Here ${images.length === 1 ? "is a picture" : `are ${images.length} pictures`} of ${q.query}. They're on your phone.`, images }
+        : { face: "confused", text: `I couldn't find pictures of ${q.query}.` };
+    }
     if (q.rule === "battery") return { face: "neutral", text: await this.batteryText() };
     if (q.rule === "device") {
       await this.deviceDo(q.cmd);
