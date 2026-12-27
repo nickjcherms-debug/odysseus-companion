@@ -121,3 +121,10 @@ D&D only: `{"a":"hp","p","n"}` (damage takes temp first) · `{"a":"temp","p","n"
 
 - [ ] README sections (Table on the round device, voice phrases, sharing), firmware README (Table page), `.github/workflows/build.yml` runs the game host test.
 - [ ] Dispatch CI on `table`, fix failures, open a non-draft PR to `watch-device` noting the merge order.
+
+## Added after the plan was approved (Nick, 17:05–17:06)
+
+Nick asked how other players connect, then: "Allow player changes from their device."
+
+- Task 2: besides the view link, each seat gets its own 10-character code when a game starts. `GET /t/<code>` serves the same page; with a seat code it also shows ±1, ±5, poison and "commander damage from …" buttons for that seat only. `POST /t/<code>/do` accepts only `life`, `poison` and `cmd` with `p` forced to that seat (`cmd.from` any other seat), at most 1 action a second per code, and queues it in the inbox like the phone's. Every code dies with the game. Tests: a seat code can't change another seat (403), a view code can't change anything (403), a dead code 404.
+- Task 3: the center menu has "Share" showing a QR code of the view link; each player view has a QR code of that seat's link (`lv_qrcode`).
