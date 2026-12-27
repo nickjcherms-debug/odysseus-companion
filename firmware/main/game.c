@@ -203,7 +203,8 @@ static const char *apply(game_t *g, const cJSON *a, uint32_t (*rnd)(void), uint3
         *(mon ? &g->monarch : &g->initiative) = s;
         addlog(g, "%s %s", g->p[s].name, mon ? "is the monarch" : "has the initiative");
     } else if (!strcmp(what, "day")) {
-        g->day = g->day == 1 ? 2 : 1;
+        int to;
+        g->day = num(a, "to", 1, 2, &to) ? to : g->day == 1 ? 2 : 1;  // "it's night", or flip it
         addlog(g, "It's %s", g->day == 1 ? "day" : "night");
     } else if (!strcmp(what, "turn")) {
         for (int k = 0; k < g->n; k++) {

@@ -53,6 +53,7 @@ import {
 import { Speaker, readClaudeStream, readChatStream } from "./speak.js";
 import { fastLane, paidVoice } from "./config.js";
 import { matchRule, dueAt, sayTime, sayDate, sayCard } from "./rules.js";
+import { cleanAction, cleanPlaygroup, looksLikeGame, publicState, PAGE } from "./table.js";
 
 const GOOGLE_SCOPES = [
   "openid", "email",
@@ -102,6 +103,28 @@ const page = (title, body) =>
   new Response(`<!doctype html><meta name="viewport" content="width=device-width"><title>${title}</title>`
     + `<body style="font:18px system-ui;background:#0C0A10;color:#F4EEF6;display:grid;place-items:center;min-height:90vh;text-align:center">`
     + `<div><h1 style="color:#FF4FA3">${title}</h1><p>${body}</p></div>`, { headers: { "content-type": "text/html" } });
+// 10 letters and digits for a players' link. 62 isn't a power of two; the tiny bias doesn't matter for a guess-proof code.
+const shareCode = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[b % 62]).join("");
+const cap = (n) => (typeof n === "number" ? `seat ${n + 1}` : n === "me" ? "You" : n.replace(/\b\w/g, (c) => c.toUpperCase()));
+function sayAction(a) {
+  const amount = (n) => `${Math.abs(n)}`;
+  switch (a.a) {
+    case "life": return `${cap(a.p)} ${a.n >= 0 ? "gain" + (a.p === "me" ? "" : "s") : "lose" + (a.p === "me" ? "" : "s")} ${amount(a.n)}.`;
+    case "all": return `Everyone ${a.n >= 0 ? "gains" : "loses"} ${amount(a.n)}.`;
+    case "cmd": return `${cap(a.p)} take${a.p === "me" ? "" : "s"} ${a.n} from ${a.from === "me" ? "your" : cap(a.from) + "'s"} ${a.partner ? "partner" : "commander"}.`;
+    case "poison": return `${cap(a.p)} get${a.p === "me" ? "" : "s"} ${a.n} poison.`;
+    case "token": return a.p === "me" ? `You're ${a.t === "monarch" ? "the monarch" : "taking the initiative"}.` : `${cap(a.p)} ${a.t === "monarch" ? "is the monarch" : "takes the initiative"}.`;
+    case "turn": return "Next turn.";
+    case "undo": return "Undone.";
+    case "roll": return `Rolling a d${a.d}. It's on the screen.`;
+    case "coin": return "Flipping. It's on the screen.";
+    case "pick": return "Picking. It's on the screen.";
+    case "day": return a.to === 2 ? "It's night." : "It's day.";
+    case "end": return a.winner ? `${cap(a.winner)} win${a.winner === "me" ? "" : "s"}. Good game.` : "Game over. Good game.";
+    default: return "Done.";
+  }
+}
+
 const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const month = () => new Date().toISOString().slice(0, 7);
 // The time zone's offset from UTC right now, in seconds (the device keeps no time zone rules; it asks every minute).
@@ -146,6 +169,7 @@ export class Account {
       if (p === "/link/poll" && request.method === "POST") return await this.linkPoll(request);
 
       if (p.startsWith("/internal/")) return await this.internal(p, request);  // only other Morpheus objects reach these
+      if (p.startsWith("/t/")) return await this.tablePublic(p, request);       // the players' page: its code is the key
 
       const who = await this.auth(request);
       if (!who) return json({ error: "Sign in again" }, 401);
@@ -187,12 +211,39 @@ export class Account {
         }
         return json({ ...(await this.takeDeviceCmd()), utc_offset: utcOffset((await this.settings()).timezone) });
       }
+      if (p === "/api/table" && request.method === "POST") {
+        return who.kind === "device" ? await this.tablePost(await request.json().catch(() => null), url) : json({ error: "Round device only" }, 403);
+      }
+      if (p === "/api/table/inbox" && request.method === "GET") {
+        return who.kind === "device" ? json({ actions: await this.tableWait() }) : json({ error: "Round device only" }, 403);
+      }
       // The round screen shows and taps widgets; removing one is done by voice or in an app.
       if (p === "/api/widgets" && request.method === "GET") return json(await this.widgets());
       if (p.startsWith("/api/widgets/") && request.method === "POST") return await this.widgetAct(p.slice(13), await request.json());
       if (!app) return json({ error: "Not allowed from the round device" }, 403);
       if (p === "/api/changes" && request.method === "POST") {
         return member ? json({ error: "Only the person who set up this Morpheus can do that" }, 403) : await this.addChanges(await request.json());
+      }
+
+      if (p === "/api/table" && request.method === "GET") {
+        const c = await this.store.get("table:codes");
+        return json({ state: (await this.store.get("table:state")) || null, code: c?.view || null, seats: c?.seats || [], base: url.origin,
+          pending: ((await this.store.get("table:inbox")) || []).length });
+      }
+      if (p === "/api/table/games" && request.method === "GET") return json((await this.store.get("table:games")) || []);
+      if (p === "/api/playgroup" && request.method === "GET") return json((await this.store.get("playgroup")) || []);
+      if ((p === "/api/table/do" || p === "/api/playgroup") && member) return json({ error: "Only the person who set up this Morpheus can do that" }, 403);
+      if (p === "/api/table/do" && request.method === "POST") {
+        const a = cleanAction(await request.json().catch(() => null));
+        if (!a) return json({ error: "Not a game action" }, 400);
+        await this.tableSend(a);
+        return json({ ok: true });
+      }
+      if (p === "/api/playgroup" && request.method === "PUT") {
+        const list = cleanPlaygroup(await request.json().catch(() => null));
+        if (!list) return json({ error: "Up to 12 players, each with a name (24 letters at most) and a color like #ff4fa3" }, 400);
+        await this.store.put("playgroup", list);
+        return json({ ok: true });
       }
 
       if (p === "/link/approve" && request.method === "POST") return await this.linkApprove(request);
@@ -987,6 +1038,129 @@ export class Account {
     return r.response;
   }
 
+  // ---- the Table life counter (the round device owns the game; table.js) -----------------------
+  inboxWaitMs = 25_000;
+  inboxWaiters = [];
+  seatAt = new Map();
+
+  async tableSend(action) {
+    const q = [...((await this.store.get("table:inbox")) || []), action].slice(-50);
+    await this.store.put("table:inbox", q);
+    this.inboxWaiters.splice(0).forEach((wake) => wake());
+  }
+
+  async tableTake() {
+    const q = (await this.store.get("table:inbox")) || [];
+    if (q.length) await this.store.delete("table:inbox");
+    return q;
+  }
+
+  async tableWait() {
+    let q = await this.tableTake();
+    if (q.length) return q;
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, this.inboxWaitMs);
+      this.inboxWaiters.push(() => { clearTimeout(t); resolve(); });
+    });
+    return await this.tableTake();
+  }
+
+  async tablePost(s, url) {
+    if (!looksLikeGame(s) || JSON.stringify(s).length > 20_000) return json({ error: "Not a game" }, 400);
+    const was = await this.store.get("table:state");
+    let codes = await this.store.get("table:codes");
+    const reply = () => json({ ok: true, code: codes?.view || null, seats: codes?.seats || [], base: url.origin });
+    if (was?.id === s.id && s.v <= was.v) return reply();  // an older copy, sent late
+    if (codes && codes.id !== s.id) {
+      await this.store.delete([codes.view, ...codes.seats].map((c) => "tcode:" + c));
+      codes = null;
+    }
+    await this.store.put("table:state", s);
+    if (s.over) {
+      if ((await this.store.get("table:recorded")) !== s.id) {
+        const name = (i) => s.players[i]?.name || null;
+        const games = [...((await this.store.get("table:games")) || []), { id: s.id, mode: s.mode, winner: name(s.winner),
+          players: s.players.map((p) => ({ name: p.name, commander: p.commander || "" })), started: s.started || null,
+          minutes: s.started > 0 ? Math.round((Date.now() / 1000 - s.started) / 60) : null, ended: Date.now() }].slice(-100);
+        await this.store.put({ "table:games": games, "table:recorded": s.id });
+      }
+      if (codes) await this.store.delete(["table:codes", ...[codes.view, ...codes.seats].map((c) => "tcode:" + c)]);
+      codes = null;
+    } else if (!codes) {
+      codes = { id: s.id, view: shareCode(), seats: s.players.map(() => shareCode()) };
+      await this.store.put({ "table:codes": codes, ["tcode:" + codes.view]: { id: s.id, seat: -1 },
+        ...Object.fromEntries(codes.seats.map((c, i) => ["tcode:" + c, { id: s.id, seat: i }])) });
+    }
+    return reply();
+  }
+
+  // /t/<code> (the page), /t/<code>/state, /t/<code>/do: no sign-in, so a code that's gone is just "not found".
+  async tablePublic(p, request) {
+    const m = p.match(/^\/t\/([A-Za-z0-9]{10})(\/state|\/do)?$/);
+    const entry = m && (await this.store.get("tcode:" + m[1]));
+    const s = entry && (await this.store.get("table:state"));
+    if (!s || s.id !== entry.id || s.over) return new Response("This game has ended.", { status: 404 });
+    if (!m[2] && request.method === "GET") {
+      return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer",
+        "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'" } });
+    }
+    if (m[2] === "/state" && request.method === "GET") return json(publicState(s, entry.seat));
+    if (m[2] !== "/do" || request.method !== "POST") return new Response("Not found", { status: 404 });
+    if (entry.seat < 0) return json({ error: "This link can only watch" }, 403);
+    const b = await request.json().catch(() => ({}));
+    if (!["life", "poison", "cmd"].includes(b?.a)) return json({ error: "Your link changes your own life, poison and commander damage" }, 403);
+    if (b.a === "cmd" && (b.from === entry.seat || !(b.from < s.players.length))) return json({ error: "Whose commander?" }, 400);
+    const a = cleanAction({ ...b, p: entry.seat });
+    if (!a) return json({ error: "Not a game action" }, 400);
+    if (Date.now() - (this.seatAt.get(m[1]) || 0) < 1000) return json({ error: "One moment" }, 429);
+    this.seatAt.set(m[1], Date.now());
+    await this.tableSend(a);
+    return json({ ok: true });
+  }
+
+  async tableRule(q) {
+    if (q.newgame) {
+      const group = (await this.store.get("playgroup")) || [];
+      const find = (n) => group.find((g) => g.name.toLowerCase().startsWith(n.toLowerCase()));
+      const said = q.newgame.names.split(/\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*/).map((n) => n.trim()).filter(Boolean);
+      const players = [];
+      const me = group.find((g) => g.me);
+      if (me) players.push(me);
+      for (const n of said) {
+        const g = find(n) || { name: n.replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 24) };
+        if (!players.some((p) => p.name === g.name)) players.push(g);
+      }
+      if (!players.length) return { face: "confused", text: "Who's playing? Say start a commander game with, then the names." };
+      if (players.length > 6) return { face: "confused", text: "The table holds six players at most." };
+      const action = cleanAction({ a: "new", mode: q.newgame.mode, players: players.map(({ name, color, me: m }) => ({ name, ...(color ? { color } : {}), ...(m ? { me: true } : {}) })) });
+      if (!action) return { face: "confused", text: "I couldn't use one of those names." };
+      await this.tableSend(action);
+      const names = players.map((p) => p.name);
+      return { face: "happy", text: `New ${q.newgame.mode === "dnd" ? "D&D" : q.newgame.mode} game: ${names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0]}.` };
+    }
+    await this.tableSend(q.action);
+    return { face: "happy", text: sayAction(q.action) };
+  }
+
+  async tableLog(q) {
+    if (q.ask === "life") {
+      const s = await this.store.get("table:state");
+      const p = s?.players.find((x) => (q.who === "me" ? x.me : x.name.toLowerCase().startsWith(q.who)));
+      if (!p) return { face: "confused", text: s ? "I don't see that player at the table." : "There's no game going." };
+      return { face: "neutral", text: s.mode === "dnd" ? `${p.name} has ${p.hp} hit points.` : `${p.name} is at ${p.life}${p.poison ? `, with ${p.poison} poison` : ""}.` };
+    }
+    const games = (await this.store.get("table:games")) || [];
+    if (!games.length) return { face: "neutral", text: "No finished games yet." };
+    if (q.ask === "last") {
+      const g = games.at(-1);
+      return { face: "neutral", text: g.winner ? `${g.winner} won the last game${g.minutes ? `, after ${g.minutes} minutes` : ""}.` : "The last game ended without a winner." };
+    }
+    const mine = q.who === "me" ? (await this.store.get("playgroup") || []).find((g) => g.me)?.name?.toLowerCase() : q.who;
+    const won = games.filter((g) => g.winner && mine && g.winner.toLowerCase().startsWith(mine)).length;
+    const name = q.who === "me" ? "You have" : `${q.who[0].toUpperCase() + q.who.slice(1)} has`;
+    return { face: "neutral", text: `${name} won ${won} game${won === 1 ? "" : "s"} of the last ${games.length}.` };
+  }
+
   // ---- the round device's own controls -------------------------------------------------------
   // Commands wait here until the device takes them: with the answer if it asked, or at its next check-in (a minute).
   async deviceDo(cmd) {
@@ -1056,6 +1230,8 @@ export class Account {
       await this.deviceDo(q.cmd);
       return { face: "happy", text: q.say };
     }
+    if (q.rule === "table") return this.tableRule(q);
+    if (q.rule === "tablelog") return this.tableLog(q);
     if (q.rule === "steps") {
       const st = await this.store.get("device:status");
       return st?.steps_day === localDay(s.timezone, now) && Number.isInteger(st.steps)
@@ -1531,6 +1707,8 @@ export class Account {
         mark("written");
         await speaker.end();
         const device = await this.takeDeviceCmd();
+        const table = await this.tableTake();  // game actions go with the answer, so the device doesn't wait for its next ask
+        if (table.length) device.table = table;
         await speaker.show({ face: speaker.sentences.face, text: speaker.said.slice(0, 1000), volume: (await this.settings()).volume, widget: out.widget || "",
           ...(Object.keys(device).length ? { device } : {}) });
         if (speaker.first) steps.speaking = speaker.first - steps.start;

@@ -92,6 +92,9 @@ int main(void)
     OK("{\"a\":\"day\"}");
     OK("{\"a\":\"day\"}");
     assert(g.day == 1);
+    OK("{\"a\":\"day\",\"to\":2}");
+    OK("{\"a\":\"day\",\"to\":2}");
+    assert(g.day == 2);
     OK("{\"a\":\"timer\",\"s\":120}");
     assert(g.timer == 120 && g.timer_left == 120);
     assert(act("{\"a\":\"timer\",\"s\":900}") != NULL);
