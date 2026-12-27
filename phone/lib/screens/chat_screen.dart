@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import '../widgets/odie_character.dart';
 import '../widgets/picture_progress.dart';
+import '../widgets/search_results.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -77,6 +78,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           SelectableText(m.text, style: TextStyle(fontSize: 16, height: 1.4, color: m.fromUser ? onAccent : textColor)),
+                          SearchResults(images: m.images, links: m.links),
                           const SizedBox(height: 4),
                           Text('${_time(m.time)}${m.tag.isEmpty ? '' : ' · ${m.tag}'}',
                               style: TextStyle(fontSize: 11, color: m.fromUser ? onAccent.withValues(alpha: .7) : muted)),

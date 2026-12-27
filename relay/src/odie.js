@@ -219,6 +219,14 @@ export const CODE_TOOLS = {
     description: "Ask the owner to approve sending a Gmail draft you saved (its draft_id). It waits in the Needs you list on their phone and is sent only if they tap Approve.",
     inputSchema: { type: "object", properties: { draft_id: { type: "string" } }, required: ["draft_id"] },
   },
+  webSearch: {
+    description: "Look something up on the web for free (Wikipedia and DuckDuckGo instant answers). Returns {text, links:[{title,url}]}. Use it for facts you aren't sure of; say where it came from.",
+    inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+  },
+  imageSearch: {
+    description: "Find openly licensed pictures (Openverse). Returns up to 5 {title, url}. The owner can also say \"show me pictures of ...\" to see them on their phone.",
+    inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+  },
   weather: {
     description: "Current weather and today's high and low for a place name (e.g. \"Fresno\"). Temperatures in Fahrenheit.",
     inputSchema: { type: "object", properties: { place: { type: "string" } }, required: ["place"] },
@@ -280,7 +288,7 @@ export const CODE_TOOLS = {
   },
 };
 
-export const CODE_TOOL_GUIDE = "Run JavaScript to use your tools: the owner's calendar, Gmail, weather, widgets, your memories and Magic cards. "
+export const CODE_TOOL_GUIDE = "Run JavaScript to use your tools: the owner's calendar, Gmail, weather, web search, widgets, your memories and Magic cards. "
   + "Write one async arrow function that calls the tools below as codemode.<name>(input), chains everything the question "
   + "needs in a single script, and returns only what you need for your answer. The script has no internet access except "
   + "through these tools. Use it only when the question needs one of them. You can never send email or change the calendar yourself: "

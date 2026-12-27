@@ -68,6 +68,9 @@ const RULES = [
   ["volume", /^(quieter|softer|volume down|turn (it )?down)$/, () => ({ step: -10 })],
   ["remember", /^remember (that )?(.{3,300})$/, (m) => ({ fact: m[2] })],
   ["card", /^(look ?up|find|show me) (the )?(magic |mtg )?card (.{2,80})$/, (m) => ({ name: m[4] })],
+  // Free lookups (search.js). Pictures first, so "look up pictures of owls" isn't a plain search.
+  ["images", /^(?:show me|find|search for|get me|look up|pull up)(?: some| a few)? (?:pictures?|images?|photos?) of (.{2,100})$/, (m) => ({ query: m[1] })],
+  ["search", /^(?:search(?: the web| online| the internet)?(?: for)?|look up|google|tell me about|who (?:is|was)|find (?:out )?(?:about|info(?:rmation)? (?:on|about)))\s+(?!(?:my|our|your|me|it|this|that|him|her|them)\b)(.{2,120})$/, (m) => ({ query: m[1] })],
   ["card", /^card (.{2,80})$/, (m) => ({ name: m[1] })],
   ["usage", /^(how much (have you|did you) (cost|spend)|what('s| is) (my|your|the) (usage|cost|spend(ing)?))( so far)?( this month)?$/],  // The Table life counter. Names stay as said (lower case); the round device matches them to its seats.
   ["table", /^(everyone|everybody|all players) (loses?|lost|takes?|took|gains?|gained) (NUM)(?: life| damage| points?)?$/.source,
@@ -110,6 +113,7 @@ export function matchRule(text) {
     // Keep the owner's own wording (and capitals) for a fact or card name.
     if (got.fact) got.fact = t.slice(t.length - got.fact.length);
     if (got.name) got.name = t.slice(t.length - got.name.length);
+    if (got.query) got.query = t.slice(t.length - got.query.length);
     if (got.task) got.task = t.substr(lower.indexOf(got.task), got.task.length);
     return { rule, ...got };
   }

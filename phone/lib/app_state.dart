@@ -13,16 +13,27 @@ import 'updates.dart';
 import 'voice.dart';
 
 class ChatMessage {
-  ChatMessage(this.fromUser, this.text, this.time, {this.tag = ''});
+  ChatMessage(this.fromUser, this.text, this.time, {this.tag = '', this.images = const [], this.links = const []});
   final bool fromUser;
   final String text;
   final DateTime time;
   final String tag; // which AI answered and what it cost, e.g. "Gemini, $0.002"
+  final List<Map<String, String>> images; // from a picture search: thumb, url, title, by
+  final List<Map<String, String>> links;  // from a web search: title, url
 
-  Map<String, dynamic> toJson() => {'u': fromUser, 't': text, 'at': time.toIso8601String(), if (tag.isNotEmpty) 'g': tag};
+  Map<String, dynamic> toJson() => {'u': fromUser, 't': text, 'at': time.toIso8601String(), if (tag.isNotEmpty) 'g': tag,
+        if (images.isNotEmpty) 'i': images, if (links.isNotEmpty) 'l': links};
   static ChatMessage fromJson(Map<String, dynamic> j) =>
-      ChatMessage(j['u'] == true, '${j['t']}', DateTime.tryParse('${j['at']}') ?? DateTime.now(), tag: '${j['g'] ?? ''}');
+      ChatMessage(j['u'] == true, '${j['t']}', DateTime.tryParse('${j['at']}') ?? DateTime.now(), tag: '${j['g'] ?? ''}',
+          images: stringMaps(j['i']), links: stringMaps(j['l']));
 }
+
+/// Only https links with a title, as the Worker sends them.
+List<Map<String, String>> stringMaps(Object? list) => [
+      for (final x in (list is List ? list : const []))
+        if (x is Map && '${x['url'] ?? ''}'.startsWith('https://'))
+          {for (final e in x.entries) '${e.key}': '${e.value ?? ''}'},
+    ];
 
 /// "Local, free" or "Claude, $0.0021" from the Worker's brain and cost_usd fields.
 String brainTag(Map<String, dynamic> r) {
@@ -292,6 +303,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     String reply;
     var tag = '';
+    var images = <Map<String, String>>[], links = <Map<String, String>>[];
     try {
       final hint = spoken ? pet.lengthHint : '';
       final outgoing = hint.isEmpty ? text : '$text\n\n($hint)';
@@ -299,6 +311,8 @@ class AppState extends ChangeNotifier {
         final r = await cloud.ask(outgoing);
         reply = '${r['text'] ?? ''}';
         tag = brainTag(r);
+        images = stringMaps(r['images']);
+        links = stringMaps(r['links']);
         needsYou = await cloud.approvals().catchError((_) => needsYou);
         final known = widgets.map((w) => w['id']).toSet();
         await refreshWidgets();
@@ -326,7 +340,7 @@ class AppState extends ChangeNotifier {
       if (e.status == null) link = Link.offline;
       if (e.status == 401) link = Link.signInProblem;
     }
-    messages.add(ChatMessage(false, reply, DateTime.now(), tag: tag));
+    messages.add(ChatMessage(false, reply, DateTime.now(), tag: tag, images: images, links: links));
     thinking = false;
     await _save();
     notifyListeners();
