@@ -86,6 +86,12 @@ class SettingsScreen extends StatelessWidget {
             ]),
             _section('Round device', [
               ListTile(
+                leading: const Icon(Icons.link),
+                title: const Text('Link the round device'),
+                subtitle: const Text('Type the 6-letter code it shows'),
+                onTap: () => _linkDevice(context),
+              ),
+              ListTile(
                 leading: const Icon(Icons.casino_outlined),
                 title: const Text('Table (life counter)'),
                 subtitle: const Text('The game on the round device, your playgroup, past games, links for other players'),
@@ -223,6 +229,41 @@ class SettingsScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<void> _linkDevice(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (!appState.cloud.signedIn) {
+      messenger.showSnackBar(const SnackBar(content: Text('Sign in with Google first (Morpheus account, above).')));
+      return;
+    }
+    final ctl = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Link the round device'),
+        content: TextField(
+          controller: ctl,
+          autofocus: true,
+          maxLength: 6,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(labelText: 'Code on its screen'),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Link')),
+        ],
+      ),
+    );
+    final c = code?.trim().toUpperCase() ?? '';
+    if (c.isEmpty) return;
+    try {
+      await appState.cloud.linkDevice(c);
+      messenger.showSnackBar(const SnackBar(content: Text('Linked. Morpheus should say so on its screen.')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Couldn\'t link: $e')));
+    }
   }
 
   Widget _section(String title, List<Widget> children) => Padding(
