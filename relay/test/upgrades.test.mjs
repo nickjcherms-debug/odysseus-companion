@@ -371,3 +371,49 @@ test("an old sign-in without send permission is explained; turned off, nothing i
   await b.dailyReport(new Date("2026-12-27T16:00:00Z"));
   assert.equal(seen.length, 0);
 });
+
+// ---- the round device's own controls (xiaozhi-esp32 ideas) ------------------------------------------------------------------
+test("brightness, screen, restart and Wi-Fi set-up are free quick commands that reach the device", async () => {
+  const m = (t) => { const r = matchRule(t); return r && [r.rule, r.cmd]; };
+  assert.deepEqual(m("Hey Morpheus, set brightness to 40%"), ["device", { brightness: 40 }]);
+  assert.deepEqual(m("brightness 2"), ["device", { brightness: 5 }]);
+  assert.deepEqual(m("dim the screen"), ["device", { brightness: 30 }]);
+  assert.deepEqual(m("turn the screen off"), ["device", { screen: "off" }]);
+  assert.deepEqual(m("restart yourself"), ["device", { restart: true }]);
+  assert.deepEqual(m("Set up Wi-Fi."), ["device", { wifi_setup: true }]);
+  assert.deepEqual(m("what's your battery"), ["battery", undefined]);
+  for (const t of ["restart my pc", "turn off the lights", "brightness", "set up wifi on my laptop"]) assert.equal(matchRule(t), null, t);
+
+  const c = ctx(), a = new Account(c, { AI: ai() });
+  const dev = await a.issue("device", "Round"), phone = await a.issue("session", "Phone");
+  const checkIn = async (body) => (await a.fetch(new Request("https://odie.test/api/device", { method: "POST", headers: { Authorization: "Bearer " + dev },
+    body: JSON.stringify(body) }))).json();
+  assert.match((await a.reply("battery")).text, /can't read/);
+  assert.deepEqual(await checkIn({ battery: 84, charging: true, on_battery: false, brightness: 100 }), {});
+  assert.equal((await a.reply("how much battery is left")).text, "My battery is at 84 percent and charging.");
+  await a.reply("dim the screen");  // from the phone: waits for the check-in
+  await a.reply("turn the screen off");
+  assert.deepEqual(await checkIn({ battery: 83 }), { brightness: 30, screen: "off" });
+  assert.deepEqual(await checkIn({ battery: 83 }), {}, "each command once");
+  const r = await a.fetch(new Request("https://odie.test/api/device", { method: "POST", headers: { Authorization: "Bearer " + phone }, body: "{}" }));
+  assert.equal(r.status, 403);
+  await c.storage.put("device:cmd", { cmd: { screen: "off" }, at: Date.now() - 3600_000 });
+  assert.deepEqual(await checkIn({}), {}, "an old command isn't carried out");
+});
+
+test("asked on the round device itself, the command comes with the spoken answer", async () => {
+  const c = ctx(), a = new Account(c, { AI: ai({ [VARS.STT_MODEL]: () => ({ text: "restart yourself" }) }) });
+  web({});
+  const out = await talk(a, c);
+  assert.deepEqual([out.text, out.device], ["Restarting. Back in a few seconds.", { restart: true }]);
+  assert.equal(c.m.get("device:cmd"), undefined);
+});
+
+test("Claude can read and change the device through Code Mode", async () => {
+  const c = ctx(), a = new Account(c, {});
+  const tools = a.codeTools();
+  await tools.setDevice({ brightness: 250, screen: "off", nonsense: 1 });
+  assert.deepEqual(c.m.get("device:cmd").cmd, { brightness: 100, screen: "off" });
+  await assert.rejects(tools.setDevice({}), /say what to change/);
+  assert.match((await tools.deviceStatus()).battery, /can't read/);
+});

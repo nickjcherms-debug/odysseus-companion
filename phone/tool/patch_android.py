@@ -17,8 +17,15 @@ perms = [
     "android.permission.INTERNET",
     "android.permission.RECORD_AUDIO",
     "android.permission.CAMERA",
+    # Round device Wi-Fi set-up over Bluetooth
+    "android.permission.BLUETOOTH_CONNECT",
 ]
 block = "".join(f'    <uses-permission android:name="{p}"/>\n' for p in perms if p not in text)
+if "BLUETOOTH_SCAN" not in text:  # finding the round device never needs your location on Android 12+
+    block += ('    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>\n'
+              '    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>\n'
+              '    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>\n'
+              '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"/>\n')
 text = re.sub(r"(<manifest[^>]*>\n)", lambda m: m.group(1) + block, text, count=1)
 
 text = re.sub(r'android:label="[^"]*"', 'android:label="Morph"', text, count=1)
@@ -41,6 +48,9 @@ for name in ("build.gradle.kts", "build.gradle"):
         g = gradle.read_text(encoding="utf-8")
         g = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = maxOf(flutter.minSdkVersion, 23)", g)
         g = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion Math.max(flutter.minSdkVersion, 23)", g)
+        # The Bluetooth library for round-device Wi-Fi set-up builds against Android 17's SDK (API 37).
+        g = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = maxOf(flutter.compileSdkVersion, 37)", g)
+        g = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion Math.max(flutter.compileSdkVersion, 37)", g)
         gradle.write_text(g, encoding="utf-8")
 print("Patched", manifest)
 

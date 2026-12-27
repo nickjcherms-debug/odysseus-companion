@@ -258,6 +258,18 @@ export const CODE_TOOLS = {
     description: "Remove one of the owner's widgets by id (like uninstalling an app).",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
+  deviceStatus: {
+    description: "The round device's battery (percent, charging, plugged in) and screen brightness.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  setDevice: {
+    description: "Change the round device itself: brightness (5-100), screen: \"off\" (dark until touched), restart: true, "
+      + "or wifi_setup: true (it shows a code; the owner then uses Morph on the phone, Settings, Round device Wi-Fi). Give only what to change.",
+    inputSchema: {
+      type: "object",
+      properties: { brightness: { type: "integer" }, screen: { type: "string" }, restart: { type: "boolean" }, wifi_setup: { type: "boolean" } },
+    },
+  },
   askToAddEvent: {
     description: "Ask the owner to approve adding an event to their Google Calendar. start and end are ISO 8601 date-times with a UTC offset. It waits in the Needs you list on their phone and is added only if they tap Approve.",
     inputSchema: {

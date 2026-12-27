@@ -21,7 +21,18 @@ function clock([before, h, m, half, word, after]) {
 const OTHER_DAY = /\b(every|each|next|weekly|daily|weekends?|(mon|tues?|wednes|thurs?|fri|satur|sun)days?|the \d{1,2}(st|nd|rd|th)|(january|february|march|april|may|june|july|august|september|october|november|december) \d)\b/;
 const onDay = (task, c) => (c && !OTHER_DAY.test(task) ? { task, ...c } : null);
 
+const DEVICE = "(?:the |your )?(?:round )?(?:device|screen|morpheus)";
+const pct = (n) => Math.max(5, Math.min(100, Number(n)));
+
 const RULES = [
+  ["battery", /^(what('s| is) )?(your |the )?(round device('s)? )?battery( level| life)?$|^how much battery( do you have| is left| have you got)?( left)?$/],
+  ["device", /^(set )?(the |your |screen )*brightness (to )?(\d{1,3})( ?percent| ?%)?$/, (m) => ({ cmd: { brightness: pct(m[4]) }, say: `Brightness ${pct(m[4])}.` })],
+  ["device", /^(dim (the |your )?screen|dimmer|make (the |your )?screen dimmer)$/, () => ({ cmd: { brightness: 30 }, say: "Dimmed." })],
+  ["device", /^(brighter|brighten (the |your )?screen|full brightness|make (the |your )?screen brighter)$/, () => ({ cmd: { brightness: 100 }, say: "Full brightness." })],
+  ["device", /^(turn (off )?(the |your )?screen( off)?|screen off|go dark)$/, () => ({ cmd: { screen: "off" }, say: "Screen off. Touch it to wake me." })],
+  ["device", new RegExp(`^(restart|reboot)( yourself| ${DEVICE})?$`), () => ({ cmd: { restart: true }, say: "Restarting. Back in a few seconds." })],
+  ["device", /^(set up|change|reset|fix)( the| your)? wi-?fi$/, () => ({ cmd: { wifi_setup: true },
+    say: "Okay. My screen will show a code. Open Morph on your phone, then Settings, Round device Wi-Fi." })],
   ["pc", /^(what('s| is) )?(my |the )?(pc|computer)('s)? status$|^status$|^is (my|the) (pc|computer) (on|online|connected|awake)$/],
   ["remind", new RegExp(`^(?:set|start) (?:a |an )?(?:timer (?:for |of )?${LENGTH}|${LENGTH} timer)$`),
     (m) => ({ in_min: minutes(m[1] || m[3], m[2] || m[4]) })],

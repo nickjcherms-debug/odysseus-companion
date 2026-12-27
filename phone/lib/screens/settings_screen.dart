@@ -5,6 +5,7 @@ import '../main.dart';
 import '../odysseus_api.dart';
 import '../updates.dart';
 import 'cloud_screen.dart';
+import 'wifi_setup_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -57,6 +58,14 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: const Text('Brain, personality, tools, usage, the round device and signed-in devices'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CloudScreen())),
+              ),
+            ]),
+            _section('Round device', [
+              ListTile(
+                leading: const Icon(Icons.wifi),
+                title: const Text('Round device Wi-Fi'),
+                subtitle: const Text('Set or change its Wi-Fi over Bluetooth, no cable needed'),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WifiSetupScreen())),
               ),
             ]),
             if (p != null) _section('Odysseus on your PC', [
