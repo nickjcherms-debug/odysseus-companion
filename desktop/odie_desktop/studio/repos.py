@@ -178,7 +178,7 @@ def _node(text: str) -> tuple[list, list, bool]:
     if not re.fullmatch(r"(\./)?[A-Za-z0-9_@][A-Za-z0-9._@/-]*", target) or ".." in target.split("/"):
         target = ""
     setup = ["npm install --no-audit --no-fund"] + (["npm run build"] if "build" in _obj(p.get("scripts")) else [])
-    return setup, ["node", target] if target else [], "@modelcontextprotocol/sdk" in _obj(p.get("dependencies"))
+    return setup, ["node", target] if target else [], bool({"@modelcontextprotocol/sdk", "@modelcontextprotocol/server"} & set(_obj(p.get("dependencies"))))
 
 
 def _python(text: str) -> tuple[list, list, bool]:
@@ -220,11 +220,21 @@ def find(src: Source, tar: bytes) -> tuple[list[Proposal], list[str]]:
     skills = folders("SKILL.md")
     # A repo that runs by itself often has examples and test packages inside, so those count only when it doesn't.
     packages = [d for d in folders("package.json", "pyproject.toml") if d not in skills] if root.kind == "none" and not root.command else []
+    # Skills in hidden folders such as .claude are for the people working on the repo, unless they're all it has.
+    own = [d for d in skills if any(x.startswith(".") for x in d.split("/"))]
+    if tools or len(own) < len(skills) or any(look(d).kind == "mcp" for d in packages):
+        skills = [d for d in skills if d not in own]
+        if own:
+            skipped.append(f"{len(own)} skills for working on the repo itself, in {own[0].rpartition('/')[0] or own[0]}. To add one, paste its folder's link.")
     for d in skills + packages:
         if len(tools) >= MAX_TOOLS:
             skipped.append(f"Only the first {MAX_TOOLS} are listed. Paste the link of a folder inside the repo to see others.")
             break
         p = look(d)
+        if p.kind == "mcp":  # may build from files elsewhere in the repo, so it runs from the top with the whole repo there
+            if not re.fullmatch(r"[A-Za-z0-9_@.][A-Za-z0-9_@./-]*", d):  # goes into a command
+                continue
+            p.setup, p.command = [f"cd {d}", *p.setup], [*p.command[:-1], f"{d}/{p.command[-1].removeprefix('./')}"]
         if p.kind in ("skill", "mcp"):
             tools.append(p)
         elif p.command and p.reason:  # a connector that can't be used, not just any package

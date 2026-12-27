@@ -165,7 +165,7 @@ def offer(monkeypatch, files, name):
 
     def no_downloads(*a):  # this machine's workspace has no way to npm or pip
         p = real(*a)
-        p.setup = ["echo set up > ready"]
+        p.setup = ["echo set up > ready"] if p.setup else []
         return p
     monkeypatch.setattr(repos, "inspect", no_downloads)
 

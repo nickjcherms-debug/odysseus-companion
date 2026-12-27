@@ -98,7 +98,7 @@ class Installer:
         if len(found) > 1:
             return self._choose(src, tar, tools, skipped, len(found) - len(tools))
         p, = tools
-        tar = repos.part(tar, self._folder(src, p))
+        tar = self._part(src, p, tar)
         project = self._project(p)
         about = f"{p.name}: {KINDS[p.kind]}\n{p.summary or 'The repo has no description.'}\n\n{self._origin(p.source)}"
         if p.kind == "skill":  # nothing to try: its instructions and files are what there is to check
@@ -114,8 +114,9 @@ class Installer:
         return f"{p.name[:40].strip('-')}-{p.source.sha[:7]}-{secrets.token_hex(2)}"
 
     @staticmethod
-    def _folder(src, p) -> str:
-        return p.source.path[len(src.path):].strip("/")
+    def _part(src, p, tar) -> bytes:
+        """A skill gets its own folder only."""
+        return repos.part(tar, p.source.path[len(src.path):].strip("/")) if p.kind == "skill" else tar
 
     @staticmethod
     def _origin(src) -> str:
@@ -148,7 +149,7 @@ class Installer:
             ready = []
 
             def one(p):
-                mine, project = repos.part(tar, self._folder(src, p)), self._project(p)
+                mine, project = self._part(src, p, tar), self._project(p)
                 if p.kind == "skill":
                     self._install(p, project, mine, None)
                 else:

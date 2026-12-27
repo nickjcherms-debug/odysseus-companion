@@ -144,9 +144,18 @@ def test_every_tool_in_a_repo_is_found(github):
     tar = download(s)
     tools, skipped = find(s, tar)
     assert [(p.name, p.kind, p.source.path) for p in tools] == [("a", "skill", "s/a"), ("b", "skill", "s/b"), ("dice", "mcp", "src/dice")]
+    assert tools[2].command == ["node", "src/dice/dist/x.js"] and tools[2].setup[0] == "cd src/dice"
     assert tools[0].files == ["run.py"] and len(skipped) == 1 and "mail" in skipped[0] and "MAIL_TOKEN" in skipped[0]
     with tarfile.open(fileobj=io.BytesIO(part(tar, "s/a"))) as t:
         assert sorted(t.getnames()) == ["SKILL.md", "run.py"]
+
+
+def test_a_repos_own_working_skills_are_left_out_unless_alone(github):
+    s = Source("o", "r", SHA)
+    github["tar"] = tar_gz({".claude/skills/release/SKILL.md": SKILL, "src/dice/package.json": MCP_NODE.replace("/sdk", "/server")})
+    tools, skipped = find(s, download(s))
+    assert [p.name for p in tools] == ["dice"] and ".claude/skills" in skipped[0]
+    assert propose({".claude/skills/release/SKILL.md": SKILL}, github).name == "release"
 
 
 def test_a_runnable_repos_own_examples_are_not_tools(github):
