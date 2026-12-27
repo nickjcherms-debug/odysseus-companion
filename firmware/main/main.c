@@ -772,7 +772,8 @@ static esp_err_t collect_cb(esp_http_client_event_t *e)
 }
 
 // Every minute: the battery on the screen, a warning when it's low, power off after 30 quiet minutes on the
-// battery, and a check-in with the Worker (battery level, and anything Morpheus was asked to do to this device).
+// battery (never while a timer or alarm is set: nothing could wake it to ring), and a check-in with the Worker
+// (battery level, and anything Morpheus was asked to do to this device).
 static void device_task(void *arg)
 {
     static char buf[512], body[384], url[200], auth[100];
@@ -793,11 +794,11 @@ static void device_task(void *arg)
             }
             if (!on_battery || pct > 20) warned = false;
             plugged = !on_battery;
-            if (on_battery && !holding && !talking_back && esp_timer_get_time() - last_activity_us > 30LL * 60 * 1000000
+            if (on_battery && !holding && !talking_back && !watch_waiting() && esp_timer_get_time() - last_activity_us > 30LL * 60 * 1000000
                 && esp_timer_get_time() - last_talk_us > 30LL * 60 * 1000000) {
                 show(F_NEUTRAL, "Saving the battery. Press the power button to wake me.");
                 vTaskDelay(pdMS_TO_TICKS(3000));
-                power_off();
+                if (!watch_waiting()) power_off();  // again: one may have been set, or started ringing, meanwhile
             }
         }
         if (cfg_token[0] && (xEventGroupGetBits(wifi_events) & 1)) {

@@ -521,6 +521,17 @@ void watch_apply(const cJSON *d)
     }
 }
 
+bool watch_waiting(void)
+{
+    if (ringing || snooze_epoch) return true;
+    for (int i = 0; i < MAX_ALARMS; i++) if (alarms[i].used) return true;
+    bool any = false;
+    taskENTER_CRITICAL(&lock);
+    for (int i = 0; i < MAX_TIMERS; i++) any |= timers[i].due_us != 0;
+    taskEXIT_CRITICAL(&lock);
+    return any;
+}
+
 void watch_status(char *out, size_t n)
 {
     int timers_on = 0, alarms_on = 0;

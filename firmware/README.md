@@ -8,7 +8,8 @@ or Odysseus on your PC), and streams the spoken answer back. Morpheus's face cha
 
 **Interrupt it** by saying "Hey Morpheus" while it talks (it cancels its own voice to hear you), or tap the screen to stop it.
 The battery level shows at the top; it warns at 15% and switches itself off after 30 quiet minutes on the battery
-(press the power button to wake it; hold it 4 seconds to switch off). Ask Morpheus to "dim the screen", "set brightness to 40",
+(press the power button to wake it; hold it 4 seconds to switch off). It stays on while a timer or alarm is set, so it can ring;
+a daily alarm therefore keeps it on, and uses the battery, until you cancel it. Ask Morpheus to "dim the screen", "set brightness to 40",
 "turn the screen off", "restart yourself", "what's your battery" or "set up Wi-Fi".
 
 **Watch features.** Morpheus is the home screen; "Hey Morpheus" brings it back from any page. Swipe up for a stopwatch and your
