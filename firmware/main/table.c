@@ -659,6 +659,8 @@ void table_apply(const cJSON *d)
     cJSON_ArrayForEach(a, list) apply_one(a);
 }
 
+bool table_in_use(void) { return !g.over && last_change_us && esp_timer_get_time() - last_change_us < 30LL * 60 * 1000000; }
+
 bool table_showing(void)
 {
     display_lock(0);

@@ -7,3 +7,4 @@
 lv_display_t *display_start(void);  // panel, touch, LVGL and its task
 bool display_lock(int timeout_ms);  // every LVGL call outside the LVGL task goes between these (recursive; 0 waits forever)
 void display_unlock(void);
+void display_sleep(bool on);        // the panel itself, for carry mode; with the display locked

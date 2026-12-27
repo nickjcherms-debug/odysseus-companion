@@ -5,6 +5,7 @@
 #include "wifi_pick.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
@@ -44,6 +45,7 @@ static volatile bool ringing;
 static gesture_t gest;
 static void (*volatile on_gesture)(int);
 static volatile bool learn_up;
+static volatile bool carried;  // carry mode is reading the motion chip
 static char ring_text[48];
 static int last_alarm_minute = -1;
 static steps_t steps;
@@ -414,7 +416,7 @@ static void ring_task(void *arg)
     for (int tick = 0;; tick++) {
         if (!ringing && tick % 4 == 0) check_due();
         if (ringing && esp_timer_get_time() - ring_since_us > 2LL * 60 * 1000000) stop_ring(false);  // two minutes is enough
-        if (ringing && !talking_back) {
+        if (ringing && !talking_back && !carried) {  // carry mode opens the speaker again first
             esp_codec_dev_write(speaker, tone, RATE / 4 * 2);  // a quarter second of sound, a quarter of quiet
             vTaskDelay(pdMS_TO_TICKS(250));
         } else {
@@ -424,6 +426,52 @@ static void ring_task(void *arg)
 }
 
 // ---- steps -----------------------------------------------------------------------------
+static struct { uint32_t total; int32_t yday; } kept = {0, -1};  // the steps last saved to flash
+
+// Steps and gestures need 50 readings a second, but only while it moves: after 10 still seconds 5 a second will do
+// for carry mode, whose chip sleeps between them.
+int watch_motion(int ms)
+{
+    static int32_t t, day_at, save_at, moved_at;
+    static int last;
+    t += ms;
+    uint8_t r = 0x35, b[6];
+    if (imu && i2c_master_transmit_receive(imu, &r, 1, b, 6, 50) == ESP_OK) {
+        float x = (int16_t)(b[0] | b[1] << 8), y = (int16_t)(b[2] | b[3] << 8), z = (int16_t)(b[4] | b[5] << 8);
+        int mg = (int)(sqrtf(x * x + y * y + z * z) * 1000 / 4096);
+        if (abs(mg - last) > 60) moved_at = t;
+        last = mg;
+        steps_feed(&steps, mg, t);
+        int ev = gesture_feed(&gest, (int)(x * 1000 / 4096), (int)(y * 1000 / 4096), (int)(z * 1000 / 4096), t);
+        if (learn_up) {
+            int was = gest.up;
+            gesture_learn_up(&gest);
+            learn_up = false;
+            if (gest.up != was) save("up", &gest.up, sizeof(gest.up));
+        }
+        if (ev == G_SHAKE && ringing) stop_ring(true);        // shake to snooze
+        if (ev == G_FACE_DOWN && ringing) stop_ring(false);   // turn it over to stop it
+        if (ev && on_gesture) on_gesture(ev);
+    }
+    if (t - day_at >= 1000) {  // a new day starts at zero
+        day_at = t;
+        struct tm now;
+        if (local_now(&now) && now.tm_yday != steps_yday) {
+            if (steps_yday >= 0) steps.total = 0;
+            steps_yday = now.tm_yday;
+        }
+    }
+    if (t - save_at >= 5 * 60 * 1000) {
+        save_at = t;
+        if (kept.total != steps.total || kept.yday != steps_yday) {
+            kept.total = steps.total;
+            kept.yday = steps_yday;
+            save("steps", &kept, sizeof(kept));
+        }
+    }
+    return imu && t - moved_at < 10000 ? 20 : 200;
+}
+
 static void steps_task(void *arg)
 {
     // QMI8658: register auto-increment (little-endian), accelerometer +/-8 g at 250 Hz, on.
@@ -431,46 +479,26 @@ static void steps_task(void *arg)
     uint8_t reg = 0x00, id = 0;
     if (!imu || i2c_master_transmit_receive(imu, &reg, 1, &id, 1, 50) != ESP_OK || id != 0x05) {
         ESP_LOGW(TAG, "no motion chip: no steps");
+        imu = NULL;
         vTaskDelete(NULL);
     }
     for (int i = 0; i < 3; i++) i2c_master_transmit(imu, setup[i], 2, 50);
-    struct { uint32_t total; int32_t yday; } kept = {0, -1};
     load("steps", &kept, sizeof(kept));
     gesture_init(&gest);
     load("up", &gest.up, sizeof(gest.up));  // which way is screen-up, learned from touches
     if (gest.up != 1 && gest.up != -1) gest.up = 1;
     steps.total = kept.total;
     steps_yday = kept.yday;
-    for (int32_t n = 0;; n++) {
-        uint8_t r = 0x35, b[6];
-        if (i2c_master_transmit_receive(imu, &r, 1, b, 6, 50) == ESP_OK) {
-            float x = (int16_t)(b[0] | b[1] << 8), y = (int16_t)(b[2] | b[3] << 8), z = (int16_t)(b[4] | b[5] << 8);
-            steps_feed(&steps, (int)(sqrtf(x * x + y * y + z * z) * 1000 / 4096), n * 20);
-            int ev = gesture_feed(&gest, (int)(x * 1000 / 4096), (int)(y * 1000 / 4096), (int)(z * 1000 / 4096), n * 20);
-            if (learn_up) {
-                int was = gest.up;
-                gesture_learn_up(&gest);
-                learn_up = false;
-                if (gest.up != was) save("up", &gest.up, sizeof(gest.up));
-            }
-            if (ev == G_SHAKE && ringing) stop_ring(true);        // shake to snooze
-            if (ev == G_FACE_DOWN && ringing) stop_ring(false);   // turn it over to stop it
-            if (ev && on_gesture) on_gesture(ev);
-        }
-        if (n % 50 == 0) {  // once a second: a new day starts at zero
-            struct tm t;
-            if (local_now(&t) && t.tm_yday != steps_yday) {
-                if (steps_yday >= 0) steps.total = 0;
-                steps_yday = t.tm_yday;
-            }
-        }
-        if (n % (50 * 300) == 0 && (kept.total != steps.total || kept.yday != steps_yday)) {  // every 5 minutes
-            kept.total = steps.total;
-            kept.yday = steps_yday;
-            save("steps", &kept, sizeof(kept));
-        }
+    for (;;) {
+        if (!carried) watch_motion(20);
         vTaskDelay(pdMS_TO_TICKS(20));
     }
+}
+
+void watch_carry(bool on)
+{
+    carried = on;
+    if (on) vTaskDelay(pdMS_TO_TICKS(60));  // steps_task finishes the reading it's in
 }
 
 void watch_start(esp_codec_dev_handle_t spk)
@@ -539,6 +567,19 @@ void watch_apply(const cJSON *d)
 }
 
 bool watch_ringing(void) { return ringing; }
+
+bool watch_due(void)
+{
+    int64_t now = esp_timer_get_time();
+    bool due = snooze_epoch && time(NULL) >= snooze_epoch;
+    taskENTER_CRITICAL(&lock);
+    for (int i = 0; i < MAX_TIMERS; i++) due |= timers[i].due_us && now >= timers[i].due_us;
+    taskEXIT_CRITICAL(&lock);
+    struct tm t;
+    if (due || !local_now(&t) || t.tm_hour * 60 + t.tm_min == last_alarm_minute) return due;
+    for (int i = 0; i < MAX_ALARMS; i++) due |= alarms[i].used && alarms[i].h == t.tm_hour && alarms[i].m == t.tm_min;
+    return due;
+}
 
 bool watch_waiting(void)
 {

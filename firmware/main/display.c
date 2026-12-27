@@ -20,6 +20,7 @@
 static const char *TAG = "display";
 static SemaphoreHandle_t lock, done;
 static esp_lcd_panel_handle_t panel;
+static esp_lcd_panel_io_handle_t io;
 static esp_lcd_touch_handle_t touch;
 
 bool display_lock(int timeout_ms)
@@ -85,12 +86,21 @@ static void lvgl_task(void *arg)
     }
 }
 
+// Plain sleep in and out (0x10, 0x11). The driver's own esp_lcd_panel_disp_sleep goes further, into a standby that
+// loses the picture and takes over a second to come back from.
+void display_sleep(bool on)
+{
+    vTaskDelay(pdMS_TO_TICKS(20));  // the last piece of picture may still be on its way
+    esp_lcd_panel_io_tx_param(io, 0x02 << 24 | (on ? 0x10 : 0x11) << 8, NULL, 0);
+    vTaskDelay(pdMS_TO_TICKS(120));  // the panel needs this long either way
+    if (!on) lv_obj_invalidate(lv_screen_active());
+}
+
 lv_display_t *display_start(void)
 {
     lock = xSemaphoreCreateRecursiveMutex();
     done = xSemaphoreCreateBinary();
     xSemaphoreGive(done);
-    esp_lcd_panel_io_handle_t io;
     const bsp_display_config_t pcfg = {.max_transfer_sz = W * ROWS * 2};
     ESP_ERROR_CHECK(bsp_display_new(&pcfg, &panel, &io));
     bsp_display_cfg_t tcfg = {.touch_flags = {.swap_xy = 0, .mirror_x = 1, .mirror_y = 1}};  // as the BSP sets it

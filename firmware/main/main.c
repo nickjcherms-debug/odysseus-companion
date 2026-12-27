@@ -44,6 +44,10 @@
 #include "gesture.h"
 #include "eaf.h"
 #include "esp_pm.h"
+#include "esp_sleep.h"
+#include "esp_sntp.h"
+#include "esp_netif_sntp.h"
+#include "driver/gpio.h"
 
 static const char *TAG = "odie";
 
@@ -84,6 +88,9 @@ static volatile bool restart_after_reply;
 static SemaphoreHandle_t press_sem;
 
 static volatile int64_t last_activity_us;  // touches and new messages keep the screen lit
+
+static volatile int64_t last_use_us;       // touches and talking only: being carried isn't using it
+static volatile bool carrying;             // asleep in a pocket or bag (see carry mode)
 
 static volatile int mood = F_NEUTRAL;  // the face showing, for the living looks below
 static volatile int screen_level = 100;
@@ -221,7 +228,7 @@ static void touch_cb(lv_event_t *e)
 // Any touch anywhere (a page, the Wi-Fi keyboard, a menu) counts, not only touches on the pages that listen for it.
 static void any_touch_cb(lv_event_t *e)
 {
-    last_activity_us = esp_timer_get_time();
+    last_activity_us = last_use_us = esp_timer_get_time();
     watch_touched();
 }
 
@@ -446,6 +453,7 @@ static int face_index(const char *name)
 // One HTTPS connection to /odie/talk, kept open between questions, so the TLS handshake
 // (about a second on this chip) isn't paid on every press.
 static esp_http_client_handle_t brain;
+static volatile int64_t carry_ended_us = -60LL * 1000000;
 static char brain_url[200], brain_auth[100];
 
 static void brain_reset(void)
@@ -457,6 +465,8 @@ static void brain_reset(void)
 // Starts a POST to /odie/talk; len < 0 streams the body in chunks of unknown total length.
 static esp_http_client_handle_t brain_open(int len)
 {
+    // Just out of carry mode, Wi-Fi needs a few seconds to rejoin.
+    if (esp_timer_get_time() - carry_ended_us < 15LL * 1000000) xEventGroupWaitBits(wifi_events, 1, pdFALSE, pdTRUE, pdMS_TO_TICKS(10000));
     if (!brain) {
         snprintf(brain_url, sizeof(brain_url), "%s/odie/talk", cfg_url);
         snprintf(brain_auth, sizeof(brain_auth), "Bearer %s", cfg_token);
@@ -769,8 +779,11 @@ static void update_task(void *arg)
         int latest = latest_build(), wait = seconds_to_midnight();
         ESP_LOGI(TAG, "build %d, newest published %d, midnight in %d s", my_build(), latest, wait);
         if (latest > my_build()) {
-            if (wait > 0) vTaskDelay(pdMS_TO_TICKS(wait * 1000LL));  // the rest of the day as usual
-            while (holding || esp_timer_get_time() - last_talk_us < 2LL * 60 * 1000000) vTaskDelay(pdMS_TO_TICKS(5000));
+            // The rest of the day as usual. By the clock, since task delays stand still while carry mode sleeps.
+            int64_t at = esp_timer_get_time() + (wait > 0 ? wait : 0) * 1000000LL;
+            while (esp_timer_get_time() < at || carrying || holding || esp_timer_get_time() - last_talk_us < 2LL * 60 * 1000000)
+                vTaskDelay(pdMS_TO_TICKS(5000));
+            if (esp_timer_get_time() - at > 3600LL * 1000000) continue;  // slept through midnight: the next one, not mid-morning
             updating = true;
             install_update(latest);
             updating = false;
@@ -896,8 +909,11 @@ static esp_err_t collect_cb(esp_http_client_event_t *e)
     return ESP_OK;
 }
 
+static TaskHandle_t device_h;
+static volatile int checkins;
+
 // Every minute: the battery on the screen, a warning when it's low, power off after 30 quiet minutes on the
-// battery (never while a timer or alarm is set: nothing could wake it to ring), and a check-in with the Worker
+// battery when carry mode couldn't start (never while a timer or alarm is set: nothing could wake it to ring), and a check-in with the Worker
 // (battery level, and anything Morpheus was asked to do to this device).
 static void device_task(void *arg)
 {
@@ -919,7 +935,7 @@ static void device_task(void *arg)
             }
             if (!on_battery || pct > 20) warned = false;
             plugged = !on_battery;
-            if (on_battery && !holding && !talking_back && !watch_waiting() && esp_timer_get_time() - last_activity_us > 30LL * 60 * 1000000
+            if (on_battery && !holding && !talking_back && !carrying && !watch_waiting() && esp_timer_get_time() - last_activity_us > 30LL * 60 * 1000000
                 && esp_timer_get_time() - last_talk_us > 30LL * 60 * 1000000) {
                 show(F_NEUTRAL, "Saving the battery. Press the power button to wake me.");
                 vTaskDelay(pdMS_TO_TICKS(3000));
@@ -948,8 +964,135 @@ static void device_task(void *arg)
             }
             esp_http_client_cleanup(h);
         }
-        vTaskDelay(pdMS_TO_TICKS(60 * 1000));
+        checkins++;
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(60 * 1000));  // or sooner, when carry mode has Wi-Fi up for this
     }
+}
+
+// ---- carry mode ------------------------------------------------------------------------
+// On the battery, 10 minutes after the last touch or talk: microphones, speaker, screen and Wi-Fi go off and the chip
+// sleeps between readings of the motion chip, so steps still count and alarms still ring. A touch, the BOOT button,
+// something ringing or a charger ends it. talk_task runs it, so it can't start in the middle of a conversation.
+#define CARRY_AFTER_US  (10LL * 60 * 1000000)
+#define CARRY_CHECK_US  (15LL * 60 * 1000000)  // Wi-Fi comes up this often: alarms set from the phone, and the right time
+#define BOOT_BUTTON     GPIO_NUM_0
+#define CARRY_MARK      0xCA44713D
+static RTC_NOINIT_ATTR uint32_t carry_mark;    // survives a crash, so a board that can't sleep properly stops trying
+static bool carry_broken;
+
+static bool carry_due(void)
+{
+    int64_t now = esp_timer_get_time();
+    return !carry_broken && !plugged && screen_level == 0 && now - last_use_us > CARRY_AFTER_US && !updating && !restart_after_reply
+        && !setup_running() && !wifi_pick_showing() && !watch_ringing() && !watch_due() && !table_in_use();
+}
+
+static void wifi_rest(bool on)
+{
+    wifi_hold = on;
+    if (on) {
+        esp_wifi_stop();
+        xEventGroupClearBits(wifi_events, 1);
+    } else esp_wifi_start();  // wifi_cb joins the saved network
+}
+
+static bool pressed(void) { return gpio_get_level(BOOT_BUTTON) == 0; }
+
+// Wi-Fi up for one check-in and a time sync, at most 20 seconds. True if someone wants the device meanwhile.
+static bool carry_check_in(void)
+{
+    int64_t from = esp_timer_get_time(), used = last_use_us;
+    int seen = 0;
+    bool asked = false, synced = false, wanted = false;
+    wifi_rest(false);
+    while (!wanted && esp_timer_get_time() - from < 20LL * 1000000 && !(asked && synced && checkins != seen)) {
+        if (!asked && (xEventGroupGetBits(wifi_events) & 1)) {
+            asked = true;
+            seen = checkins;
+            esp_netif_sntp_sync_wait(0);  // forget earlier syncs
+            esp_sntp_restart();
+            xTaskNotifyGive(device_h);
+        }
+        if (asked && !synced) synced = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(50)) == ESP_OK;
+        else vTaskDelay(pdMS_TO_TICKS(50));
+        wanted = last_use_us != used || pressed() || watch_ringing();
+    }
+    if (!wanted) wifi_rest(true);
+    return wanted;
+}
+
+static void carry(void)
+{
+    ESP_LOGI(TAG, "carry mode");
+    carrying = true;
+    carry_mark = CARRY_MARK;
+    brain_reset();
+    ear_sleep(true);
+    wifi_rest(true);
+    watch_carry(true);
+    display_lock(0);  // held while it sleeps, so nothing draws
+    display_sleep(true);
+
+    // The chip lets go of its pins while it sleeps. These must hold: the touch and screen resets, the screen's
+    // select line, the speaker's amplifier (off) and the bus to the other chips.
+    const gpio_num_t keep[] = {BSP_LCD_TOUCH_RST, BSP_LCD_RST, BSP_LCD_CS, BSP_POWER_AMP_IO, BSP_I2C_SCL, BSP_I2C_SDA};
+    for (int i = 0; i < sizeof(keep) / sizeof(keep[0]); i++) gpio_sleep_sel_dis(keep[i]);
+    const gpio_config_t boot = {.pin_bit_mask = BIT64(BOOT_BUTTON), .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    gpio_config(&boot);
+    gpio_wakeup_enable(BOOT_BUTTON, GPIO_INTR_LOW_LEVEL);
+    bool touch = gpio_get_level(BSP_LCD_TOUCH_INT) == 1;  // low while idle would wake it at once, forever
+    if (touch) gpio_wakeup_enable(BSP_LCD_TOUCH_INT, GPIO_INTR_LOW_LEVEL);
+    else ESP_LOGW(TAG, "touch can't wake it: use BOOT");
+    esp_sleep_enable_gpio_wakeup();
+
+    int64_t next = esp_timer_get_time(), check = next + CARRY_CHECK_US, power = next;
+    const char *why = NULL;
+    int period = 20;
+    while (!why) {
+        next += period * 1000LL;
+        int64_t left = next - esp_timer_get_time();
+        if (left > 2000) {
+            esp_sleep_enable_timer_wakeup(left);
+            esp_light_sleep_start();
+            if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) { why = "touch or button"; break; }
+        } else if (left < -1000000) next = esp_timer_get_time();  // after a check-in: don't race to catch up
+        period = watch_motion(period);
+        if (pressed() || (touch && !gpio_get_level(BSP_LCD_TOUCH_INT))) why = "touch or button";
+        else if (watch_ringing() || watch_due()) why = "alarm or timer";
+        else if (esp_timer_get_time() > power) {
+            power = esp_timer_get_time() + 5LL * 1000000;
+            int pct;
+            bool charging, on_battery;
+            if (power_read(&pct, &charging, &on_battery) && !on_battery) why = "charger";
+            vTaskDelay(1);  // the other tasks get a turn too
+        }
+        if (!why && esp_timer_get_time() > check) {
+            if (cfg_token[0] && cfg_ssid[0]) {
+                display_unlock();
+                watch_carry(false);
+                if (carry_check_in()) why = "used during a check-in";
+                watch_carry(true);
+                display_lock(0);
+            }
+            check = esp_timer_get_time() + CARRY_CHECK_US;
+        }
+    }
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+    gpio_wakeup_disable(BOOT_BUTTON);
+    if (touch) {
+        gpio_wakeup_disable(BSP_LCD_TOUCH_INT);
+        gpio_set_intr_type(BSP_LCD_TOUCH_INT, GPIO_INTR_NEGEDGE);  // as the touch driver left it
+    }
+    last_activity_us = last_use_us = esp_timer_get_time();
+    display_sleep(false);
+    if (wifi_hold) wifi_rest(false);
+    ear_sleep(false);
+    watch_carry(false);  // from here an alarm may use the speaker
+    display_unlock();
+    carry_ended_us = esp_timer_get_time();
+    carry_mark = 0;
+    carrying = false;
+    ESP_LOGI(TAG, "awake: %s", why);
 }
 
 // How loud a piece of sound is, for telling when someone has finished talking.
@@ -1030,8 +1173,11 @@ static void talk_task(void *arg)
 
     for (;;) {
         bool hands_free = false;
-        while (!hands_free && xSemaphoreTake(press_sem, 0) != pdTRUE) hands_free = ear_woke(50) && !updating && !face_down;
-        last_activity_us = esp_timer_get_time();
+        while (!hands_free && xSemaphoreTake(press_sem, 0) != pdTRUE) {
+            hands_free = ear_woke(50) && !updating && !face_down;
+            if (!hands_free && carry_due()) carry();
+        }
+        last_activity_us = last_use_us = esp_timer_get_time();
         last_talk_us = esp_timer_get_time();
         if (updating) {
             show(F_THINKING, "Installing an update, one moment...");
@@ -1108,7 +1254,7 @@ static void talk_task(void *arg)
         if (reply_widget[0]) widgets_show(reply_widget);
         else if (table_take_reply() || on_table) table_show();
         else if (showing[0]) widgets_show(showing);
-        last_talk_us = esp_timer_get_time();
+        last_talk_us = last_use_us = esp_timer_get_time();
         if (restart_after_reply) {
             vTaskDelay(pdMS_TO_TICKS(500));
             esp_restart();
@@ -1151,7 +1297,9 @@ void app_main(void)
         snprintf(msg, sizeof msg, "I restarted after a problem (code %d).%s%s%s", why,
                  why == ESP_RST_BROWNOUT ? " Try another USB cable or charger." : "", where[0] ? " Where: " : "", where);
         show(F_CONFUSED, msg);
+        carry_broken = carry_mark == CARRY_MARK;  // it happened asleep: no more carry mode until it's switched off and on
     }
+    carry_mark = 0;
     ESP_LOGI(TAG, "free: internal %u, external %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     xTaskCreate(usb_task, "usb", 4096, NULL, 3, NULL);
     esp_pm_config_t pm = {.max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ, .min_freq_mhz = 160, .light_sleep_enable = false};
@@ -1162,6 +1310,6 @@ void app_main(void)
     xTaskCreate(screen_task, "screen", 3072, NULL, 2, NULL);
     wifi_init();  // also without a network yet: Bluetooth set-up needs it to scan and join
     xTaskCreatePinnedToCore(talk_task, "talk", 12288, NULL, 5, NULL, 1);
-    xTaskCreate(device_task, "device", 6144, NULL, 2, NULL);
+    xTaskCreate(device_task, "device", 6144, NULL, 2, &device_h);
     ESP_LOGI(TAG, "Morpheus ready");
 }
