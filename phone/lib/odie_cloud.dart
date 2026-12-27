@@ -156,7 +156,18 @@ class OdieCloud {
     return m is Map ? Map<String, dynamic>.from(m) : null;
   }
   /// The round device's build and when it last changed: {build, at, from}, or {} before it has checked in.
+  /// The round device's clock face (morpheus, digital, analog) or always-on clock (charging, always, never).
+  Future<void> deviceCmd(Map<String, String> choice) => _send('POST', '/api/device-cmd', body: choice);
   Future<Map<String, dynamic>> deviceUpdate() async => Map<String, dynamic>.from(await _send('GET', '/api/device-update'));
+
+  // The Table life counter: the round device keeps the game; these read it and send it changes.
+  Future<Map<String, dynamic>> table() async => Map<String, dynamic>.from(await _send('GET', '/api/table'));
+  Future<void> tableDo(Map<String, dynamic> action) => _send('POST', '/api/table/do', body: action);
+  Future<List<Map<String, dynamic>>> playgroup() async =>
+      [for (final p in (await _send('GET', '/api/playgroup') as List? ?? [])) Map<String, dynamic>.from(p as Map)];
+  Future<void> setPlaygroup(List<Map<String, dynamic>> list) => _send('PUT', '/api/playgroup', body: list);
+  Future<List<Map<String, dynamic>>> games() async =>
+      [for (final g in (await _send('GET', '/api/table/games') as List? ?? [])) Map<String, dynamic>.from(g as Map)];
   Future<List<dynamic>> approvals() async => List<dynamic>.from(await _send('GET', '/api/approvals'));
   Future<String> decide(String id, bool approve) async =>
       '${(await _send('POST', '/api/approvals/${Uri.encodeComponent(id)}', body: {'approve': approve}))['message'] ?? ''}';

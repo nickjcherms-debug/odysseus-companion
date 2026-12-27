@@ -1,0 +1,17 @@
+// Watch features that need no phone: the time (internet time, kept by the board's clock chip when offline), timers,
+// alarms and a stopwatch that ring here, three clock faces with a dim always-on clock, and steps.
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "cJSON.h"
+#include "lvgl.h"
+#include "esp_codec_dev.h"
+
+extern volatile bool talking_back;  // main.c: Morpheus is speaking, so ringing waits
+
+void watch_ui(lv_obj_t *tileview, lv_obj_t *home_tile);  // with the display locked
+void watch_start(esp_codec_dev_handle_t spk);
+void watch_apply(const cJSON *d);                          // timer, alarm, cancel, ring, face, aod, utc_offset
+int watch_screen(int64_t idle_us, int want, bool plugged); // the brightness to use; shows the clock when it should
+void watch_status(char *out, size_t n);                    // JSON fields for the check-in, starting with a comma

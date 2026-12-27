@@ -36,6 +36,8 @@
 #include "audio.h"
 #include "power.h"
 #include "setup.h"
+#include "watch.h"
+#include "table.h"
 
 static const char *TAG = "odie";
 
@@ -68,7 +70,8 @@ static char cfg_ssid[33], cfg_pass[65], cfg_url[160], cfg_token[80];
 // ---- UI --------------------------------------------------------------------
 // Morpheus's face is the first page; widgets Morpheus built are the pages to its right (widgets.c).
 static lv_obj_t *tileview, *home_tile, *face_img, *caption;
-static volatile bool holding, talking_back, tapped_stop;
+static volatile bool holding, tapped_stop, plugged = true;
+volatile bool talking_back;
 static lv_obj_t *battery_label;
 static volatile int bright_max = 100;      // the owner's brightness (Morpheus can change it)
 static volatile bool restart_after_reply;
@@ -115,7 +118,7 @@ static void ui_init(void)
     tileview = lv_tileview_create(scr);
     lv_obj_set_style_bg_color(tileview, lv_color_black(), 0);
     lv_obj_set_scrollbar_mode(tileview, LV_SCROLLBAR_MODE_OFF);
-    home_tile = lv_tileview_add_tile(tileview, 0, 0, LV_DIR_RIGHT);
+    home_tile = lv_tileview_add_tile(tileview, 0, 0, LV_DIR_RIGHT | LV_DIR_BOTTOM);  // swipe up for the stopwatch, timers, alarms
     lv_obj_add_event_cb(home_tile, touch_cb, LV_EVENT_ALL, NULL);
 
     face_img = lv_image_create(home_tile);
@@ -134,6 +137,8 @@ static void ui_init(void)
     lv_obj_set_style_text_font(battery_label, &lv_font_montserrat_16, 0);
     lv_label_set_text(battery_label, "");
     lv_obj_align(battery_label, LV_ALIGN_TOP_MID, 0, 22);
+    watch_ui(tileview, home_tile);
+    table_ui(tileview, touch_cb, &last_activity_us);
     widgets_init(tileview, home_tile, cfg_url, cfg_token, touch_cb, &last_activity_us);
     bsp_display_unlock();
 }
@@ -396,6 +401,8 @@ static void apply_device(const cJSON *d)
     if (screen && !strcmp(screen, "off")) last_activity_us = esp_timer_get_time() - 10LL * 60 * 1000000;  // dark until touched
     if (cJSON_IsTrue(cJSON_GetObjectItem(d, "restart"))) restart_after_reply = true;
     if (cJSON_IsTrue(cJSON_GetObjectItem(d, "wifi_setup"))) setup_start(save_wifi);
+    watch_apply(d);
+    table_apply(d);
 }
 
 // The answer in pieces, spoken while the rest is still being written (relay/src/speak.js): a letter, four bytes of
@@ -687,6 +694,7 @@ static void screen_task(void *arg)
         int64_t idle = esp_timer_get_time() - last_activity_us;
         int dim = bright_max / 5 < 5 ? 5 : bright_max / 5;
         int want = (holding || idle < 30LL * 1000000) ? bright_max : idle < 120LL * 1000000 ? dim : 0;
+        want = watch_screen(holding ? 0 : idle, want, plugged);
         if (want != level) {
             bsp_display_lock(0);
             bsp_display_brightness_set(want);
@@ -713,7 +721,7 @@ static esp_err_t collect_cb(esp_http_client_event_t *e)
 // battery, and a check-in with the Worker (battery level, and anything Morpheus was asked to do to this device).
 static void device_task(void *arg)
 {
-    static char buf[512], body[128], url[200], auth[100];
+    static char buf[512], body[384], url[200], auth[100];
     bool has_power = power_init(), warned = false;
     for (int tick = 0;; tick++) {
         int pct = -1;
@@ -730,6 +738,7 @@ static void device_task(void *arg)
                 show(F_CONFUSED, text);
             }
             if (!on_battery || pct > 20) warned = false;
+            plugged = !on_battery;
             if (on_battery && !holding && !talking_back && esp_timer_get_time() - last_activity_us > 30LL * 60 * 1000000
                 && esp_timer_get_time() - last_talk_us > 30LL * 60 * 1000000) {
                 show(F_NEUTRAL, "Saving the battery. Press the power button to wake me.");
@@ -740,8 +749,10 @@ static void device_task(void *arg)
         if (cfg_token[0] && (xEventGroupGetBits(wifi_events) & 1)) {
             snprintf(url, sizeof(url), "%s/api/device", cfg_url);
             snprintf(auth, sizeof(auth), "Bearer %s", cfg_token);
-            snprintf(body, sizeof(body), "{\"battery\":%d,\"charging\":%s,\"on_battery\":%s,\"brightness\":%d}",
-                     pct, charging ? "true" : "false", on_battery ? "true" : "false", bright_max);
+            char watch[200];
+            watch_status(watch, sizeof(watch));
+            snprintf(body, sizeof(body), "{\"battery\":%d,\"charging\":%s,\"on_battery\":%s,\"brightness\":%d%s}",
+                     pct, charging ? "true" : "false", on_battery ? "true" : "false", bright_max, watch);
             buf[0] = 0;
             esp_http_client_config_t cfg = {.url = url, .crt_bundle_attach = esp_crt_bundle_attach, .event_handler = collect_cb,
                                             .user_data = buf, .timeout_ms = 15000, .method = HTTP_METHOD_POST};
@@ -777,6 +788,8 @@ static void talk_task(void *arg)
 {
     esp_codec_dev_handle_t spk = audio_start();
     esp_codec_dev_set_out_vol(spk, 75);
+    watch_start(spk);
+    table_start(spk, cfg_url, cfg_token);
 
     rec = heap_caps_malloc(MAX_REC, MALLOC_CAP_SPIRAM);
     up_done = xSemaphoreCreateBinary();
@@ -821,7 +834,9 @@ static void talk_task(void *arg)
             continue;
         }
         widgets_showing(showing, sizeof(showing));
-        if (showing[0]) widgets_go_home();  // Morpheus listens on its own page, then slides back
+        bool on_table = table_showing();
+        table_take_reply();  // only changes made while this answer plays open the Table
+        widgets_go_home();  // from any page (a widget, the stopwatch): Morpheus listens on its own, then a widget slides back
         show(F_LISTENING, "Listening...");
         chirp(spk, 660, 990);
         rec_len = 0;
@@ -887,6 +902,7 @@ static void talk_task(void *arg)
         if (!finished) brain_reset();
         widgets_refresh();  // Morpheus may have just made, changed or removed one
         if (reply_widget[0]) widgets_show(reply_widget);
+        else if (table_take_reply() || on_table) table_show();
         else if (showing[0]) widgets_show(showing);
         last_talk_us = esp_timer_get_time();
         if (restart_after_reply) {

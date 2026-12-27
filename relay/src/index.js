@@ -53,6 +53,7 @@ export default {
       const m = bearer(request).match(/^([a-f0-9]{16})\./);
       return env.ACCOUNTS.get(env.ACCOUNTS.idFromName(m ? "member:" + m[1] : "owner")).fetch(request);
     }
+    if (url.pathname.startsWith("/t/")) return env.ACCOUNTS.get(env.ACCOUNTS.idFromName("owner")).fetch(request);  // a players' link
     const m = url.pathname.match(/^\/(pc|phone)\/([^/]+)$/);
     if (!m || !ROOM_RE.test(m[2])) return new Response("Not found", { status: 404 });
     if (request.headers.get("Upgrade") !== "websocket") {

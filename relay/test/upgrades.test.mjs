@@ -245,8 +245,8 @@ test("reminders and timers are matched only when they're clear", () => {
   assert.deepEqual(at("remind me to grade essays at noon tomorrow"), ["remind", "grade essays", "12:00", true]);
   assert.deepEqual(at("remind me to stretch in half an hour"), ["remind", "stretch", 30, false]);
   assert.deepEqual(at("In twenty minutes, remind me to check the oven"), ["remind", "check the oven", 20, false]);
-  assert.deepEqual(at("Set a timer for 10 minutes."), ["remind", undefined, 10, false]);
-  assert.deepEqual(at("set a 5-minute timer"), ["remind", undefined, 5, false]);
+  assert.deepEqual(at("Set a timer for 10 minutes."), ["timer", undefined, 10, false]);
+  assert.deepEqual(at("set a 5-minute timer"), ["timer", undefined, 5, false]);
   assert.deepEqual(at("what's my PC status?"), ["pc", undefined, undefined, false]);
   assert.deepEqual(at("status"), ["pc", undefined, undefined, false]);
   for (const t of ["remind me to call mom at 5", "remind me to call mom on friday at 5 pm", "remind me to take vitamins every day at 9 am", "remind me at 5 pm to call mom next monday", "remind me about the meeting at 13 pm", "in ten minutes to noon",
@@ -386,8 +386,12 @@ test("brightness, screen, restart and Wi-Fi set-up are free quick commands that 
 
   const c = ctx(), a = new Account(c, { AI: ai() });
   const dev = await a.issue("device", "Round"), phone = await a.issue("session", "Phone");
-  const checkIn = async (body) => (await a.fetch(new Request("https://odie.test/api/device", { method: "POST", headers: { Authorization: "Bearer " + dev },
-    body: JSON.stringify(body) }))).json();
+  const checkIn = async (body) => {
+    const { utc_offset, ...cmd } = await (await a.fetch(new Request("https://odie.test/api/device", { method: "POST", headers: { Authorization: "Bearer " + dev },
+      body: JSON.stringify(body) }))).json();
+    assert.equal(typeof utc_offset, "number");
+    return cmd;
+  };
   assert.match((await a.reply("battery")).text, /can't read/);
   assert.deepEqual(await checkIn({ battery: 84, charging: true, on_battery: false, brightness: 100 }), {});
   assert.equal((await a.reply("how much battery is left")).text, "My battery is at 84 percent and charging.");
@@ -416,4 +420,53 @@ test("Claude can read and change the device through Code Mode", async () => {
   assert.deepEqual(c.m.get("device:cmd").cmd, { brightness: 100, screen: "off" });
   await assert.rejects(tools.setDevice({}), /say what to change/);
   assert.match((await tools.deviceStatus()).battery, /can't read/);
+});
+
+
+// ---- watch features on the device ------------------------------------------------------------------------------------------
+test("timers, alarms, faces and always-on go to the round device as free quick commands", async () => {
+  const m = (t) => { const r = matchRule(t); return r && [r.rule, r.at ?? r.in_min ?? r.cmd, r.daily]; };
+  assert.deepEqual(m("Set an alarm for 7 AM"), ["alarm", "07:00", false]);
+  assert.deepEqual(m("wake me up at 6:30 a.m. every day"), ["alarm", "06:30", true]);
+  assert.deepEqual(m("set alarm at 9:15 pm"), ["alarm", "21:15", false]);
+  assert.deepEqual(m("cancel my alarms"), ["watch", { cancel: "alarms" }, undefined]);
+  assert.deepEqual(m("cancel the timer"), ["watch", { cancel: "timers" }, undefined]);
+  assert.deepEqual(m("snooze"), ["watch", { ring: "snooze" }, undefined]);
+  assert.deepEqual(m("Stop!"), ["watch", { ring: "stop" }, undefined]);
+  assert.deepEqual(m("analog clock face"), ["watch", { face: "analog" }, undefined]);
+  assert.deepEqual(m("change the clock face"), ["watch", { face: "next" }, undefined]);
+  assert.deepEqual(m("keep the clock on"), ["watch", { aod: "always" }, undefined]);
+  assert.deepEqual(m("how many steps have I taken today"), ["steps", undefined, undefined]);
+  for (const t of ["set an alarm for 7", "set an alarm", "stop the music on my phone"]) assert.equal(matchRule(t), null, t);
+
+  const c = ctx(), a = new Account(c, { AI: ai() }), dev = await a.issue("device", "Round");
+  await c.storage.put("settings", { timezone: "America/Los_Angeles" });
+  assert.equal((await a.reply("set a timer for 90 minutes")).text, "Timer set for 1.5 hours. It rings on the round device.");
+  assert.equal((await a.reply("set an alarm for 7 am every day")).text, "Alarm set for 7:00 AM every day.");
+  const checkIn = async (body) => (await a.fetch(new Request("https://odie.test/api/device", { method: "POST", headers: { Authorization: "Bearer " + dev },
+    body: JSON.stringify(body) }))).json();
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(new Date());
+  const got = await checkIn({ steps: 4210, steps_day: today });
+  assert.deepEqual([got.timer, got.alarm], [{ seconds: 5400 }, { at: "07:00", daily: true }]);
+  assert.ok([-8 * 3600, -7 * 3600].includes(got.utc_offset), "Los Angeles is 7 or 8 hours behind UTC");
+  assert.equal((await a.reply("how many steps today")).text, "You've taken 4,210 steps today.");
+  assert.equal(c.m.get("steps:days")[today], 4210);
+  await checkIn({ steps: 12, steps_day: "2020-01-01" });
+  assert.match((await a.reply("steps today")).text, /don't have today's steps/);
+});
+
+test("the time zone offset is right on both sides of a clock change", async () => {
+  const { utcOffset } = await import("../src/account.js");
+  assert.equal(utcOffset("America/Los_Angeles", new Date("2026-12-26T12:00:00Z")), -8 * 3600);
+  assert.equal(utcOffset("America/Los_Angeles", new Date("2026-07-04T12:00:00Z")), -7 * 3600);
+  assert.equal(utcOffset("Asia/Kolkata", new Date("2026-12-26T12:00:00Z")), 5.5 * 3600);
+  assert.equal(utcOffset("UTC"), 0);
+});
+
+test("the apps choose the clock face and always-on; family members can't", async () => {
+  const c = ctx(), a = new Account(c, {}), app = await a.issue("session", "Phone");
+  const post = (body) => a.fetch(new Request("https://odie.test/api/device-cmd", { method: "POST", headers: { Authorization: "Bearer " + app }, body: JSON.stringify(body) }));
+  assert.equal((await post({ face: "analog", aod: "never" })).status, 200);
+  assert.deepEqual(c.m.get("device:cmd").cmd, { face: "analog", aod: "never" });
+  assert.equal((await post({ face: "<b>" })).status, 400);
 });

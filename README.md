@@ -117,7 +117,10 @@ These are answered by simple rules on the Worker, instantly and at no cost. Anyt
 - "Look up card Liliana Vess", "Card Llanowar Elves" (from Scryfall, kept for a day)
 - "How much have you cost this month?"
 - "PC status", "Is my PC on?"
-- "Remind me to call Mom at 5 pm", "Remind me to stretch in 20 minutes", "Set a timer for 10 minutes". These go straight onto your
+- "Set a timer for 10 minutes", "Set an alarm for 7 AM (every day)", "Snooze", "Stop", "Cancel my alarms": these ring on the
+  round device itself, also without Wi-Fi.
+- "How many steps today?", "Analog clock face", "Change the clock face", "Keep the clock on".
+- "Remind me to call Mom at 5 pm", "Remind me to stretch in 20 minutes". These go straight onto your
   Google Calendar as a five-minute event with an alert, and don't mark you as busy. Say am or pm; a time that has passed means tomorrow.
   Anything less clear, or for another day, goes to Morpheus's brain.
 
@@ -156,6 +159,28 @@ Around 7 AM Morpheus emails you a short report from your own Gmail to yourself: 
 overnight (new skills and tools, with how to undo each), the round device's midnight update, facts that
 replaced older ones, and spending. It only ever sends to your own address. If you signed in before this
 existed, sign in with Google again once to allow it. Turn it off on the desktop app's Morpheus page.
+
+### Table: the life counter
+
+The round device is a Commander (or D&D) life counter. Swipe up from Morpheus to the stopwatch, then right.
+Each player's wedge faces their seat; tap one to open that player, then turn your finger around the edge
+(clockwise adds, one point per click) or tap +1 / -1. Changes go in as one after a moment, so a drag of 6 is
+one line in the log and one undo. The chips below pick what you're counting: life, poison, commander damage
+from each opponent (tap their chip again for their partner), Monarch and Initiative; in D&D, temp HP, spell
+slots and class resources. The middle button has Next turn, Undo, dice, coin, random player, Day/Night, a
+turn timer, Rematch, End game and Share.
+
+Say it instead: "Kat took 6 from my commander", "I gain 3", "everyone loses 2", "Sam gets 2 poison", "I'm the
+monarch", "next turn", "undo that", "roll a d20 plus 5", "flip a coin", "it's night", "Kat wins", "start a
+commander game with Kat and Sam", "what's Kat's life", "who won the last game", "how many games has Sam won".
+
+Other players don't need the app. Share (or a player's QR chip) shows a QR code; any phone camera opens it.
+The watch link shows the whole table; a player's own link also lets them change their own life, poison and
+the commander damage they take, and nothing else. Every link stops working when the game ends. In Morph,
+Settings → Table shows the live game, your playgroup (names, colors, which one is you) and past games.
+
+The game lives on the round device and in its flash, so it keeps counting without Wi-Fi and through a
+restart; the phone and the links catch up when it's back online.
 
 ### Needs you
 
