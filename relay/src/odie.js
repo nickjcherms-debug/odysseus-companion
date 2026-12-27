@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS = {
   face_color: "#FF4FA3",
   monthly_cap_usd: 10,
   memory_auto: true,            // Morpheus saves lasting facts on its own
+  daily_report: true,           // a summary each morning, emailed from your Gmail to yourself
   timezone: "America/Los_Angeles",  // for "what time is it"
   // Estimates only, in US dollars. Edit them if prices change.
   // Claude Haiku 5.5 and Workers AI list prices; cache reads cost 0.1x input, 5-minute cache writes 1.25x.
@@ -96,6 +97,7 @@ export function cleanSettings(input, current) {
   if (typeof input.personality === "string") s.personality = input.personality.slice(0, 2000);
   if (VOICES.includes(input.voice)) s.voice = input.voice;
   if (typeof input.memory_auto === "boolean") s.memory_auto = input.memory_auto;
+  if (typeof input.daily_report === "boolean") s.daily_report = input.daily_report;
   if (typeof input.timezone === "string" && validTimeZone(input.timezone)) s.timezone = input.timezone;
   if (Number.isInteger(input.volume) && input.volume >= 0 && input.volume <= 100) s.volume = input.volume;
   if (typeof input.face_color === "string" && /^#[0-9a-fA-F]{6}$/.test(input.face_color)) s.face_color = input.face_color;
