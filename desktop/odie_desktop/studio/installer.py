@@ -10,7 +10,7 @@ from pathlib import Path
 from . import repos
 from .jobs import Job, Jobs
 from .ody_api import OdyApi
-from .workspace import RunResult, Workspace, seal_args
+from .workspace import RunResult, SealUnavailable, Workspace, seal_args
 
 NET = "This also lets it reach other devices on your home network."
 KINDS = {"skill": "a skill for Odysseus", "mcp": "a connector Odysseus can use", "wrap": "a command-line tool Odysseus can run"}
@@ -132,6 +132,13 @@ class Installer:
             text += f"\nAlready installed: {have}\n"
         if skipped:
             text += "\nCan't be used:\n" + "\n".join("- " + s for s in skipped) + "\n"
+        sealed = [p for p in tools if p.kind != "skill" or p.files]
+        if sealed:
+            try:
+                self.workspace.need()
+            except SealUnavailable:
+                text += (f"\nThe sealed workspace isn't set up, and {len(sealed)} of these {len(tools)} need it. Press Set up on the "
+                         "Studio page first. Without it only skills that are just instructions can be installed.\n")
         if len(runs) < len(tools):
             text += "\nOdysseus will follow the instructions of every skill you install. Open one to read them.\n"
         if runs:
@@ -194,22 +201,23 @@ class Installer:
     def _each(self, job, items, one, verb, name=lambda p: p.name) -> dict:
         """Does them one by one. One that fails doesn't stop the others, unless Odysseus itself has gone."""
         self.ody.call("GET", "/api/skills")  # stopped or signed out: says so before anything is changed
-        done, failed = [], []
+        done, failed = [], {}  # reason -> names, so one problem is told once
         for n, item in enumerate(items):
             job.result = {"message": f"{n + 1} of {len(items)}: {name(item)}…"}
             try:
                 one(item)
                 done.append(name(item))
             except Exception as e:  # noqa: BLE001 - listed on the card
-                failed.append(f"- {name(item)}: {str(e)[:600]}")
+                failed.setdefault(str(e)[:600], []).append(name(item))
                 try:
                     self.ody.call("GET", "/api/skills")
                 except Exception as gone:  # noqa: BLE001
-                    failed += [f"- {name(i)}: not started. {gone}" for i in items[n + 1:]]
+                    failed.setdefault(f"Not started. {gone}", []).extend(name(i) for i in items[n + 1:])
                     break
+        why = "\n".join(f"- {', '.join(names)}: {reason}" for reason, names in failed.items() if names)
         if not done:
-            raise RuntimeError("Nothing was " + verb + ".\n" + "\n".join(failed))
-        return {"message": f"Finished {len(done)} of {len(items)}: {', '.join(done)}." + ("\nDidn't work:\n" + "\n".join(failed) if failed else "")}
+            raise RuntimeError("Nothing was " + verb + ".\n" + why)
+        return {"message": f"Finished {len(done)} of {len(items)}: {', '.join(done)}." + ("\nDidn't work:\n" + why if why else "")}
 
     def _need(self, r: RunResult, what: str) -> RunResult:
         if r.code:
@@ -222,6 +230,7 @@ class Installer:
         return {"message": "It ran. Check the result, then approve or decline installing it.", "next": job.id}
 
     def _trial(self, p, project, tar) -> tuple[list, str]:
+        self.workspace.need()  # before anything is on record, because undoing it needs the workspace too
         self._begin(project)
         try:
             self._unpack(project, tar)
@@ -288,6 +297,8 @@ class Installer:
 
     def _install(self, p, project, tar, edited, tools=()):
         has_folder = p.kind != "skill" or bool(p.files)
+        if has_folder:
+            self.workspace.need()
         if p.kind == "skill":
             self._begin(project)
         self._change(drop=project, add={"project": project, "kind": "trial", "source": "", "installing": True})

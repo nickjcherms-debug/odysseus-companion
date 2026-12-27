@@ -5,6 +5,7 @@ If the seal can't be established, nothing runs: there is no unsealed way through
 from __future__ import annotations
 
 import base64
+import ctypes
 import hashlib
 import json
 import os
@@ -27,6 +28,9 @@ IMAGE_SHA256 = "bb415d824822c4b878125729af451a5d18fb13d1cf5cbed9a7393ad64ac6039e
 KEEP = 20_000  # characters of output kept, from the end
 NO_WSL = ("Windows' Linux support isn't installed. Open Terminal as administrator, run "
           "wsl --install --no-distribution, restart the PC, then press Set up again.")
+INSTALLING_WSL = ("Windows is installing its Linux support in another window. When that window says it's done, restart the PC, "
+                  "then come back here and press Set up again.")
+NOT_READY = "The sealed workspace isn't set up. Press Set up on the Studio page, then read the repo again."
 
 WSL_CONF = """[boot]
 systemd=true
@@ -102,6 +106,15 @@ def check_image(path: Path) -> None:
         raise SealUnavailable("The Linux download didn't match its official checksum, so it was deleted. Try again.")
 
 
+def install_wsl() -> str:
+    """Starts Windows' own installer, which asks the owner for permission. Returns what to tell them."""
+    if sys.platform != "win32":
+        return NO_WSL
+    wsl = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "wsl.exe")
+    started = ctypes.windll.shell32.ShellExecuteW(None, "runas", wsl, "--install --no-distribution", None, 1) > 32
+    return INSTALLING_WSL if started else NO_WSL
+
+
 def limit_memory(wslconfig: Path) -> None:
     """WSL may use half the PC's memory. Set a lower limit, unless the owner already has WSL settings."""
     if not wslconfig.exists():
@@ -145,9 +158,9 @@ class Workspace:
     def setup(self, log: Callable[[str], None]) -> None:
         try:
             if _wsl("--status")[0] != 0:
-                raise SealUnavailable(NO_WSL)
+                raise SealUnavailable(install_wsl())
         except FileNotFoundError:
-            raise SealUnavailable(NO_WSL) from None
+            raise SealUnavailable(install_wsl()) from None
         base = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "OdysseusCompanion" / "studio"
         limit_memory(Path.home() / ".wslconfig")
         if not self._exists():
@@ -182,17 +195,19 @@ class Workspace:
             raise SealUnavailable("The workspace was added, but its safety check failed, so nothing will run in it.")
         log("The workspace is ready.")
 
+    def need(self) -> None:
+        if not self._probe():
+            raise SealUnavailable(NOT_READY)
+
     def run(self, project: str, command: list[str], net: bool = False, seconds: int = 120, stdin: bytes = b"") -> RunResult:
         args = seal_args(project, command, net, seconds)
-        if not self._probe():
-            raise SealUnavailable("The sealed workspace isn't ready. Open Studio in the desktop app and press Set up.")
+        self.need()
         code, out = _collect(args, stdin, seconds + 30)
         return RunResult(code, out, code in (124, 137))
 
     def delete(self, project: str) -> None:
         args = seal_args(project, [])
-        if not self._probe():
-            raise SealUnavailable("The sealed workspace isn't ready.")
+        self.need()
         code, out = _collect(args[:args.index("--seconds")] + ["--delete"], b"", 120)
         if code:
             raise SealUnavailable(f"Couldn't delete the project: {out.strip()[-200:]}")

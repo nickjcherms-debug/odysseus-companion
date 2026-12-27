@@ -142,3 +142,12 @@ def test_choices_are_checked_and_the_phone_gets_every_text():
     assert jobs.pick(job.id, [2, 0, 2])
     jobs.decide(job.id, True)
     assert wait(job).result["message"] == "[0, 2]" and not jobs.pick(job.id, [1])
+
+
+def test_clear_keeps_waiting_cards_and_the_answers():
+    jobs = Jobs()
+    done, waiting = (jobs.propose("install", t, "", lambda j: {"message": "ok"}) for t in "ab")
+    jobs.decide(done.id, True)
+    wait(done)
+    jobs.clear()
+    assert done.cleared and not waiting.cleared and jobs.get(done.id).result == {"message": "ok"}

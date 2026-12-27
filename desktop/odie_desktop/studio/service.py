@@ -195,4 +195,4 @@ class Studio:
     def load(self) -> dict:
         return {"ok": True, "status": self._status, "progress": self.progress, "error": self.error,
                 "linked": bool(self.data.get("local")), "installed": self.installer.installed(),
-                "named": self.named_tools(), "jobs": [j.public() for j in reversed(self.jobs.recent()) if j.kind != "run"]}
+                "named": self.named_tools(), "jobs": [j.public() for j in reversed(self.jobs.recent()) if j.kind != "run" and not j.cleared]}

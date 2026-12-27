@@ -29,6 +29,7 @@ Under **Settings** you can make the app open on the old Overview page instead.
 - **Use tools:** when it's on, your message goes to Odysseus as you, so sign in to Odysseus first. Odysseus asks before
   anything it considers risky, and only your click answers. When it's off, Odysseus still uses a few built-in tools for
   messages that clearly ask for them, such as adding a note or a reminder, but not Studio's or other connectors'.
+- **⋯** beside a chat renames or deletes it. **Delete all** clears the whole list, except chats starred in Odysseus.
 - **Do something in Studio…** writes a tool's full name into your message. Odysseus needs to see it there before it hands the
   model a tool that does something.
 
@@ -51,8 +52,9 @@ you may sell what you make).
 
 The desktop app's **Studio** page turns public GitHub repos into skills and connectors for Odysseus.
 
-1. If Windows' Linux support isn't installed yet: open Terminal as administrator, run `wsl --install --no-distribution` and restart.
-2. On the Studio page press **Set up**. It downloads Ubuntu (about 370 MB), checks it, adds a separate workspace called
+1. On the Studio page press **Set up**. If Windows' Linux support isn't installed yet, Windows asks for permission to install it.
+   Say yes, restart the PC when it's done, and press **Set up** again.
+2. Set up then downloads Ubuntu (about 370 MB), checks it, adds a separate workspace called
    `OdieStudio` and connects itself to Odysseus. Sign in to Odysseus as the admin first.
 3. Paste one or more repo links and press **Read**. If a repo holds several tools, its card lists them all: tick some and press
    **Install selected**, or press **Install all**. Skills are installed right away. Connectors and command-line tools need a

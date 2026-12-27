@@ -205,6 +205,41 @@ def test_search_rename_delete(page):
     assert sent(page, "chat_rename") == [["b", "Better name"]] and sent(page, "chat_delete") == [["b"]]
 
 
+def test_chats_can_be_managed_from_the_list(page):
+    page.on("dialog", lambda d: d.accept())
+    page.evaluate("""void (fns.chat_delete = (id) => { world.chats = world.chats.filter(c => c.id !== id); return {ok:true}; });
+      void (fns.chat_delete_all = () => { world.chats = world.chats.slice(0, 1); return {ok:true,data:{left:1,why:'Unstar it first.'}}; });""")
+    page.click("text=Card table")
+    page.wait_for_selector(".msg.user")
+    page.hover("#ct-chats li:nth-child(2)")
+    page.click("[aria-label='Options for Lobby']")
+    if os.environ.get("ODIE_SHOT"):
+        page.screenshot(path=os.environ["ODIE_SHOT"] + ".chats.png")
+    page.click("[aria-label='Rename Lobby']")
+    page.fill("#rn-name", "Hall")
+    page.press("#rn-name", "Enter")
+    page.wait_for_selector("#rename", state="hidden")
+    assert sent(page, "chat_rename") == [["b", "Hall"]] and page.inner_text("#ct-title") == "Card table"
+    page.hover("#ct-chats li:nth-child(2)")
+    page.click("[aria-label='Options for Lobby']")
+    page.click("[aria-label='Delete Lobby']")
+    page.wait_for_selector("[aria-label='Options for Lobby']", state="detached")
+    assert sent(page, "chat_delete") == [["b"]] and page.is_visible(".msg.user")  # the open chat stays open
+    page.click("#ct-delete-all")
+    page.wait_for_selector("text=1 not deleted. Unstar it first.")
+    assert page.is_visible("#ct-hello") and len(sent(page, "chat_delete_all")) == 1
+
+
+def test_finished_studio_notices_can_be_cleared(page):
+    page.evaluate("""const j = (id, state, title) => ({id,kind:'install',title,details:'d',state,edit:null,result:{error:'no'},pc_only:false,choices:[]});
+      world.jobs = [j('w','waiting','Asking'), j('f','failed','Broken')]; void (fns.studio_clear = () => { world.jobs = world.jobs.slice(0, 1); return {ok:true}; });""")
+    page.click("#ct-settings")
+    page.click(".nav[data-page=studio]")
+    page.click("#studio-clear")
+    page.wait_for_selector("#studio-cards h2:text('Broken')", state="detached")
+    assert page.is_visible("#studio-cards h2:text('Asking')") and not page.is_visible("#studio-clear")
+
+
 @pytest.mark.parametrize("size", ["normal", "xlarge"])
 def test_small_window(page, size):
     page.set_viewport_size({"width": 760, "height": 600})

@@ -367,6 +367,10 @@ class Api:
         self._guard()
         return self._chat(lambda c: c.delete(str(chat_id)))
 
+    def chat_delete_all(self):
+        self._guard()
+        return self._chat(lambda c: c.delete_all())
+
     # Pictures and videos
     def _pictures(self, fn):
         self._guard()
@@ -457,6 +461,12 @@ class Api:
         self._guard()
         s = self._app.studio
         return self._studio(lambda: s.memory.copy_from_odysseus(s.ody, s.jobs), "Check the card below.")
+
+    def studio_clear(self):
+        self._guard()
+        self._app.studio.jobs.clear()
+        self._app.studio.error = ""
+        return {"ok": True}
 
     def studio_choice(self, job_id: str, n: int):
         self._guard()

@@ -47,8 +47,22 @@ def test_output_keeps_the_end_and_reports_timeouts(monkeypatch):
 
 def test_setup_stops_without_wsl(monkeypatch):
     monkeypatch.setattr(ws, "_wsl", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError()))
+    monkeypatch.setattr(ws, "install_wsl", lambda: ws.NO_WSL)
     with pytest.raises(SealUnavailable, match="wsl --install --no-distribution"):
         Workspace().setup(lambda m: None)
+
+
+def test_setup_starts_windows_own_installer(monkeypatch):
+    import types
+    asked = []
+    shell = types.SimpleNamespace(ShellExecuteW=lambda *a: asked.append(a) or answer)
+    monkeypatch.setattr(ws, "_wsl", lambda *a, **k: (1, ""))
+    monkeypatch.setattr(ws, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(ws, "ctypes", types.SimpleNamespace(windll=types.SimpleNamespace(shell32=shell)))
+    for answer, says in ((42, "restart the PC"), (5, "as administrator")):  # 5: the owner said no
+        with pytest.raises(SealUnavailable, match=says):
+            Workspace().setup(lambda m: None)
+    assert asked[0][1] == "runas" and asked[0][2].endswith("wsl.exe") and asked[0][3] == "--install --no-distribution"
 
 
 def test_image_with_a_wrong_checksum_is_refused(monkeypatch, tmp_path):
