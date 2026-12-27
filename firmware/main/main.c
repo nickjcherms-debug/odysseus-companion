@@ -38,6 +38,7 @@
 #include "setup.h"
 #include "watch.h"
 #include "table.h"
+#include "wifi_pick.h"
 
 static const char *TAG = "odie";
 
@@ -195,16 +196,31 @@ static void usb_task(void *arg)
 
 // ---- Wi-Fi -----------------------------------------------------------------
 static EventGroupHandle_t wifi_events;
+static volatile int wifi_reason;
+static volatile bool wifi_hold;   // the Wi-Fi page is scanning or trying a network: don't rejoin the saved one  // why the last try failed (WIFI_REASON_*), for the message on screen
 
 static void wifi_cb(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
+        if (id == WIFI_EVENT_STA_DISCONNECTED) wifi_reason = ((wifi_event_sta_disconnected_t *)data)->reason;
         xEventGroupClearBits(wifi_events, 1);
         wifi_config_t wc;
-        if (esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && wc.sta.ssid[0]) esp_wifi_connect();  // nothing to join before set-up
+        if (!wifi_hold && esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && wc.sta.ssid[0]) esp_wifi_connect();  // nothing to join before set-up
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         xEventGroupSetBits(wifi_events, 1);
     }
+}
+
+static void wifi_fill(wifi_config_t *wc, const char *ssid, const char *pass)
+{
+    memset(wc, 0, sizeof *wc);
+    strlcpy((char *)wc->sta.ssid, ssid, sizeof(wc->sta.ssid));
+    strlcpy((char *)wc->sta.password, pass, sizeof(wc->sta.password));
+    // WPA3 and mixed WPA2/WPA3 routers, and the strongest of several access points (mesh), not the first one heard.
+    wc->sta.pmf_cfg.capable = true;
+    wc->sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    wc->sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    wc->sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
 }
 
 static void wifi_init(void)
@@ -217,12 +233,43 @@ static void wifi_init(void)
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_cb, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_cb, NULL);
-    wifi_config_t wc = {0};
-    strlcpy((char *)wc.sta.ssid, cfg_ssid, sizeof(wc.sta.ssid));
-    strlcpy((char *)wc.sta.password, cfg_pass, sizeof(wc.sta.password));
+    wifi_config_t wc;
+    wifi_fill(&wc, cfg_ssid, cfg_pass);
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
     ESP_ERROR_CHECK(esp_wifi_start());
+}
+
+// For the Wi-Fi page on the screen (wifi_pick.c).
+static void wifi_pause(void)
+{
+    wifi_hold = true;
+    esp_wifi_disconnect();
+}
+
+static void wifi_resume(void)
+{
+    wifi_config_t wc;
+    wifi_fill(&wc, cfg_ssid, cfg_pass);
+    esp_wifi_set_config(WIFI_IF_STA, &wc);
+    wifi_hold = false;
+    if (cfg_ssid[0]) esp_wifi_connect();
+}
+
+static bool wifi_try(const char *ssid, const char *pass)
+{
+    wifi_hold = true;
+    esp_wifi_disconnect();
+    wifi_config_t wc;
+    wifi_fill(&wc, ssid, pass);
+    esp_wifi_set_config(WIFI_IF_STA, &wc);
+    xEventGroupClearBits(wifi_events, 1);
+    wifi_hold = false;
+    esp_wifi_connect();
+    if (xEventGroupWaitBits(wifi_events, 1, pdFALSE, pdTRUE, pdMS_TO_TICKS(20000)) & 1) return true;
+    wifi_hold = true;  // stays on the page; it rejoins the saved network when the page closes
+    esp_wifi_disconnect();
+    return false;
 }
 
 // Called by setup.c once the network the phone sent has worked.
@@ -400,7 +447,7 @@ static void apply_device(const cJSON *d)
     const char *screen = cJSON_GetStringValue(cJSON_GetObjectItem(d, "screen"));
     if (screen && !strcmp(screen, "off")) last_activity_us = esp_timer_get_time() - 10LL * 60 * 1000000;  // dark until touched
     if (cJSON_IsTrue(cJSON_GetObjectItem(d, "restart"))) restart_after_reply = true;
-    if (cJSON_IsTrue(cJSON_GetObjectItem(d, "wifi_setup"))) setup_start(save_wifi);
+    if (cJSON_IsTrue(cJSON_GetObjectItem(d, "wifi_setup"))) { setup_start(save_wifi); wifi_pick_open(); }
     watch_apply(d);
     table_apply(d);
 }
@@ -794,8 +841,11 @@ static void talk_task(void *arg)
     rec = heap_caps_malloc(MAX_REC, MALLOC_CAP_SPIRAM);
     up_done = xSemaphoreCreateBinary();
     assert(rec && up_done);
+    static const wifi_pick_ops_t pick = {wifi_pause, wifi_resume, wifi_try, save_wifi};
+    wifi_pick_init(&pick);
     if (!cfg_ssid[0]) {
-        setup_start(save_wifi);  // restarts once the phone has given it a network that works
+        setup_start(save_wifi);  // either way restarts once it has a network that works: the phone over Bluetooth,
+        wifi_pick_open();        // or chosen here on the screen
         vTaskDelete(NULL);
     }
     show(F_NEUTRAL, "Connecting to Wi-Fi...");
@@ -806,12 +856,19 @@ static void talk_task(void *arg)
     for (int tries = 1; !(xEventGroupWaitBits(wifi_events, 1, pdFALSE, pdTRUE, pdMS_TO_TICKS(20000)) & 1); tries++) {
         // A new build that can't get online in a minute goes back to the one that could.
         if (just_updated && tries >= 3) esp_ota_mark_app_invalid_rollback_and_reboot();
-        if (tries >= 3) {  // a minute without the network: offer set-up from the phone, while still trying this one
+        if (tries >= 3) {  // a minute without the network: offer set-up from the phone and the screen, while still trying this one
             setup_start(save_wifi);
+            if (tries == 3) wifi_pick_open();
             continue;
         }
-        char msg[120];
-        snprintf(msg, sizeof(msg), "Can't join %s.\nCheck the Wi-Fi name and password in the desktop app.", cfg_ssid);
+        char msg[160];
+        int r = wifi_reason;
+        if (r == WIFI_REASON_NO_AP_FOUND || r == WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY || r == WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD)
+            snprintf(msg, sizeof(msg), "Can't find %s.\nI need a 2.4 GHz network, and the name must match exactly.", cfg_ssid);
+        else if (r == WIFI_REASON_AUTH_FAIL || r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT || r == WIFI_REASON_CONNECTION_FAIL)
+            snprintf(msg, sizeof(msg), "%s refused the password.\nSet it again from the desktop app or your phone.", cfg_ssid);
+        else
+            snprintf(msg, sizeof(msg), "Can't join %s (reason %d).\nCheck the Wi-Fi name and password.", cfg_ssid, r);
         show(F_CONFUSED, msg);
     }
     if (setup_running()) esp_restart();  // the old network came back: restart to switch Bluetooth off again
