@@ -160,6 +160,28 @@ overnight (new skills and tools, with how to undo each), the round device's midn
 replaced older ones, and spending. It only ever sends to your own address. If you signed in before this
 existed, sign in with Google again once to allow it. Turn it off on the desktop app's Morpheus page.
 
+### Table: the life counter
+
+The round device is a Commander (or D&D) life counter. Swipe up from Morpheus to the stopwatch, then right.
+Each player's wedge faces their seat; tap one to open that player, then turn your finger around the edge
+(clockwise adds, one point per click) or tap +1 / -1. Changes go in as one after a moment, so a drag of 6 is
+one line in the log and one undo. The chips below pick what you're counting: life, poison, commander damage
+from each opponent (tap their chip again for their partner), Monarch and Initiative; in D&D, temp HP, spell
+slots and class resources. The middle button has Next turn, Undo, dice, coin, random player, Day/Night, a
+turn timer, Rematch, End game and Share.
+
+Say it instead: "Kat took 6 from my commander", "I gain 3", "everyone loses 2", "Sam gets 2 poison", "I'm the
+monarch", "next turn", "undo that", "roll a d20 plus 5", "flip a coin", "it's night", "Kat wins", "start a
+commander game with Kat and Sam", "what's Kat's life", "who won the last game", "how many games has Sam won".
+
+Other players don't need the app. Share (or a player's QR chip) shows a QR code; any phone camera opens it.
+The watch link shows the whole table; a player's own link also lets them change their own life, poison and
+the commander damage they take, and nothing else. Every link stops working when the game ends. In Morph,
+Settings → Table shows the live game, your playgroup (names, colors, which one is you) and past games.
+
+The game lives on the round device and in its flash, so it keeps counting without Wi-Fi and through a
+restart; the phone and the links catch up when it's back online.
+
 ### Needs you
 
 Morpheus can draft an email or plan a calendar event, but it never sends mail or changes your
