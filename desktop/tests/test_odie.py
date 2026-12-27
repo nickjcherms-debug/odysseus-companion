@@ -333,3 +333,33 @@ def test_worker_calls_do_not_use_the_identity_cloudflare_blocks():
     import odie_desktop  # noqa: F401  installs the app's opener
     agents = [v for k, v in urllib.request._opener.addheaders if k == "User-Agent"]
     assert agents and not agents[0].startswith("Python-urllib")
+
+
+def test_models_set_on_the_worker_reach_this_pc_unless_the_owner_chose_one():
+    v = Vault(MemoryStore())
+    v.set_options({"providers": {p: v.setting(p) for p in ("claude", "gemini")}, "studio": {"claude": v.studio_setting("claude")}})  # saved, unchanged
+    v.set_options({"providers": {"openai": {"model": "gpt-mine"}}})
+    new = {"claude": {"model": "claude-next", "in": 0.2, "out": 1}, "openai": {"model": "gpt-next", "in": 1, "out": 2},
+           "studio": {"model": "claude-big", "in": 5, "out": 25}, "gemini": {"model": "bad name!", "in": 0, "out": 0}, "other": {"model": "x-1", "in": 0, "out": 0}}
+    v.set_defaults(new)
+    assert (v.setting("claude")["model"], v.setting("claude")["in"]) == ("claude-next", 0.2)
+    assert v.studio_setting("claude")["model"] == "claude-big"
+    assert v.setting("openai")["model"] == "gpt-mine" and v.setting("gemini")["model"] == "gemini-3.1-flash-lite"
+    v.set_defaults({**new, "claude": {"model": "claude-later", "in": 0.2, "out": 1}})
+    assert v.setting("claude")["model"] == "claude-later"
+    for junk in (None, [], {"claude": None}, {"claude": {"model": "claude-x", "in": -1, "out": 0}}):
+        v.set_defaults(junk)
+    assert v.setting("claude")["model"] == "claude-later"
+
+
+def test_picture_steps_go_to_the_worker_only_while_connected():
+    acct = OdieAccount(Config(), MemoryStore(), Vault(MemoryStore()))
+    acct.send_picture({"kind": "image", "step": "rendering", "progress": 0.5})  # not connected: nothing happens
+
+    async def go():
+        ws = WS()
+        acct._link, acct.bridge_state = (ws, asyncio.get_running_loop()), "connected"
+        await asyncio.to_thread(acct.send_picture, {"kind": "image", "step": "ready", "progress": 1})
+        await asyncio.sleep(0.05)
+        return ws.sent
+    assert asyncio.run(go()) == [{"type": "picture", "kind": "image", "step": "ready", "progress": 1}]

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 globalThis.WebSocketRequestResponsePair ??= class {};
-const { Account, sha256Hex } = await import("../src/account.js");
+const { Account, sha256Hex } = await import("./vars.mjs");
 
 // In-memory stand-in for Durable Object storage (the parts Account uses).
 function fakeCtx() {

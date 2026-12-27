@@ -31,6 +31,40 @@ binding = "LOADER"
 #                                      npx wrangler secret put GOOGLE_CLIENT_SECRET
 #                                      npx wrangler secret put ODIE_OWNER_EMAIL   (your Google address)
 
+# Which AI models Morpheus uses. Change one here and push: the Worker redeploys, and the desktop app, phone app and
+# round device pick it up with no new build. README.md explains each one.
+[vars]
+CLAUDE_MODEL = "claude-haiku-5-5"
+CLAUDE_CACHE_TTL = "5m"            # or "1h": costs more to store, pays off when questions come more than 5 minutes apart
+SMALL_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"   # answers for free when Claude can't
+EMBED_MODEL = "@cf/baai/bge-base-en-v1.5"                 # finds memories; every memory is re-read once after a change
+RERANK_MODEL = "@cf/baai/bge-reranker-base"               # picks the best of many memories; "" turns it off
+STT_MODEL = "@cf/openai/whisper-large-v3-turbo"
+STT_FALLBACK_MODEL = "@cf/openai/whisper"
+TTS_MODEL = "@cf/deepgram/aura-1"
+
+# Optional, costs money: a quick AI for short questions to the round device. "groq" or "gemini"; "" is off.
+# Also needs its key: npx wrangler secret put GROQ_API_KEY (or GEMINI_API_KEY). Prices are US$ per million tokens.
+FAST_LLM_PROVIDER = ""
+FAST_LLM_MODEL = "openai/gpt-oss-20b"   # for gemini: "gemini-3.5-flash-lite", prices 0.30 and 2.50
+FAST_LLM_IN_PER_MTOK = "0.17"
+FAST_LLM_OUT_PER_MTOK = "0.36"
+
+# Optional, costs money: a better voice on the round device. "aura-2" or "elevenlabs"; "" is off.
+# ElevenLabs also needs: npx wrangler secret put ELEVENLABS_API_KEY, a voice id, and a price of 0.04.
+PAID_TTS_PROVIDER = ""
+PAID_TTS_USD_PER_1K = "0.03"            # US$ per 1,000 characters
+AURA2_MODEL = "@cf/deepgram/aura-2-en"
+ELEVENLABS_MODEL = "eleven_flash_v2_5"
+ELEVENLABS_VOICE_ID = ""
+
+# The AI accounts on your PC start from these (US$ per million tokens). What you change in the desktop app wins.
+[vars.PC_MODELS]
+claude = { model = "claude-haiku-5-5", in = 0.10, out = 0.50 }
+gemini = { model = "gemini-3.1-flash-lite", in = 0.25, out = 1.50 }
+openai = { model = "gpt-5.4-nano", in = 0.20, out = 1.25 }
+studio = { model = "claude-opus-5-6", in = 4.0, out = 20.0 }
+
 # Workers Logs (free: 500 MB a day, kept up to 7 days): sign-in and timing problems show up in the dashboard.
 [observability]
 enabled = true

@@ -23,6 +23,7 @@ PROVIDERS = {
 STUDIO = {"claude": {"model": "claude-opus-5-6", "in": 4.0, "out": 20.0}}
 STUDIO_TOKENS = 8000  # the longest answer
 STUDIO_BYTES = 100_000  # the longest request; some models charge more per token past 100,000 tokens
+MODEL_NAME = r"[A-Za-z0-9._:-]{2,80}"
 AUTO_ORDER = ("local", "gemini", "claude", "openai")
 PINS = ("auto", "local", *PROVIDERS)
 MAX_TOKENS = 400  # replies are spoken aloud, so they are short
@@ -119,11 +120,35 @@ class Vault:
     def _save(self):
         self.store.save(self.data)
 
+    def set_defaults(self, models) -> None:
+        """The Worker's model and prices for each AI. What the owner chose on this PC still wins."""
+        clean = {}
+        for name, o in (models if isinstance(models, dict) else {}).items():
+            try:
+                if name in (*PROVIDERS, "studio") and re.fullmatch(MODEL_NAME, str(o["model"])):
+                    clean[name] = {"model": o["model"], "in": _money(o["in"]), "out": _money(o["out"])}
+            except (KeyError, ValueError, TypeError):
+                continue  # a mistake there leaves this app's own
+        if not clean or clean == self.data.get("defaults"):
+            return
+        for section, names in (("options", PROVIDERS), ("studio", ("claude",))):  # saved with the page, but never changed
+            for p in names:
+                mine, was = self.data.get(section, {}).get(p, {}), self._default(section, p)
+                if all(mine.get(k, was[k]) == was[k] for k in ("model", "in", "out")):
+                    for k in ("model", "in", "out"):
+                        mine.pop(k, None)
+        self.data["defaults"] = clean
+        self._save()
+
+    def _default(self, section: str, p: str) -> dict:
+        given = self.data.get("defaults", {})
+        return {**STUDIO[p], **given.get("studio", {})} if section == "studio" else {**PROVIDERS[p], **given.get(p, {})}
+
     def setting(self, p: str) -> dict:
-        return {**PROVIDERS[p], **self.data.get("options", {}).get(p, {})}
+        return {**self._default("options", p), **self.data.get("options", {}).get(p, {})}
 
     def studio_setting(self, p: str) -> dict:
-        return {**self.setting(p), **STUDIO.get(p, {}), **self.data.get("studio", {}).get(p, {})}
+        return {**self.setting(p), **(self._default("studio", p) if p in STUDIO else {}), **self.data.get("studio", {}).get(p, {})}
 
     def spent(self, p: Optional[str] = None) -> float:
         m = self.data.get("spend", {}).get(_month(), {})
@@ -167,7 +192,7 @@ class Vault:
                     raise ValueError
                 cur = self.data.setdefault(section, {}).setdefault(p, {})
                 if "model" in o:
-                    if not re.fullmatch(r"[A-Za-z0-9._:-]{2,80}", str(o["model"])):
+                    if not re.fullmatch(MODEL_NAME, str(o["model"])):
                         raise ValueError
                     cur["model"] = o["model"]
                 for k in ("in", "out"):

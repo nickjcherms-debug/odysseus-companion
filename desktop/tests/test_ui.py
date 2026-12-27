@@ -3,6 +3,7 @@ import http.server
 import json
 import os
 import socket
+import re
 import threading
 import time
 from functools import partial
@@ -32,7 +33,7 @@ window.fns = {
   chat_search: () => ({ok:true,data:[{id:'b',name:'Lobby',snippet:'found it'}]}),
   studio_load: () => ({ok:true,status:{ready:true,detail:'Ready.'},progress:'',error:'',linked:true,named:[{label:'Run a Studio project',name:'mcp__ab__studio_run'}],installed:[],jobs:world.jobs,models:{}}),
   pictures_load: () => ({ok:true,data:structuredClone(world.pics)}), pictures_data: (id) => ({ok:true,data:'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="teal"/></svg>#'+id}),
-  pictures_make: () => { world.pics.job = {id:'p2',kind:'image',prompt:'a neon moon',state:'working',progress:.3,error:''}; return {ok:true,data:'p2'}; },
+  pictures_make: () => { world.pics.job = {id:'p2',kind:'image',prompt:'a neon moon',state:'working',step:'loading_flux',progress:.3,error:''}; return {ok:true,data:'p2'}; },
   odie_status: () => ({signed_in:false,signing_in:false,bridge:'off',url:'',device:{busy:'',message:'',ok:true}}),
   status: () => ({server:{running:true,port:7000},version:{git:true,short:'abc',branch:'dev',date:'d'},updates:{},settings:{},autostart:false,busy:'',relay:{state:'off',devices:[],online_phones:[],events:[]}}),
 };
@@ -311,7 +312,7 @@ def test_pictures(page):
     page.check("#pc-from")
     page.select_option("#pc-shape", "wide")
     page.press("#ct-input", "Enter")
-    page.wait_for_selector("text=Making your picture: a neon moon")
+    page.wait_for_selector("text=Loading the picture model: a neon moon")
     assert sent(page, "pictures_make") == [["image", "a neon moon", "wide", "p1"]] and sent(page, "chat_send") == []
     assert page.input_value("#ct-input") == ""
     page.evaluate("world.pics.job = {...world.pics.job, state:'done'}; world.pics.made.unshift({id:'p2',kind:'image',prompt:'a neon moon',size:[1344,768],seconds:9,when:2}); 1")
@@ -573,3 +574,25 @@ def test_preview_runs_scripts_and_three_js_is_allowed(page):
     assert frame.evaluate("ran") == 1
     policy = page.evaluate("PV_POLICY")
     assert "script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;" in policy
+
+
+def test_the_preview_frame_can_only_run_scripts_and_load_from_two_places(page):
+    got = page.evaluate("(() => { pv.guard = pv.guard || ';'; const f = pvFrame('<p>x'); return [f.getAttribute('sandbox'), f.getAttribute('allow'), PV_POLICY]; })()")
+    assert got[0] == "allow-scripts" and got[1] == "", "never with allow-same-origin, which would undo the sandbox"
+    script = re.search(r"script-src ([^;]+);", got[2])[1].split()
+    assert [x for x in script if "." in x] == ["https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net"]
+    assert "default-src 'none'" in got[2]
+
+
+def test_speed_savings_and_replaced_facts_are_shown(page):
+    page.evaluate("""(async () => {
+      renderUsage({cap_usd:10, months:[{month:new Date().toISOString().slice(0,7), cost_usd:0.5, cache_saved_usd:0.21}]});
+      renderSpeed({count:3, heard_ms:400, remembered_ms:null, first_words_ms:900, speaking_ms:1500, written_ms:2100});
+      fns.odie_memory = () => ({ok:true,data:{items:[{id:'1',kind:'fact',text:'Dentist is Dr. Park',created:1}],drive:{},replaced:[{text:'Dentist is <b>Dr. Lee</b>',by:'Dentist is Dr. Park',at:1}]}});
+      await loadMemory(); })()""")
+    assert page.locator("#us-cache").text_content() == "Caching saved about $0.21"
+    speed = page.locator("#us-speed li").all_text_contents()
+    assert len(speed) == 4 and "Starts talking1.5 seconds" in speed[2]
+    assert "Dentist is <b>Dr. Lee</b>" in page.locator("#od-replaced-list").text_content()
+    page.evaluate("renderSpeed(null); 1")
+    assert "round device" in page.locator("#us-speed-note").text_content()

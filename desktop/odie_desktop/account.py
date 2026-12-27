@@ -33,6 +33,7 @@ class OdieAccount:
             self.data = {}
         self.signing_in = False
         self._warmed = 0.0
+        self._link = None  # (connection, its event loop) while the Worker is connected
         self.card_busy = lambda: False  # a picture is being made, so leave the graphics card alone
         self.bridge_state = "off"
         self._bridge_thread: Optional[threading.Thread] = None
@@ -248,6 +249,8 @@ class OdieAccount:
                                    ping_interval=None) as ws:
                     self.bridge_state = "connected"
                     delay = 2
+                    self._link = (ws, asyncio.get_running_loop())
+                    asyncio.create_task(asyncio.to_thread(self._new_models))
                     keepalive = asyncio.create_task(self._keepalive(ws))
                     try:
                         async for raw in ws:
@@ -269,6 +272,18 @@ class OdieAccount:
             await asyncio.sleep(delay)
             delay = min(delay * 2, 60)
         self.bridge_state = "off"
+
+    def _new_models(self):
+        """Which models the paid AI accounts start from is set on the Worker, so changing one needs no new app."""
+        status, s = self.call("GET", "/api/settings")
+        if status == 200 and self.vault:
+            self.vault.set_defaults((s or {}).get("pc_models"))
+
+    def send_picture(self, event: dict):
+        """Tells the phone how far a picture is, through the Worker. Never what it's of."""
+        link = self._link
+        if link and self.bridge_state == "connected":
+            asyncio.run_coroutine_threadsafe(link[0].send(json.dumps({"type": "picture", **event})), link[1])
 
     async def _keepalive(self, ws):
         while True:

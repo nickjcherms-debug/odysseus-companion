@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 globalThis.WebSocketRequestResponsePair ??= class {};
-const { Account } = await import("../src/account.js");
+const { Account } = await import("./vars.mjs");
 const { Sentences, readClaudeStream } = await import("../src/speak.js");
 
 function ctx(pc) {

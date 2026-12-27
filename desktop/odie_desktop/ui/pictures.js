@@ -2,6 +2,8 @@
 // Pictures and videos: made on this PC's graphics card, shown beside the chat. Uses $, el and api from app.js, and ctProblem and grow from chat.js.
 const pc = { s: null, open: false, at: null, shown: null, mode: "chat" };
 const PC_NAME = { image: "picture", video: "video" };
+const PC_STEP = { waiting: "Waiting for the answer in the chat to finish…", checking: "Checking the request:",
+  unloading_ollama: "Making room on the graphics card:", loading_flux: "Loading the picture model:", loading_wan: "Loading the video model:" };
 
 function picMode(mode) {
   pc.mode = mode;
@@ -56,7 +58,7 @@ function picDraw() {
   const busy = j && (j.state === "waiting" || j.state === "working");
   $("pc-job").hidden = !busy;
   if (busy) {
-    $("pc-job-text").textContent = j.state === "waiting" ? "Waiting for the answer in the chat to finish…" : `Making your ${PC_NAME[j.kind]}: ${j.prompt}`;
+    $("pc-job-text").textContent = `${PC_STEP[j.step] || `Drawing your ${PC_NAME[j.kind]}:`}${j.step === "waiting" ? "" : " " + j.prompt}`;
     $("pc-job-bar").value = j.progress;
   }
   if (j && j.state === "failed" && pc.told !== j.id) { pc.told = j.id; if (j.error !== "Stopped.") ctProblem(j.error); }

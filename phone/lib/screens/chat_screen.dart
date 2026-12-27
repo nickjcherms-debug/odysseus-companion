@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../main.dart';
 import '../widgets/odie_character.dart';
+import '../widgets/picture_progress.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -46,6 +47,7 @@ class _ChatScreenState extends State<ChatScreen> {
               TextButton(onPressed: appState.clearConversation, child: const Text('New conversation')),
             ]),
           ),
+          PictureProgress(making: appState.making),
           Expanded(
             child: msgs.isEmpty
                 ? const Center(

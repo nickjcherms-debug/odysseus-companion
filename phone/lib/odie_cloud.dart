@@ -150,6 +150,11 @@ class OdieCloud {
   Future<List<dynamic>> tools() async => List<dynamic>.from(await _send('GET', '/api/tools'));
   Future<void> saveTool(Map<String, dynamic> t) => _send('PUT', '/api/tools', body: t);
   Future<void> deleteTool(String id) => _send('DELETE', '/api/tools/${Uri.encodeComponent(id)}');
+  /// What the PC's graphics card is making, or null: {kind, step, progress}.
+  Future<Map<String, dynamic>?> makingNow() async {
+    final m = (await _send('GET', '/api/pictures/now'))['now'];
+    return m is Map ? Map<String, dynamic>.from(m) : null;
+  }
   Future<List<dynamic>> approvals() async => List<dynamic>.from(await _send('GET', '/api/approvals'));
   Future<String> decide(String id, bool approve) async =>
       '${(await _send('POST', '/api/approvals/${Uri.encodeComponent(id)}', body: {'approve': approve}))['message'] ?? ''}';

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 globalThis.WebSocketRequestResponsePair ??= class {};
-const { Account } = await import("../src/account.js");
+const { Account } = await import("./vars.mjs");
 const { extractMemories, parseMemoryFile, renderMemoryFile, diffMemories } = await import("../src/odie.js");
 
 function fakeCtx() {
@@ -175,6 +175,27 @@ test("Drive mirror: written, then your edits in Drive come back", async () => {
   const before = web.byName("facts.md").content;
   await call(a, "POST", "/api/memory/sync", t);
   assert.equal(web.byName("facts.md").content, before);
+});
+
+test("a line added in Drive replaces the fact it makes out of date, and lines added together all stay", async () => {
+  const asked = [];
+  const a = new Account(fakeCtx(), { ...env, AI: { run: async (model, input) => {
+    if (!input.messages) return AI.run(model, input);
+    asked.push(input.messages[1].content);
+    return { response: "1" };
+  } } });
+  const t = await a.issue("session", "Phone");
+  await a.store.put("google", { email: "me@example.com", refresh_token: "R" });
+  const web = fakeWeb([]);
+  await a.remember("fact", "My room at school is number twelve");
+  await call(a, "POST", "/api/memory/sync", t);
+  web.byName("facts.md").content = renderMemoryFile("fact", [{ text: "My room at school is number twelve" },
+    { text: "My room at school is number thirty" }, { text: "My room at school is number thirty now" }]);
+  await call(a, "POST", "/api/memory/sync", t);
+  const texts = (await (await call(a, "GET", "/api/memory", t)).json()).items.map((m) => m.text).sort();
+  assert.deepEqual(texts, ["My room at school is number thirty", "My room at school is number thirty now"]);
+  assert.doesNotMatch(web.byName("facts.md").content, /twelve/, "the file in Drive matches");
+  assert.equal(asked.length, 1);
 });
 
 test("without Google, sync explains what's needed", async () => {

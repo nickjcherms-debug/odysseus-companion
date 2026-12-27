@@ -6,7 +6,6 @@ export const VOICES = ["luna", "asteria", "athena", "hera", "stella", "orion", "
 export const DEFAULT_SETTINGS = {
   brain: "auto",                // "auto" = the PC's AI accounts (local first), "cloud" = Claude through Cloudflare, "odysseus" = the PC's local AI only
   paused: false,                // emergency stop from the desktop app: only free quick commands answer
-  model: "claude-haiku-5-5",
   personality: "",              // extra notes added to Morpheus's character
   voice: "luna",
   volume: 75,
@@ -70,11 +69,23 @@ export function costUsd(u, rates) {
   return (u.claude_in || 0) / 1e6 * rates.claude_in_per_mtok
     + (u.claude_cache_read || 0) / 1e6 * rates.claude_in_per_mtok * 0.1
     + (u.claude_cache_write || 0) / 1e6 * rates.claude_in_per_mtok * 1.25
+    + (u.claude_cache_write_1h || 0) / 1e6 * rates.claude_in_per_mtok * 2
     + (u.claude_out || 0) / 1e6 * rates.claude_out_per_mtok
     + (u.stt_seconds || 0) / 60 * rates.stt_per_minute
     + (u.tts_chars || 0) / 1000 * rates.tts_per_1k_chars
+    + (u.extra_usd || 0)  // the fast lane and the paid voice, priced from wrangler.toml when they're used
     + (u.pc_usd || 0);  // what the PC's own AI accounts spent, as it reported
 }
+
+// What caching saved, after what storing the cached part cost extra. Below zero when it was stored but hardly reused.
+export function cacheSavedUsd(u, rates) {
+  return ((u.claude_cache_read || 0) * 0.9 - (u.claude_cache_write || 0) * 0.25 - (u.claude_cache_write_1h || 0))
+    / 1e6 * rates.claude_in_per_mtok;
+}
+
+// The fast lane has no tools, so it hands over anything that needs them.
+export const FAST_NOTE = "Right now you have no tools: you can't see the calendar, email, weather, news, prices, widgets or cards, and you can't "
+  + "set, send or change anything. If the question needs any of that, or you aren't sure of the answer, reply with exactly [pass] and nothing else.";
 
 // Only the fields a client may change, each checked; anything else is ignored.
 export function cleanSettings(input, current) {

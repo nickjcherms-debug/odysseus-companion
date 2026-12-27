@@ -77,6 +77,29 @@ export class Speaker {
   async end() { this.sentences.end(); await this.last; }
 }
 
+// A streamed reply in the format Groq, Gemini and OpenAI share: its text pieces, and what it used if it says.
+export async function readChatStream(body, onText) {
+  let rest = "", usage = null, done = false;
+  const decoder = new TextDecoder();
+  for await (const bytes of body) {
+    rest += decoder.decode(bytes, { stream: true });
+    const lines = rest.split("\n");
+    rest = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      if (line.slice(5).trim() === "[DONE]") { done = true; continue; }
+      const e = JSON.parse(line.slice(5));
+      if (e.error) throw new Error(e.error.message || "stream error");
+      usage = e.usage || e.x_groq?.usage || usage;
+      const c = e.choices?.[0];
+      if (c?.delta?.content) onText(c.delta.content);
+      if (c?.finish_reason) done = true;
+    }
+  }
+  if (!done) throw new Error("the answer broke off");
+  return usage;
+}
+
 // Claude's streamed reply, put back together into what the ordinary reply would have been.
 export async function readClaudeStream(body, onText) {
   const out = { content: [], usage: {}, stop_reason: null };
