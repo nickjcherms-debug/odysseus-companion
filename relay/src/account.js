@@ -15,7 +15,7 @@
 // Signed-in apps (Bearer token)
 //   GET  /api/me                GET/PUT /api/settings      GET/PUT /api/tools, DELETE /api/tools/<id>
 //   GET  /api/usage             GET /api/devices, DELETE /api/devices/<id>
-//   POST /odie/ask {text}       -> {face, text, brain}     (phone chat without the PC)
+//   POST /odie/ask {text, history?}     -> {face, text, brain}     (phone chat without the PC)
 //   GET  /account/pc  (WebSocket, desktop app)            lets the Worker use Odysseus as the brain
 //   GET  /api/memory, DELETE /api/memory/<id>, POST /api/memory/sync
 //   POST /api/memory {texts}, POST /api/memory/search {query}   used by Odysseus on the owner's PC
@@ -85,7 +85,15 @@ async function loadCodemode() {
   };
   return (codemode = { lib, tool });
 }
-const HISTORY = 12;  // messages of recent conversation Claude sees
+const HISTORY = 12;
+/** At most HISTORY turns of {role: user|assistant, content: text up to 4000}; anything else is dropped. */
+export function cleanHistory(h) {
+  if (!Array.isArray(h)) return [];
+  return h
+    .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+    .slice(-HISTORY)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+}  // messages of recent conversation Claude sees
 const SUMMARIZE_AT = 12;  // older messages are summarized into memory in batches this size
 const RECALL = 6;  // memories given to the brain with each question
 const RERANK_FROM = 20;  // the reranker picks those from this many close matches
@@ -334,8 +342,10 @@ export class Account {
       if (p === "/api/devices" && request.method === "GET") return json(await this.devices());
       if (p.startsWith("/api/devices/") && request.method === "DELETE") return await this.removeDevice(p.slice(13));
       if (p === "/odie/ask" && request.method === "POST") {
-        const { text } = await request.json();
+        const { text, history } = await request.json();
         if (typeof text !== "string" || !text.trim() || text.length > 4000) return json({ error: "Say something" }, 400);
+        // The phone sends the open conversation, so a new chat starts fresh and an old one carries on.
+        if (history !== undefined) await this.store.put("history", cleanHistory(history));
         return json(await this.reply(text.trim()));
       }
       if (p === "/account/pc" && request.headers.get("Upgrade") === "websocket") {

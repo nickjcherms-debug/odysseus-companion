@@ -7,6 +7,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'app_state.dart' show ChatMessage;
+
 /// The Morpheus Worker on Cloudflare, used until someone enters another address.
 const defaultWorker = 'https://odie-relay.nickjcherms.workers.dev';
 
@@ -144,7 +146,14 @@ class OdieCloud {
   }
 
   Future<Map<String, dynamic>> me() async => Map<String, dynamic>.from(await _send('GET', '/api/me'));
-  Future<Map<String, dynamic>> ask(String text) async => Map<String, dynamic>.from(await _send('POST', '/odie/ask', body: {'text': text}));
+  /// [history] is the open conversation so far, so a new chat starts fresh and an old one picks up where it left off.
+  Future<Map<String, dynamic>> ask(String text, {List<ChatMessage> history = const []}) async {
+    final recent = history.length > 12 ? history.sublist(history.length - 12) : history;
+    return Map<String, dynamic>.from(await _send('POST', '/odie/ask', body: {
+      'text': text,
+      'history': [for (final m in recent) {'role': m.fromUser ? 'user' : 'assistant', 'content': m.text.length > 4000 ? m.text.substring(0, 4000) : m.text}],
+    }));
+  }
   Future<Map<String, dynamic>> settings() async => Map<String, dynamic>.from(await _send('GET', '/api/settings'));
   Future<Map<String, dynamic>> saveSettings(Map<String, dynamic> s) async => Map<String, dynamic>.from(await _send('PUT', '/api/settings', body: s));
   Future<List<dynamic>> tools() async => List<dynamic>.from(await _send('GET', '/api/tools'));

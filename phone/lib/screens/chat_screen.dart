@@ -41,18 +41,25 @@ class _ChatScreenState extends State<ChatScreen> {
         });
         return Column(children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 8, 6),
+            padding: const EdgeInsets.fromLTRB(4, 10, 8, 6),
             child: Row(children: [
-              const Text('Chat', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-              const Spacer(),
-              TextButton(onPressed: appState.clearConversation, child: const Text('New conversation')),
+              IconButton(
+                tooltip: 'Your conversations',
+                icon: const Icon(Icons.menu),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConversationsScreen())),
+              ),
+              Expanded(
+                child: Text(msgs.isEmpty ? 'New conversation' : appState.current.title,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              ),
+              IconButton(tooltip: 'New conversation', icon: const Icon(Icons.edit_square), onPressed: appState.newConversation),
             ]),
           ),
           PictureProgress(making: appState.making),
           Expanded(
             child: msgs.isEmpty
                 ? const Center(
-                    child: Text('Messages with Morpheus show up here.', style: TextStyle(color: muted)))
+                    child: Text('Ask Morpheus anything.', style: TextStyle(color: muted)))
                 : ListView.builder(
                     controller: _scroll,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -122,6 +129,69 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ]);
       },
+    );
+  }
+}
+
+/// Past conversations, newest first. Tap to pick one up again; swipe to delete.
+class ConversationsScreen extends StatelessWidget {
+  const ConversationsScreen({super.key});
+
+  static String when(DateTime t) {
+    final now = DateTime.now();
+    final days = DateTime(now.year, now.month, now.day).difference(DateTime(t.year, t.month, t.day)).inDays;
+    if (days == 0) return 'Today';
+    if (days == 1) return 'Yesterday';
+    if (days < 7) return const ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][t.weekday - 1];
+    return '${t.month}/${t.day}/${t.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Conversations')),
+      floatingActionButton: FloatingActionButton.extended(
+        icon: const Icon(Icons.edit_square),
+        label: const Text('New conversation'),
+        onPressed: () {
+          appState.newConversation();
+          Navigator.pop(context);
+        },
+      ),
+      body: ListenableBuilder(
+        listenable: appState,
+        builder: (context, _) {
+          final list = appState.conversations.listed;
+          if (list.isEmpty) return const Center(child: Text('Your conversations will show up here.', style: TextStyle(color: muted)));
+          return ListView.builder(
+            padding: const EdgeInsets.only(bottom: 88),
+            itemCount: list.length,
+            itemBuilder: (context, i) {
+              final c = list[i];
+              return Dismissible(
+                key: ValueKey(c.id),
+                direction: DismissDirection.endToStart,
+                background: Container(
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 20),
+                  color: const Color(0xFF5A2330),
+                  child: const Icon(Icons.delete_outline),
+                ),
+                onDismissed: (_) => appState.deleteConversation(c.id),
+                child: ListTile(
+                  selected: c.id == appState.current.id,
+                  title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(when(c.updated)),
+                  onTap: () {
+                    appState.openConversation(c.id);
+                    Navigator.pop(context);
+                  },
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }
