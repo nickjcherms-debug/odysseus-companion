@@ -538,6 +538,17 @@ void watch_apply(const cJSON *d)
     }
 }
 
+bool watch_waiting(void)
+{
+    if (ringing || snooze_epoch) return true;
+    for (int i = 0; i < MAX_ALARMS; i++) if (alarms[i].used) return true;
+    bool any = false;
+    taskENTER_CRITICAL(&lock);
+    for (int i = 0; i < MAX_TIMERS; i++) any |= timers[i].due_us != 0;
+    taskEXIT_CRITICAL(&lock);
+    return any;
+}
+
 int watch_face(void) { return face == FACE_ROBOT ? 1 : 0; }
 void watch_on_gesture(void (*cb)(int)) { on_gesture = cb; }
 void watch_touched(void) { learn_up = true; }
