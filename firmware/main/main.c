@@ -40,6 +40,7 @@
 #include "watch.h"
 #include "table.h"
 #include "wifi_pick.h"
+#include "crash.h"
 #include "gesture.h"
 #include "eaf.h"
 #include "esp_pm.h"
@@ -1144,8 +1145,10 @@ void app_main(void)
     ui_init();
     esp_reset_reason_t why = esp_reset_reason();
     if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT || why == ESP_RST_BROWNOUT) {
-        char msg[120];
-        snprintf(msg, sizeof msg, "I restarted after a problem (code %d).%s", why, why == ESP_RST_BROWNOUT ? " Try another USB cable or charger." : "");
+        char msg[160], where[80] = "";
+        if (why == ESP_RST_PANIC && crash_last(where, sizeof where)) ESP_LOGE(TAG, "crashed in %s", where);
+        snprintf(msg, sizeof msg, "I restarted after a problem (code %d).%s%s%s", why,
+                 why == ESP_RST_BROWNOUT ? " Try another USB cable or charger." : "", where[0] ? " Where: " : "", where);
         show(F_CONFUSED, msg);
     }
     ESP_LOGI(TAG, "free: internal %u, external %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
