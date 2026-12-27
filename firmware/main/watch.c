@@ -538,6 +538,8 @@ void watch_apply(const cJSON *d)
     }
 }
 
+bool watch_ringing(void) { return ringing; }
+
 bool watch_waiting(void)
 {
     if (ringing || snooze_epoch) return true;
