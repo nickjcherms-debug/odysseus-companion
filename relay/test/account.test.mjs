@@ -55,7 +55,15 @@ test("round device links with an on-screen code and can't change settings", asyn
   assert.equal((await call(a, "POST", "/link/approve", { token: app, body: { code: code.toLowerCase(), name: "Morpheus" } })).status, 200);
   const done = await (await call(a, "POST", "/link/poll", { body: { poll } })).json();
   assert.equal(done.status, "ok");
-  assert.equal((await call(a, "POST", "/link/poll", { body: { poll } })).status, 410, "token is handed out once");
+  // The answer can be lost on a slow connection: asking again within two minutes gets the same token, then never.
+  assert.equal((await (await call(a, "POST", "/link/poll", { body: { poll } })).json()).token, done.token);
+  const realNow = Date.now;
+  Date.now = () => realNow() + 121_000;
+  try {
+    assert.equal((await call(a, "POST", "/link/poll", { body: { poll } })).status, 410, "then the code is gone");
+  } finally {
+    Date.now = realNow;
+  }
   assert.equal((await call(a, "GET", "/api/settings", { token: done.token })).status, 200);
   assert.equal((await call(a, "PUT", "/api/settings", { token: done.token, body: { volume: 1 } })).status, 403);
   assert.equal((await call(a, "POST", "/link/approve", { token: done.token, body: { code } })).status, 403);

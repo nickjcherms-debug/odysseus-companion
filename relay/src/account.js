@@ -491,7 +491,13 @@ export class Account {
     const link = code && (await this.store.get("link:" + code));
     if (!link || link.exp < Date.now()) return json({ status: "expired" }, 410);
     if (!link.token) return json({ status: "pending" });
-    await this.store.delete(["poll:" + poll, "link:" + code]);
+    // The answer can get lost on the way (a slow or dropped connection), so the device may ask again: keep giving
+    // the same token for two minutes, then forget the code.
+    if (!link.given) {
+      link.given = Date.now();
+      link.exp = Math.min(link.exp, link.given + 120_000);
+      await this.store.put("link:" + code, link);
+    }
     return json({ status: "ok", token: link.token });
   }
 
