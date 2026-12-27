@@ -4,6 +4,7 @@
 #include <string.h>
 #include <time.h>
 #include "bsp/esp-bsp.h"
+#include "display.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
@@ -192,9 +193,9 @@ static void apply_one(const cJSON *a)  // from a task: not from LVGL
     xSemaphoreGive(gm);
     if (!why && post_task_h) xTaskNotifyGive(post_task_h);
     if (!why) replied = true;  // the answer may bring it, or the inbox wait may get there first
-    bsp_display_lock(0);
+    display_lock(0);
     refresh();
-    bsp_display_unlock();
+    display_unlock();
 }
 
 static void act_ui(const char *json)  // from LVGL events (display locked)
@@ -640,10 +641,10 @@ void table_start(esp_codec_dev_handle_t spk, const char *u, const char *tok)
         snprintf(g.id, sizeof g.id, "%08lx", (unsigned long)esp_random());  // a fresh id, so the Worker never takes it for an older copy
     }
     xSemaphoreGive(gm);
-    bsp_display_lock(0);
+    display_lock(0);
     lv_obj_remove_flag(info_lbl, LV_OBJ_FLAG_HIDDEN);
     refresh();
-    bsp_display_unlock();
+    display_unlock();
     sounds = xQueueCreate(8, 1);
     xTaskCreate(sound_task, "tsound", 3072, NULL, 3, NULL);
     if (!url || !url[0]) return;  // not linked to a Morpheus yet: the counter still works here
@@ -660,9 +661,9 @@ void table_apply(const cJSON *d)
 
 bool table_showing(void)
 {
-    bsp_display_lock(0);
+    display_lock(0);
     bool on = tile && lv_tileview_get_tile_active(tv) == tile;
-    bsp_display_unlock();
+    display_unlock();
     return on;
 }
 
@@ -675,7 +676,7 @@ bool table_take_reply(void)
 
 void table_show(void)
 {
-    bsp_display_lock(0);
+    display_lock(0);
     lv_tileview_set_tile(tv, tile, LV_ANIM_ON);
-    bsp_display_unlock();
+    display_unlock();
 }

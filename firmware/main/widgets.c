@@ -12,6 +12,7 @@
 #include "esp_timer.h"
 #include "cJSON.h"
 #include "bsp/esp-bsp.h"
+#include "display.h"
 #include "widgets.h"
 
 static const char *TAG = "widgets";
@@ -369,7 +370,7 @@ static int page_index(const char *id)
 
 static void rebuild(cJSON *list)
 {
-    bsp_display_lock(0);
+    display_lock(0);
     lv_obj_t *now = lv_tileview_get_tile_active(tv);
     char keep[16] = "";
     for (int i = 0; i < npages; i++) if (pages[i].tile == now) strlcpy(keep, pages[i].id, sizeof(keep));
@@ -390,7 +391,7 @@ static void rebuild(cJSON *list)
     int i = page_index(go);
     lv_tileview_set_tile_by_index(tv, i >= 0 ? i + 1 : 0, 0, pending_show[0] && i >= 0 ? LV_ANIM_ON : LV_ANIM_OFF);
     if (i >= 0) pending_show[0] = 0;
-    bsp_display_unlock();
+    display_unlock();
 }
 
 static void tile_changed_cb(lv_event_t *e)
@@ -465,26 +466,26 @@ void widgets_refresh(void) { queue_act("", 0, ""); }
 
 void widgets_showing(char *id, int cap)
 {
-    bsp_display_lock(0);
+    display_lock(0);
     lv_obj_t *now = lv_tileview_get_tile_active(tv);
     id[0] = 0;
     for (int i = 0; i < npages; i++) if (pages[i].tile == now) strlcpy(id, pages[i].id, cap);
-    bsp_display_unlock();
+    display_unlock();
 }
 
 void widgets_show(const char *id)
 {
-    bsp_display_lock(0);
+    display_lock(0);
     int i = page_index(id);
     if (i >= 0) lv_tileview_set_tile_by_index(tv, i + 1, 0, LV_ANIM_ON);
     else strlcpy(pending_show, id, sizeof(pending_show));  // a widget Morpheus just made: shown once it arrives
-    bsp_display_unlock();
+    display_unlock();
     if (i < 0) widgets_refresh();
 }
 
 void widgets_go_home(void)
 {
-    bsp_display_lock(0);
+    display_lock(0);
     lv_tileview_set_tile_by_index(tv, 0, 0, LV_ANIM_ON);
-    bsp_display_unlock();
+    display_unlock();
 }

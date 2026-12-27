@@ -17,6 +17,7 @@
 #include "esp_timer.h"
 #include "nvs.h"
 #include "bsp/esp-bsp.h"
+#include "display.h"
 #include "steps.h"
 
 static const char *TAG = "watch";
@@ -121,9 +122,9 @@ static void stop_ring(bool snooze)
     if (!ringing) return;
     ringing = false;
     if (snooze) snooze_epoch = time(NULL) + 9 * 60;
-    bsp_display_lock(0);
+    display_lock(0);
     lv_obj_add_flag(ring_layer, LV_OBJ_FLAG_HIDDEN);
-    bsp_display_unlock();
+    display_unlock();
 }
 
 static void ring_btn_cb(lv_event_t *e) { stop_ring(lv_event_get_user_data(e) != NULL); }
@@ -133,11 +134,11 @@ static void start_ring(const char *text, bool can_snooze)
     strlcpy(ring_text, text, sizeof(ring_text));
     ring_since_us = esp_timer_get_time();
     ringing = true;
-    bsp_display_lock(0);
+    display_lock(0);
     lv_label_set_text(ring_label, ring_text);
     if (can_snooze) lv_obj_remove_flag(snooze_btn, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(snooze_btn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(ring_layer, LV_OBJ_FLAG_HIDDEN);
-    bsp_display_unlock();
+    display_unlock();
 }
 
 static void wifi_btn_cb(lv_event_t *e) { wifi_pick_open(); }
@@ -264,7 +265,7 @@ static void draw(bool show_clock)
     struct tm t;
     bool valid = local_now(&t);
     char buf[160];
-    bsp_display_lock(0);
+    display_lock(0);
     if (valid) say_time(buf, sizeof(buf), &t); else buf[0] = 0;
     lv_label_set_text(small_time, face == FACE_MORPHEUS ? buf : "");
     if (show_clock != clock_shown) {
@@ -310,7 +311,7 @@ static void draw(bool show_clock)
         used += snprintf(buf + used, sizeof(buf) - used, "Alarm %s%s\n", at, alarms[i].daily ? " daily" : "");
     }
     lv_label_set_text(list_label, used ? buf : "Say \"set a timer\"\nor \"set an alarm\"");
-    bsp_display_unlock();
+    display_unlock();
 }
 
 int watch_screen(int64_t idle_us, int want, bool plugged)
