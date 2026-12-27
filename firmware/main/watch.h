@@ -20,6 +20,8 @@ void watch_carry(bool on);                                 // carry mode reads t
 int watch_motion(int ms);                                  // one reading, ms after the last; how long until the next
 bool watch_waiting(void);                                  // something is set to ring, or ringing: don't switch off
 void watch_status(char *out, size_t n);                    // JSON fields for the check-in, starting with a comma
+const char *watch_face_name(void);          // morpheus, digital, analog or robot
+const char *watch_aod_name(void);           // charging, always or never
 int watch_face(void);                       // 1 when the owner picked the robot eyes for home
 void watch_on_gesture(void (*cb)(int));     // G_PICKUP, G_FACE_DOWN, G_FACE_UP, G_SHAKE (gesture.h), from the motion task
 void watch_touched(void);                   // the screen was touched: learn which way is up

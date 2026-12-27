@@ -416,6 +416,13 @@ static void ring_task(void *arg)
     for (int tick = 0;; tick++) {
         if (!ringing && tick % 4 == 0) check_due();
         if (ringing && esp_timer_get_time() - ring_since_us > 2LL * 60 * 1000000) stop_ring(false);  // two minutes is enough
+        // Alarms ring even with the volume turned down or off; afterwards it goes back.
+        static int quiet = -1;
+        if (ringing && quiet < 0 && esp_codec_dev_get_out_vol(speaker, &quiet) == ESP_CODEC_DEV_OK && quiet < 60) esp_codec_dev_set_out_vol(speaker, 60);
+        if (!ringing && quiet >= 0) {
+            if (quiet < 60) esp_codec_dev_set_out_vol(speaker, quiet);
+            quiet = -1;
+        }
         if (ringing && !talking_back && !carried) {  // carry mode opens the speaker again first
             esp_codec_dev_write(speaker, tone, RATE / 4 * 2);  // a quarter second of sound, a quarter of quiet
             vTaskDelay(pdMS_TO_TICKS(250));
@@ -559,7 +566,8 @@ void watch_apply(const cJSON *d)
         face = nf;
         save("face", &face, sizeof(face));
     }
-    int na = pick(cJSON_GetStringValue(cJSON_GetObjectItem(d, "aod")), AODS, 3);
+    const char *al = cJSON_GetStringValue(cJSON_GetObjectItem(d, "aod"));
+    int na = al && !strcmp(al, "next") ? (aod + 1) % 3 : pick(al, AODS, 3);
     if (na >= 0) {
         aod = na;
         save("aod", &aod, sizeof(aod));
@@ -592,6 +600,8 @@ bool watch_waiting(void)
     return any;
 }
 
+const char *watch_face_name(void) { return FACES[face]; }
+const char *watch_aod_name(void) { return AODS[aod]; }
 int watch_face(void) { return face == FACE_ROBOT ? 1 : 0; }
 void watch_on_gesture(void (*cb)(int)) { on_gesture = cb; }
 void watch_touched(void) { learn_up = true; }

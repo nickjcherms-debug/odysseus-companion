@@ -18,7 +18,8 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # Echo cancelling, Bluetooth set-up and Wi-Fi together: xiaozhi-esp32's memory settings for this chip
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=512
+# Only the smallest pieces: at 512, every part of every page on the screen was in internal RAM
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=64
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
@@ -54,3 +55,5 @@ CONFIG_ESP_WIFI_RX_BA_WIN=6
 # CONFIG_ESP_WIFI_IRAM_OPT is not set
 # CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+# Phone hotspots on some carriers drop full-size packets, so uploads stall (from facebookincubator/muse-gadget-sdk, Apache-2.0)
+CONFIG_LWIP_TCP_MSS=1200

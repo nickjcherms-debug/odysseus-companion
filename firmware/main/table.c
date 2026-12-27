@@ -1,4 +1,5 @@
 #include "table.h"
+#include "net.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -82,7 +83,10 @@ static int api(const char *path, const char *body, char *buf, int timeout_ms)
     esp_http_client_set_header(h, "Authorization", auth);
     if (body) esp_http_client_set_header(h, "Content-Type", "application/json");
     int len = body ? strlen(body) : 0, status = -1, n = 0, got;
-    if (esp_http_client_open(h, len) == ESP_OK && (!len || esp_http_client_write(h, body, len) == len)
+    net_take();
+    esp_err_t opened = esp_http_client_open(h, len);
+    net_give();
+    if (opened == ESP_OK && (!len || esp_http_client_write(h, body, len) == len)
         && esp_http_client_fetch_headers(h) >= 0) {
         status = esp_http_client_get_status_code(h);
         while (n < BUF - 1 && (got = esp_http_client_read(h, buf + n, BUF - 1 - n)) > 0) n += got;
