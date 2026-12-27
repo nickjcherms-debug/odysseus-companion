@@ -195,10 +195,12 @@ static void usb_task(void *arg)
 
 // ---- Wi-Fi -----------------------------------------------------------------
 static EventGroupHandle_t wifi_events;
+static volatile int wifi_reason;  // why the last try failed (WIFI_REASON_*), for the message on screen
 
 static void wifi_cb(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
+        if (id == WIFI_EVENT_STA_DISCONNECTED) wifi_reason = ((wifi_event_sta_disconnected_t *)data)->reason;
         xEventGroupClearBits(wifi_events, 1);
         wifi_config_t wc;
         if (esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && wc.sta.ssid[0]) esp_wifi_connect();  // nothing to join before set-up
@@ -220,6 +222,11 @@ static void wifi_init(void)
     wifi_config_t wc = {0};
     strlcpy((char *)wc.sta.ssid, cfg_ssid, sizeof(wc.sta.ssid));
     strlcpy((char *)wc.sta.password, cfg_pass, sizeof(wc.sta.password));
+    // WPA3 and mixed WPA2/WPA3 routers, and the strongest of several access points (mesh), not the first one heard.
+    wc.sta.pmf_cfg.capable = true;
+    wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
     ESP_ERROR_CHECK(esp_wifi_start());
@@ -810,8 +817,14 @@ static void talk_task(void *arg)
             setup_start(save_wifi);
             continue;
         }
-        char msg[120];
-        snprintf(msg, sizeof(msg), "Can't join %s.\nCheck the Wi-Fi name and password in the desktop app.", cfg_ssid);
+        char msg[160];
+        int r = wifi_reason;
+        if (r == WIFI_REASON_NO_AP_FOUND || r == WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY || r == WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD)
+            snprintf(msg, sizeof(msg), "Can't find %s.\nI need a 2.4 GHz network, and the name must match exactly.", cfg_ssid);
+        else if (r == WIFI_REASON_AUTH_FAIL || r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT || r == WIFI_REASON_CONNECTION_FAIL)
+            snprintf(msg, sizeof(msg), "%s refused the password.\nSet it again from the desktop app or your phone.", cfg_ssid);
+        else
+            snprintf(msg, sizeof(msg), "Can't join %s (reason %d).\nCheck the Wi-Fi name and password.", cfg_ssid, r);
         show(F_CONFUSED, msg);
     }
     if (setup_running()) esp_restart();  // the old network came back: restart to switch Bluetooth off again
