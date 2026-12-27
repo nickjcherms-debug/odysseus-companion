@@ -47,6 +47,7 @@ def test_output_keeps_the_end_and_reports_timeouts(monkeypatch):
 
 def test_setup_stops_without_wsl(monkeypatch):
     monkeypatch.setattr(ws, "_wsl", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError()))
+    monkeypatch.setattr(ws, "install_wsl", lambda: ws.NO_WSL)
     with pytest.raises(SealUnavailable, match="wsl --install --no-distribution"):
         Workspace().setup(lambda m: None)
 
