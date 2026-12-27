@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'conversations.dart';
 import 'odie_cloud.dart';
 import 'odysseus_api.dart';
 import 'pet.dart';
@@ -63,7 +64,10 @@ class AppState extends ChangeNotifier {
   String linkDetail = '';
   String? serverVersion;
   PetState pet = PetState();
-  final List<ChatMessage> messages = [];
+  final conversations = Conversations();
+  Conversation current = Conversation(_newId());  // a fresh one each time the app opens, like the Claude app
+  List<ChatMessage> get messages => current.messages;
+  static String _newId() => DateTime.now().microsecondsSinceEpoch.toString();
   bool thinking = false;
   bool speakReplies = true;
   double speechRate = 0.5;
@@ -77,7 +81,8 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? justAdded;  // the widget Morpheus just made, offered with Undo
   String? showWidget;  // "show my water tracker": the widget to slide to
   String sharedText = '';  // text from Android's share menu, waiting in the chat box
-  String? sessionId;
+  String? get sessionId => current.session;
+  set sessionId(String? v) => current.session = v;
   String? modelLabel;
   String? _endpointId;
   String? _model;
@@ -106,13 +111,17 @@ class AppState extends ChangeNotifier {
     final petRaw = _prefs.getString('pet');
     if (petRaw != null) pet = PetState.fromJson(jsonDecode(petRaw));
     pet.tick();
-    final msgs = _prefs.getStringList('messages') ?? [];
-    messages.addAll(msgs.map((m) => ChatMessage.fromJson(jsonDecode(m))));
+    conversations.load(_prefs.getStringList('conversations') ?? []);
+    final old = _prefs.getStringList('messages');  // the single chat from before the list existed
+    if (old != null) {
+      conversations.keep(Conversation('old', messages: [for (final m in old) ChatMessage.fromJson(jsonDecode(m))]));
+      await _prefs.setStringList('conversations', conversations.save());
+      await _prefs.remove('messages');
+    }
     speakReplies = _prefs.getBool('speakReplies') ?? true;
     speechRate = _prefs.getDouble('speechRate') ?? 0.5;
     handsFree = _prefs.getBool('handsFree') ?? false;
     simpleMode = _prefs.getBool('simpleMode') ?? false;
-    sessionId = _prefs.getString('sessionId');
     _endpointId = _prefs.getString('endpointId');
     _model = _prefs.getString('model');
     modelLabel = _prefs.getString('modelLabel');
@@ -305,10 +314,11 @@ class AppState extends ChangeNotifier {
     var tag = '';
     var images = <Map<String, String>>[], links = <Map<String, String>>[];
     try {
-      final hint = spoken ? pet.lengthHint : '';
+      final earlier = messages.sublist(0, messages.length - 1);
+    final hint = spoken ? pet.lengthHint : '';
       final outgoing = hint.isEmpty ? text : '$text\n\n($hint)';
       if (cloud.signedIn) {
-        final r = await cloud.ask(outgoing);
+        final r = await cloud.ask(outgoing, history: earlier);
         reply = '${r['text'] ?? ''}';
         tag = brainTag(r);
         images = stringMaps(r['images']);
@@ -440,17 +450,31 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> clearConversation() async {
-    messages.clear();
-    sessionId = null;
-    await _prefs.remove('sessionId');
+  /// Starts a fresh chat; the one you were in stays in the list.
+  Future<void> newConversation() async {
+    if (thinking) return;
     await _save();
+    current = Conversation(_newId());
+    notifyListeners();
+  }
+
+  Future<void> openConversation(String id) async {
+    if (thinking) return;
+    await _save();
+    current = conversations.all.firstWhere((c) => c.id == id, orElse: () => current);
+    notifyListeners();
+  }
+
+  Future<void> deleteConversation(String id) async {
+    conversations.remove(id);
+    if (current.id == id) current = Conversation(_newId());
+    await _prefs.setStringList('conversations', conversations.save());
     notifyListeners();
   }
 
   Future<void> _save() async {
-    final keep = messages.length > 60 ? messages.sublist(messages.length - 60) : messages;
-    await _prefs.setStringList('messages', keep.map((m) => jsonEncode(m.toJson())).toList());
+    conversations.keep(current);
+    await _prefs.setStringList('conversations', conversations.save());
     await _prefs.setString('pet', jsonEncode(pet.toJson()));
   }
 }
