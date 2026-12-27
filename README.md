@@ -51,8 +51,9 @@ you may sell what you make).
 
 The desktop app's **Studio** page turns public GitHub repos into skills and connectors for Odysseus.
 
-1. If Windows' Linux support isn't installed yet: open Terminal as administrator, run `wsl --install --no-distribution` and restart.
-2. On the Studio page press **Set up**. It downloads Ubuntu (about 370 MB), checks it, adds a separate workspace called
+1. On the Studio page press **Set up**. If Windows' Linux support isn't installed yet, Windows asks for permission to install it.
+   Say yes, restart the PC when it's done, and press **Set up** again.
+2. Set up then downloads Ubuntu (about 370 MB), checks it, adds a separate workspace called
    `OdieStudio` and connects itself to Odysseus. Sign in to Odysseus as the admin first.
 3. Paste one or more repo links and press **Read**. If a repo holds several tools, its card lists them all: tick some and press
    **Install selected**, or press **Install all**. Skills are installed right away. Connectors and command-line tools need a
