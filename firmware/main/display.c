@@ -15,7 +15,7 @@
 
 #define W 466
 #define H 466
-#define ROWS 40  // two buffers of 466 x 40 pixels: 75 KB of DMA-capable internal RAM, half the flushes of 20 rows
+#define ROWS 20  // two buffers of 466 x 20 pixels: 37 KB of internal RAM. 40 rows left too little for Wi-Fi and Bluetooth to start
 
 static const char *TAG = "display";
 static SemaphoreHandle_t lock, done;
@@ -103,6 +103,7 @@ lv_display_t *display_start(void)
     xSemaphoreGive(done);
     const bsp_display_config_t pcfg = {.max_transfer_sz = W * ROWS * 2};
     ESP_ERROR_CHECK(bsp_display_new(&pcfg, &panel, &io));
+    bsp_display_brightness_set(0);  // the panel starts at full brightness showing noise: a white flash. Lit after the first picture
     bsp_display_cfg_t tcfg = {.touch_flags = {.swap_xy = 0, .mirror_x = 1, .mirror_y = 1}};  // as the BSP sets it
     if (bsp_touch_new(&tcfg, &touch) != ESP_OK) ESP_LOGE(TAG, "no touch");
 

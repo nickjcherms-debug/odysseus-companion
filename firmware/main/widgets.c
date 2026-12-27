@@ -458,9 +458,12 @@ void widgets_init(lv_obj_t *tileview, lv_obj_t *home_tile, const char *u, const 
     pins[0] = text(home, "", &lv_font_montserrat_16, MUTED, 52, 280);   // above Morpheus
     pins[1] = text(home, "", &lv_font_montserrat_16, MUTED, 404, 280);  // below the caption
     lv_obj_add_event_cb(tv, tile_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    xTaskCreatePinnedToCore(widgets_task, "widgets", 8192, NULL, 3, NULL, 0);
-    widgets_refresh();
+    widgets_refresh();  // waits in the queue until widgets_start
 }
+
+// Once Wi-Fi has joined. Started with the screen, it asked for the widgets before networking existed, which crashed
+// every linked device at start-up, over and over.
+void widgets_start(void) { xTaskCreatePinnedToCore(widgets_task, "widgets", 8192, NULL, 3, NULL, 0); }
 
 void widgets_refresh(void) { queue_act("", 0, ""); }
 

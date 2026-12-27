@@ -215,8 +215,8 @@ void wifi_pick_init(const wifi_pick_ops_t *o)
     lv_label_set_text(status, "");
 
     list = lv_list_create(layer);
-    lv_obj_set_size(list, 340, 250);
-    lv_obj_align(list, LV_ALIGN_CENTER, 0, 20);
+    lv_obj_set_size(list, 340, 226);  // ends above the Refresh button
+    lv_obj_align(list, LV_ALIGN_CENTER, 0, 10);
     lv_obj_set_style_bg_color(list, lv_color_hex(0x1C1722), 0);
     lv_obj_set_style_border_width(list, 0, 0);
     lv_obj_set_style_text_font(list, &lv_font_montserrat_20, 0);
