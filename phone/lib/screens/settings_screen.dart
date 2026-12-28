@@ -6,6 +6,7 @@ import '../odie_cloud.dart';
 import '../odysseus_api.dart';
 import '../updates.dart';
 import 'cloud_screen.dart';
+import 'gadget_screen.dart';
 import 'table_screen.dart';
 import 'wifi_setup_screen.dart';
 
@@ -90,6 +91,12 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('Link the round device'),
                 subtitle: const Text('Type the 6-letter code it shows'),
                 onTap: () => _linkDevice(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.bluetooth),
+                title: const Text('Round device link'),
+                subtitle: const Text("Morpheus 2 firmware: talk through this phone, no Wi-Fi on the device"),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GadgetScreen())),
               ),
               ListTile(
                 leading: const Icon(Icons.casino_outlined),

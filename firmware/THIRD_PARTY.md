@@ -41,3 +41,11 @@ Used here:
   unchanged, shown as the "Robot eyes" home screen.
 - `main/eaf.c`: our own player for that format, written from the layout in its `tools/analyze_eaf.py`.
 - The idea of gestures from its motion-chip code (`main/gesture.c` is our own).
+
+## Muse Gadget SDK
+
+Copyright (c) Meta Platforms, Inc. and affiliates, Apache License 2.0 (https://github.com/facebookincubator/muse-gadget-sdk).
+
+- `device/build.sh` fetches it at a fixed version and builds the Morpheus 2 firmware from it. Its avatar isn't used.
+- `phone/lib/gadget.dart` follows its published Bluetooth protocol; `phone/test/gadget/mg-token-proof-v1.json` is its test file.
+- `phone/lib/sbc.dart` is our own, written from the Bluetooth A2DP specification and checked against Google's libsbc.

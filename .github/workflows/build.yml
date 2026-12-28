@@ -201,6 +201,23 @@ jobs:
             firmware/build/odie-firmware.bin
             firmware/build/odie-app.bin
 
+  device2:
+    name: Morpheus 2 device firmware (test version)
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.0.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          python -m pip install --quiet pillow
+          device/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Morpheus2-test
+          path: device/out/Morpheus2-full.bin
+
   release:
     name: Publish release
     # Every successful build on main updates the "Latest build" release;

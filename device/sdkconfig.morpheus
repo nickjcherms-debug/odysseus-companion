@@ -1,0 +1,12 @@
+# Morpheus on the Muse Gadget SDK's Waveshare S3 1.75C gadget profile: Bluetooth to the Morph app, nothing else.
+# Standalone never starts Wi-Fi or contacts Muse, and no device session runs, so no Muse account or SDK token is needed.
+CONFIG_MUSE_GADGET_BLE_STANDALONE=y
+CONFIG_MUSE_GADGET_BLE_SESSION=n
+CONFIG_HOMEHUB_OTA_ENABLED=n
+CONFIG_HOMEHUB_BLE_NAME_PREFIX="Morpheus"
+CONFIG_HOMEHUB_BLE_PRODUCT_CODE=""
+CONFIG_HOMEHUB_MODEL_NAME="Morpheus"
+CONFIG_MUSE_AVATAR_FACE=n
+CONFIG_LV_USE_QRCODE=y
+# The call button returns with live conversation through the home PC (step 5).
+CONFIG_MUSE_GADGET_BLE_LIVE_CALL=n

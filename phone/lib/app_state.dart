@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'conversations.dart';
+import 'gadget_link.dart';
 import 'odie_cloud.dart';
 import 'odysseus_api.dart';
 import 'pet.dart';
@@ -60,6 +61,7 @@ class AppState extends ChangeNotifier {
 
   OdysseusApi? api;
   final cloud = OdieCloud();
+  late final gadget = GadgetLink(cloud);  // the round device over Bluetooth (Morpheus 2 firmware)
   Link link = Link.unknown;
   String linkDetail = '';
   String? serverVersion;
@@ -100,6 +102,7 @@ class AppState extends ChangeNotifier {
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     await cloud.load();
+    unawaited(gadget.load());
     final raw = await _secure.read(key: 'pairing');
     if (raw != null) {
       try {
